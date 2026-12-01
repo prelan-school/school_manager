@@ -1,0 +1,29 @@
+name: schola_ecs
+description: Loosely coupled ECS school management web app (Admin, Teacher, Parent portals) built with Flutter, Riverpod, Navigator 2.0, and Firebase.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^3.0.0
+  firebase_core: ^3.8.1
+  firebase_auth: ^5.3.4
+  cloud_firestore: ^5.5.1
+  google_sign_in: ^7.0.0
+  http: ^1.2.2
+  intl: ^0.19.0
+  fl_chart: ^1.3.2
+  go_router: ^17.5.0
+  material_ui: ^0.0.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

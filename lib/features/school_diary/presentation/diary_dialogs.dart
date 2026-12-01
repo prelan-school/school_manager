@@ -1,0 +1,1260 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/ecs/dynamic_field_factory.dart';
+import '../../../core/ecs/ecs_providers.dart';
+import '../../../core/ecs/school_entity.dart';
+import '../../../core/widgets/action_feedback.dart';
+import '../domain/cbe_curriculum_reference.dart';
+import '../domain/diary_entry.dart';
+
+Future<void> showDiaryEntryDialog({
+  required BuildContext context,
+  required WidgetRef ref,
+  required PortalRole role,
+  required String teacherId,
+  String? initialLearnerId,
+}) async {
+  final state = ref.read(schoolEcsProvider);
+  if (initialLearnerId == null && state.learners.isEmpty) {
+    return;
+  }
+  var selectedLearnerId = initialLearnerId ?? state.learners.first.id;
+  String? selectedTemplateId;
+  String? selectedSubjectId = state.subjects.isNotEmpty
+      ? state.subjects.first.id
+      : null;
+  String? selectedStrandId;
+  String? selectedSubstrandId;
+  var selectedCompetency = CbeCurriculumReference.coreCompetencies.first;
+  var selectedValue = CbeCurriculumReference.coreValues[1]; // Responsibility
+  var selectedPci = CbeCurriculumReference.pertinentContemporaryIssues.first;
+
+  final initialStrand = state.strands
+      .where(
+        (s) => selectedSubjectId == null || s.subjectId == selectedSubjectId,
+      )
+      .firstOrNull;
+  selectedStrandId = initialStrand?.id;
+  selectedSubstrandId = state.substrands
+      .where(
+        (sub) => selectedStrandId != null && sub.strandId == selectedStrandId,
+      )
+      .firstOrNull
+      ?.id;
+
+  final dateCtrl = TextEditingController(text: '2026-11-25');
+  final hwCtrl = TextEditingController();
+  final cslCtrl = TextEditingController();
+  final noteCtrl = TextEditingController();
+  final customValues = <String, dynamic>{};
+  String? error;
+  var isSubmitting = false;
+
+  final diaryFields = state.dynamicFields
+      .where((f) => !f.archived && f.targetEntityType == EntityType.diaryEntry)
+      .toList();
+
+  await showDialog<void>(
+    context: context,
+    builder: (dialogCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setState) {
+          final matchingStrands = state.strands
+              .where(
+                (s) =>
+                    selectedSubjectId == null ||
+                    s.subjectId == selectedSubjectId,
+              )
+              .toList();
+          final matchingSubstrands = state.substrands
+              .where(
+                (sub) =>
+                    selectedStrandId != null &&
+                    sub.strandId == selectedStrandId,
+              )
+              .toList();
+
+          return AlertDialog(
+            title: const Text('Log CBE Daily Diary Entry'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 540),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<String?>(
+                      key: ValueKey(('dd_tpl_single', selectedTemplateId)),
+                      initialValue: selectedTemplateId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Load Preexisting KICD CBE Template (Optional)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Custom Entry (No Template)'),
+                        ),
+                        ...CbeCurriculumReference.preexistingDiaryTemplates.map(
+                          (tpl) => DropdownMenuItem<String?>(
+                            value: tpl.id,
+                            child: Text(
+                              '${tpl.learningAreaLabel} · ${tpl.title}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (tplId) {
+                        setState(() {
+                          selectedTemplateId = tplId;
+                          if (tplId == null) {
+                            return;
+                          }
+                          final tpl = CbeCurriculumReference
+                              .preexistingDiaryTemplates
+                              .where((t) => t.id == tplId)
+                              .firstOrNull;
+                          if (tpl == null) {
+                            return;
+                          }
+                          if (state.subjects.any(
+                            (s) => s.id == tpl.subjectId,
+                          )) {
+                            selectedSubjectId = tpl.subjectId;
+                            final str = state.strands
+                                .where((s) => s.subjectId == selectedSubjectId)
+                                .firstOrNull;
+                            selectedStrandId = str?.id;
+                            selectedSubstrandId = selectedStrandId == null
+                                ? null
+                                : state.substrands
+                                      .where(
+                                        (sb) => sb.strandId == selectedStrandId,
+                                      )
+                                      .firstOrNull
+                                      ?.id;
+                          }
+                          selectedCompetency = tpl.coreCompetency;
+                          selectedValue = tpl.coreValue;
+                          selectedPci = tpl.pciFocus;
+                          hwCtrl.text = tpl.homeworkSummary;
+                          cslCtrl.text = tpl.cslActivity;
+                          noteCtrl.text = tpl.teacherNote;
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_49', selectedLearnerId)),
+                      initialValue: selectedLearnerId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Learner',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: state.learners
+                          .map(
+                            (l) => DropdownMenuItem(
+                              value: l.id,
+                              child: Text(
+                                '${l.name} (${l.admissionNo})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() {
+                            selectedLearnerId = v;
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: dateCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Date (YYYY-MM-DD)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<String?>(
+                            key: ValueKey((
+                              'dd_subj_single',
+                              selectedSubjectId,
+                            )),
+                            initialValue: selectedSubjectId,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Learning Area',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('General'),
+                              ),
+                              ...state.subjects.map(
+                                (s) => DropdownMenuItem<String?>(
+                                  value: s.id,
+                                  child: Text(
+                                    s.name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            onChanged: (v) {
+                              setState(() {
+                                selectedSubjectId = v;
+                                final firstStr = state.strands
+                                    .where((s) => v == null || s.subjectId == v)
+                                    .firstOrNull;
+                                selectedStrandId = firstStr?.id;
+                                selectedSubstrandId = selectedStrandId == null
+                                    ? null
+                                    : state.substrands
+                                          .where(
+                                            (sb) =>
+                                                sb.strandId == selectedStrandId,
+                                          )
+                                          .firstOrNull
+                                          ?.id;
+                              });
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (matchingStrands.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String?>(
+                              key: ValueKey((
+                                'dd_str_single',
+                                selectedStrandId,
+                              )),
+                              initialValue:
+                                  matchingStrands.any(
+                                    (s) => s.id == selectedStrandId,
+                                  )
+                                  ? selectedStrandId
+                                  : null,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'CBE Strand',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              items: [
+                                const DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text('None'),
+                                ),
+                                ...matchingStrands.map(
+                                  (s) => DropdownMenuItem<String?>(
+                                    value: s.id,
+                                    child: Text(
+                                      '${s.code}: ${s.title}',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                setState(() {
+                                  selectedStrandId = v;
+                                  selectedSubstrandId = v == null
+                                      ? null
+                                      : state.substrands
+                                            .where((sb) => sb.strandId == v)
+                                            .firstOrNull
+                                            ?.id;
+                                });
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: DropdownButtonFormField<String?>(
+                              key: ValueKey((
+                                'dd_sub_single',
+                                selectedSubstrandId,
+                              )),
+                              initialValue:
+                                  matchingSubstrands.any(
+                                    (s) => s.id == selectedSubstrandId,
+                                  )
+                                  ? selectedSubstrandId
+                                  : null,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Sub-strand',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              items: [
+                                const DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text('None'),
+                                ),
+                                ...matchingSubstrands.map(
+                                  (sb) => DropdownMenuItem<String?>(
+                                    value: sb.id,
+                                    child: Text(
+                                      '${sb.code}: ${sb.title}',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) =>
+                                  setState(() => selectedSubstrandId = v),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_comp_single', selectedCompetency)),
+                      initialValue: selectedCompetency,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'KICD Core Competency',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: CbeCurriculumReference.coreCompetencies
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c,
+                              child: Text(c, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() => selectedCompetency = v);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey(('dd_val_single', selectedValue)),
+                            initialValue: selectedValue,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'KICD Core Value',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: CbeCurriculumReference.coreValues
+                                .map(
+                                  (v) => DropdownMenuItem(
+                                    value: v,
+                                    child: Text(
+                                      v,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() => selectedValue = v);
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey(('dd_pci_single', selectedPci)),
+                            initialValue: selectedPci,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'PCI Focus',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: CbeCurriculumReference
+                                .pertinentContemporaryIssues
+                                .map(
+                                  (p) => DropdownMenuItem(
+                                    value: p,
+                                    child: Text(
+                                      p,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() => selectedPci = v);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: hwCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Homework & Learning Task *',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: cslCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'CSL / Practical Home Activity (PE&E)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Teacher Observation / Remark',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DynamicFieldInputs(
+                      fields: diaryFields,
+                      values: customValues,
+                      role: role,
+                      onChanged: (k, v) => customValues[k] = v,
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        error!,
+                        style: const TextStyle(
+                          color: Color(0xFFDC2626),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        if (hwCtrl.text.trim().isEmpty) {
+                          setState(
+                            () => error = 'Homework summary is required.',
+                          );
+                          return;
+                        }
+                        setState(() {
+                          error = null;
+                          isSubmitting = true;
+                        });
+                        try {
+                          final learner = state.learners.firstWhere(
+                            (l) => l.id == selectedLearnerId,
+                          );
+                          await ref
+                              .read(schoolEcsProvider.notifier)
+                              .addDiaryEntry(
+                                DiaryEntryEntity(
+                                  id: 'dry_${DateTime.now().millisecondsSinceEpoch}',
+                                  learnerId: learner.id,
+                                  classroomId: learner.classroomId,
+                                  teacherId: teacherId,
+                                  date: dateCtrl.text.trim(),
+                                  subjectId: selectedSubjectId,
+                                  strandId: selectedStrandId,
+                                  substrandId: selectedSubstrandId,
+                                  coreCompetency: selectedCompetency,
+                                  coreValue: selectedValue,
+                                  pciFocus: selectedPci,
+                                  homeworkSummary: hwCtrl.text.trim(),
+                                  cslActivity: cslCtrl.text.trim().isNotEmpty
+                                      ? cslCtrl.text.trim()
+                                      : null,
+                                  teacherNote: noteCtrl.text.trim(),
+                                  parentAcknowledged: false,
+                                  customFields: Map<String, dynamic>.from(
+                                    customValues,
+                                  ),
+                                ),
+                              );
+                          if (dialogCtx.mounted) {
+                            Navigator.of(dialogCtx).pop();
+                          }
+                          if (context.mounted) {
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.success,
+                              message:
+                                  'CBE diary entry logged for ${learner.name}.',
+                            );
+                          }
+                        } catch (e) {
+                          setState(() {
+                            isSubmitting = false;
+                            error = 'Failed to save diary entry: $e';
+                          });
+                        }
+                      },
+                child: Text(
+                  isSubmitting ? 'Publishing...' : 'Publish Diary Entry',
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+}
+
+Future<void> showAddDiaryFieldDialog({
+  required BuildContext context,
+  required WidgetRef ref,
+}) async {
+  final labelCtrl = TextEditingController();
+  final optsCtrl = TextEditingController();
+  var fieldType = DynamicFieldType.text;
+  var parentVisible = true;
+  String? error;
+  var isSubmitting = false;
+
+  await showDialog<void>(
+    context: context,
+    builder: (dialogCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setState) {
+          return AlertDialog(
+            title: const Text('Add Custom Diary Field'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: labelCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Field Label * (e.g. Citizenship Merit)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<DynamicFieldType>(
+                      key: ValueKey(('dd_50', fieldType)),
+                      initialValue: fieldType,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Data Type',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: DynamicFieldType.values
+                          .map(
+                            (t) => DropdownMenuItem(
+                              value: t,
+                              child: Text(
+                                t.key,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() {
+                            fieldType = v;
+                          });
+                        }
+                      },
+                    ),
+                    if (fieldType == DynamicFieldType.select) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: optsCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Options (comma-separated)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Visible in Parent Portal',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      value: parentVisible,
+                      onChanged: (v) =>
+                          setState(() => parentVisible = v ?? true),
+                    ),
+                    if (error != null)
+                      Text(
+                        error!,
+                        style: const TextStyle(
+                          color: Color(0xFFDC2626),
+                          fontSize: 12,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        final key = slugifyFieldKey(labelCtrl.text);
+                        if (key.isEmpty) {
+                          setState(() => error = 'Enter a valid field label.');
+                          return;
+                        }
+                        setState(() {
+                          error = null;
+                          isSubmitting = true;
+                        });
+                        try {
+                          final fieldLabel = labelCtrl.text.trim();
+                          await ref
+                              .read(schoolEcsProvider.notifier)
+                              .registerDynamicField(
+                                DynamicFieldDefinition(
+                                  id: 'fld_${DateTime.now().millisecondsSinceEpoch}',
+                                  targetEntityType: EntityType.diaryEntry,
+                                  key: key,
+                                  label: fieldLabel,
+                                  fieldType: fieldType,
+                                  options: fieldType == DynamicFieldType.select
+                                      ? optsCtrl.text
+                                            .split(',')
+                                            .map((e) => e.trim())
+                                            .where((e) => e.isNotEmpty)
+                                            .toList()
+                                      : const [],
+                                  visibleTo: parentVisible
+                                      ? const [
+                                          PortalRole.admin,
+                                          PortalRole.teacher,
+                                          PortalRole.parent,
+                                        ]
+                                      : const [
+                                          PortalRole.admin,
+                                          PortalRole.teacher,
+                                        ],
+                                  editableBy: const [
+                                    PortalRole.admin,
+                                    PortalRole.teacher,
+                                  ],
+                                  description:
+                                      'Custom diary ECS component field',
+                                ),
+                              );
+                          if (dialogCtx.mounted) {
+                            Navigator.of(dialogCtx).pop();
+                          }
+                          if (context.mounted) {
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.success,
+                              message:
+                                  'Custom diary field "$fieldLabel" added.',
+                            );
+                          }
+                        } catch (e) {
+                          setState(() {
+                            isSubmitting = false;
+                            error = 'Failed to add field: $e';
+                          });
+                        }
+                      },
+                child: Text(isSubmitting ? 'Saving...' : 'Register Field'),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+}
+
+Future<void> showBroadcastDiaryDialog({
+  required BuildContext context,
+  required WidgetRef ref,
+  required PortalRole role,
+  required String teacherId,
+}) async {
+  final state = ref.read(schoolEcsProvider);
+  if (state.classrooms.isEmpty) {
+    return;
+  }
+  var selectedClassroomId = state.classrooms.first.id;
+  String? selectedTemplateId;
+  String? selectedSubjectId = state.subjects.isNotEmpty
+      ? state.subjects.first.id
+      : null;
+  String? selectedStrandId;
+  String? selectedSubstrandId;
+  var selectedCompetency = CbeCurriculumReference.coreCompetencies.first;
+  var selectedValue = CbeCurriculumReference.coreValues[1];
+  var selectedPci = CbeCurriculumReference.pertinentContemporaryIssues.first;
+
+  final initialStrand = state.strands
+      .where(
+        (s) =>
+            (selectedSubjectId == null || s.subjectId == selectedSubjectId) &&
+            s.classroomId == selectedClassroomId,
+      )
+      .firstOrNull;
+  selectedStrandId = initialStrand?.id;
+  selectedSubstrandId = selectedStrandId == null
+      ? null
+      : state.substrands
+            .where((sb) => sb.strandId == selectedStrandId)
+            .firstOrNull
+            ?.id;
+
+  final dateCtrl = TextEditingController(text: '2026-11-25');
+  final hwCtrl = TextEditingController();
+  final cslCtrl = TextEditingController();
+  final noteCtrl = TextEditingController();
+  final customValues = <String, dynamic>{};
+  String? error;
+  var isSubmitting = false;
+
+  final diaryFields = state.dynamicFields
+      .where((f) => !f.archived && f.targetEntityType == EntityType.diaryEntry)
+      .toList();
+
+  await showDialog<void>(
+    context: context,
+    builder: (dialogCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setState) {
+          final targetCount = state.learners
+              .where((l) => l.classroomId == selectedClassroomId)
+              .length;
+          final matchingStrands = state.strands
+              .where(
+                (s) =>
+                    selectedSubjectId == null ||
+                    s.subjectId == selectedSubjectId,
+              )
+              .toList();
+          final matchingSubstrands = state.substrands
+              .where(
+                (sb) =>
+                    selectedStrandId != null && sb.strandId == selectedStrandId,
+              )
+              .toList();
+
+          return AlertDialog(
+            title: const Text('Broadcast CBE Diary to Entire Class'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 540),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<String?>(
+                      key: ValueKey(('dd_tpl_bc', selectedTemplateId)),
+                      initialValue: selectedTemplateId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Load Preexisting KICD CBE Template (Optional)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Custom Broadcast (No Template)'),
+                        ),
+                        ...CbeCurriculumReference.preexistingDiaryTemplates.map(
+                          (tpl) => DropdownMenuItem<String?>(
+                            value: tpl.id,
+                            child: Text(
+                              '${tpl.learningAreaLabel} · ${tpl.title}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (tplId) {
+                        setState(() {
+                          selectedTemplateId = tplId;
+                          if (tplId == null) {
+                            return;
+                          }
+                          final tpl = CbeCurriculumReference
+                              .preexistingDiaryTemplates
+                              .where((t) => t.id == tplId)
+                              .firstOrNull;
+                          if (tpl == null) {
+                            return;
+                          }
+                          if (state.subjects.any(
+                            (s) => s.id == tpl.subjectId,
+                          )) {
+                            selectedSubjectId = tpl.subjectId;
+                            final str = state.strands
+                                .where((s) => s.subjectId == selectedSubjectId)
+                                .firstOrNull;
+                            selectedStrandId = str?.id;
+                            selectedSubstrandId = selectedStrandId == null
+                                ? null
+                                : state.substrands
+                                      .where(
+                                        (sb) => sb.strandId == selectedStrandId,
+                                      )
+                                      .firstOrNull
+                                      ?.id;
+                          }
+                          selectedCompetency = tpl.coreCompetency;
+                          selectedValue = tpl.coreValue;
+                          selectedPci = tpl.pciFocus;
+                          hwCtrl.text = tpl.homeworkSummary;
+                          cslCtrl.text = tpl.cslActivity;
+                          noteCtrl.text = tpl.teacherNote;
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_51', selectedClassroomId)),
+                      initialValue: selectedClassroomId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Target Classroom',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: state.classrooms
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c.id,
+                              child: Text(
+                                c.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() {
+                            selectedClassroomId = v;
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Will publish one CBE diary log to $targetCount learner${targetCount == 1 ? '' : 's'} in this class.',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: dateCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Date (YYYY-MM-DD)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<String?>(
+                            key: ValueKey(('dd_subj_bc', selectedSubjectId)),
+                            initialValue: selectedSubjectId,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Learning Area',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('General'),
+                              ),
+                              ...state.subjects.map(
+                                (s) => DropdownMenuItem<String?>(
+                                  value: s.id,
+                                  child: Text(
+                                    s.name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            onChanged: (v) {
+                              setState(() {
+                                selectedSubjectId = v;
+                                final firstStr = state.strands
+                                    .where((s) => v == null || s.subjectId == v)
+                                    .firstOrNull;
+                                selectedStrandId = firstStr?.id;
+                                selectedSubstrandId = selectedStrandId == null
+                                    ? null
+                                    : state.substrands
+                                          .where(
+                                            (sb) =>
+                                                sb.strandId == selectedStrandId,
+                                          )
+                                          .firstOrNull
+                                          ?.id;
+                              });
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (matchingStrands.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String?>(
+                              key: ValueKey(('dd_str_bc', selectedStrandId)),
+                              initialValue:
+                                  matchingStrands.any(
+                                    (s) => s.id == selectedStrandId,
+                                  )
+                                  ? selectedStrandId
+                                  : null,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'CBE Strand',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              items: [
+                                const DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text('None'),
+                                ),
+                                ...matchingStrands.map(
+                                  (s) => DropdownMenuItem<String?>(
+                                    value: s.id,
+                                    child: Text(
+                                      '${s.code}: ${s.title}',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                setState(() {
+                                  selectedStrandId = v;
+                                  selectedSubstrandId = v == null
+                                      ? null
+                                      : state.substrands
+                                            .where((sb) => sb.strandId == v)
+                                            .firstOrNull
+                                            ?.id;
+                                });
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: DropdownButtonFormField<String?>(
+                              key: ValueKey(('dd_sub_bc', selectedSubstrandId)),
+                              initialValue:
+                                  matchingSubstrands.any(
+                                    (s) => s.id == selectedSubstrandId,
+                                  )
+                                  ? selectedSubstrandId
+                                  : null,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Sub-strand',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              items: [
+                                const DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text('None'),
+                                ),
+                                ...matchingSubstrands.map(
+                                  (sb) => DropdownMenuItem<String?>(
+                                    value: sb.id,
+                                    child: Text(
+                                      '${sb.code}: ${sb.title}',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) =>
+                                  setState(() => selectedSubstrandId = v),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_comp_bc', selectedCompetency)),
+                      initialValue: selectedCompetency,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'KICD Core Competency',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: CbeCurriculumReference.coreCompetencies
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c,
+                              child: Text(c, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() => selectedCompetency = v);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey(('dd_val_bc', selectedValue)),
+                            initialValue: selectedValue,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'KICD Core Value',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: CbeCurriculumReference.coreValues
+                                .map(
+                                  (v) => DropdownMenuItem(
+                                    value: v,
+                                    child: Text(
+                                      v,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() => selectedValue = v);
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey(('dd_pci_bc', selectedPci)),
+                            initialValue: selectedPci,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'PCI Focus',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: CbeCurriculumReference
+                                .pertinentContemporaryIssues
+                                .map(
+                                  (p) => DropdownMenuItem(
+                                    value: p,
+                                    child: Text(
+                                      p,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() => selectedPci = v);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: hwCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Class Homework & Learning Tasks *',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: cslCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'CSL / Practical Home Activity (PE&E)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Shared Teacher Remark',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DynamicFieldInputs(
+                      fields: diaryFields,
+                      values: customValues,
+                      role: role,
+                      onChanged: (k, v) => customValues[k] = v,
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        error!,
+                        style: const TextStyle(
+                          color: Color(0xFFDC2626),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: (isSubmitting || targetCount == 0)
+                    ? null
+                    : () async {
+                        if (hwCtrl.text.trim().isEmpty) {
+                          setState(
+                            () => error = 'Homework summary is required.',
+                          );
+                          return;
+                        }
+                        setState(() {
+                          error = null;
+                          isSubmitting = true;
+                        });
+                        try {
+                          final count = await ref
+                              .read(schoolEcsProvider.notifier)
+                              .broadcastClassroomDiary(
+                                classroomId: selectedClassroomId,
+                                teacherId: teacherId,
+                                date: dateCtrl.text.trim(),
+                                subjectId: selectedSubjectId,
+                                strandId: selectedStrandId,
+                                substrandId: selectedSubstrandId,
+                                coreCompetency: selectedCompetency,
+                                coreValue: selectedValue,
+                                pciFocus: selectedPci,
+                                homeworkSummary: hwCtrl.text.trim(),
+                                cslActivity: cslCtrl.text.trim(),
+                                teacherNote: noteCtrl.text.trim(),
+                                customFields: customValues,
+                              );
+                          if (dialogCtx.mounted) {
+                            Navigator.of(dialogCtx).pop();
+                          }
+                          if (context.mounted) {
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.success,
+                              message:
+                                  'CBE broadcast published to $count learners.',
+                            );
+                          }
+                        } catch (e) {
+                          setState(() {
+                            isSubmitting = false;
+                            error = 'Broadcast failed: $e';
+                          });
+                        }
+                      },
+                child: Text(
+                  isSubmitting
+                      ? 'Publishing...'
+                      : 'Publish to $targetCount Learners',
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+}

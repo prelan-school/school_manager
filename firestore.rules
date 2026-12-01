@@ -1,0 +1,331 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() > 0
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return signedIn() && request.auth.token.email_verified == true;
+    }
+
+    function userExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Verified Default Admin bootstrap (prevents unverified email spoofing)
+    function isBootstrappedAdmin() {
+      return isVerifiedEmail()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'prelanadm@gmail.com';
+    }
+
+    function hasRole(role) {
+      return signedIn() && userExists() && userDoc().role == role;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || hasRole('admin');
+    }
+
+    function isStaff() {
+      return isAdmin() || hasRole('teacher');
+    }
+
+    function isParentOf(learnerId) {
+      return hasRole('parent')
+        && isVerifiedEmail()
+        && userDoc().linkedLearnerIds is list
+        && learnerId in userDoc().linkedLearnerIds;
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'linkedLearnerIds'])
+        && data.keys().hasOnly([
+          'email',
+          'displayName',
+          'role',
+          'requestedRole',
+          'teacherId',
+          'linkedLearnerIds',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.email is string && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['admin', 'teacher', 'parent']
+        && (!('requestedRole' in data) || data.requestedRole == null || data.requestedRole in ['admin', 'teacher', 'parent'])
+        && data.linkedLearnerIds is list && data.linkedLearnerIds.size() <= 25
+        && (data.linkedLearnerIds.size() == 0 || data.linkedLearnerIds[0] is string)
+        && (!('teacherId' in data) || data.teacherId == null || (data.teacherId is string && data.teacherId.size() <= 128));
+    }
+
+    function isValidArchivePayload(data) {
+      return data.archivedAt is string
+        && data.archivedAt.size() > 0
+        && data.archivedAt.size() <= 64
+        && data.archiveReason is string
+        && data.archiveReason.size() >= 3
+        && data.archiveReason.size() <= 500;
+    }
+
+    function isValidSchoolEvent(data) {
+      return data.keys().hasAll(['date', 'title', 'kind'])
+        && data.keys().hasOnly(['id', 'date', 'title', 'description', 'kind', 'classroomId', 'updatedBy', 'updatedAt'])
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
+        && data.kind in ['event', 'holiday', 'exam', 'meeting', 'sports']
+        && (!('classroomId' in data) || data.classroomId == null || (data.classroomId is string && data.classroomId.size() <= 128));
+    }
+
+    function isClassScopedEvent(data) {
+      return 'classroomId' in data
+        && data.classroomId is string
+        && data.classroomId.size() > 0;
+    }
+
+    function isInitialAdminSignup() {
+      return signedIn()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'prelanadm@gmail.com';
+    }
+
+    // Connection healthcheck doc for client startup verification
+    match /test/{docId} {
+      allow get: if isValidId(docId) && signedIn();
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && signedIn() && isValidUserAccount(incoming()) && (
+        (request.auth.uid == uid && isInitialAdminSignup() && incoming().role == 'admin')
+        || (request.auth.uid == uid && incoming().role in ['parent', 'teacher'] && incoming().linkedLearnerIds.size() == 0)
+        || isAdmin()
+      );
+      allow update: if isValidId(uid) && signedIn() && isValidUserAccount(incoming()) && (
+        isAdmin()
+        || (
+          request.auth.uid == uid
+          && isInitialAdminSignup()
+          && incoming().role == 'admin'
+          && incoming().linkedLearnerIds == existing().linkedLearnerIds
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'email', 'updatedAt', 'requestedRole', 'teacherId', 'linkedLearnerIds'])
+        )
+        || (
+          request.auth.uid == uid
+          && incoming().role == existing().role
+          && incoming().linkedLearnerIds == existing().linkedLearnerIds
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt', 'requestedRole', 'teacherId'])
+        )
+      );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /subjects/{docId} {
+      allow get, list: if signedIn();
+      allow create, update: if isValidId(docId) && isAdmin();
+      allow delete: if isValidId(docId)
+        && isAdmin()
+        && existsAfter(/databases/$(database)/documents/archived_subjects/$(docId));
+    }
+
+    match /archived_subjects/{docId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(docId) && isAdmin() && isValidArchivePayload(incoming());
+      allow update: if false;
+      allow delete: if isValidId(docId)
+        && isAdmin()
+        && existsAfter(/databases/$(database)/documents/subjects/$(docId));
+    }
+
+    match /classrooms/{docId} {
+      allow get, list: if signedIn();
+      allow create, update: if isValidId(docId) && isAdmin();
+      allow delete: if isValidId(docId)
+        && isAdmin()
+        && existsAfter(/databases/$(database)/documents/archived_classrooms/$(docId));
+    }
+
+    match /archived_classrooms/{docId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(docId) && isAdmin() && isValidArchivePayload(incoming());
+      allow update: if false;
+      allow delete: if isValidId(docId)
+        && isAdmin()
+        && existsAfter(/databases/$(database)/documents/classrooms/$(docId));
+    }
+
+    match /locations/{locationId} {
+      allow get, list: if signedIn();
+      allow create, update: if isValidId(locationId) && isAdmin();
+      allow delete: if isValidId(locationId)
+        && isAdmin()
+        && existsAfter(/databases/$(database)/documents/archived_locations/$(locationId));
+    }
+
+    match /archived_locations/{locationId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(locationId) && isAdmin() && isValidArchivePayload(incoming());
+      allow update: if false;
+      allow delete: if isValidId(locationId)
+        && isAdmin()
+        && existsAfter(/databases/$(database)/documents/locations/$(locationId));
+    }
+
+    match /teachers/{docId} {
+      allow get, list: if signedIn();
+      allow create, update: if isValidId(docId) && isAdmin();
+      allow delete: if isValidId(docId)
+        && isAdmin()
+        && existsAfter(/databases/$(database)/documents/archived_teachers/$(docId));
+    }
+
+    match /archived_teachers/{docId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(docId) && isAdmin() && isValidArchivePayload(incoming());
+      allow update: if false;
+      allow delete: if isValidId(docId)
+        && isAdmin()
+        && existsAfter(/databases/$(database)/documents/teachers/$(docId));
+    }
+
+    match /learners/{learnerId} {
+      allow get: if isValidId(learnerId) && (isStaff() || isParentOf(learnerId));
+      allow list: if isStaff() || (hasRole('parent') && isVerifiedEmail() && resource.id in userDoc().linkedLearnerIds);
+      allow create, update: if isValidId(learnerId) && isAdmin();
+      allow delete: if isValidId(learnerId)
+        && isAdmin()
+        && existsAfter(/databases/$(database)/documents/archived_learners/$(learnerId));
+    }
+
+    match /archived_learners/{learnerId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(learnerId) && isAdmin() && isValidArchivePayload(incoming());
+      allow update: if false;
+      allow delete: if isValidId(learnerId)
+        && isAdmin()
+        && existsAfter(/databases/$(database)/documents/learners/$(learnerId));
+    }
+
+    match /component_schemas/{schemaId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if isValidId(schemaId) && isAdmin();
+    }
+
+    match /page_widgets/{widgetId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if isValidId(widgetId) && isAdmin();
+    }
+
+    match /scheme_strands/{strandId} {
+      allow get, list: if signedIn();
+      allow create, update: if isValidId(strandId) && isStaff();
+      allow delete: if isValidId(strandId) && isAdmin();
+    }
+
+    match /scheme_substrands/{substrandId} {
+      allow get, list: if signedIn();
+      allow create, update: if isValidId(substrandId) && isStaff();
+      allow delete: if isValidId(substrandId) && isAdmin();
+    }
+
+    match /diary_entries/{entryId} {
+      allow get, list: if isStaff() || isParentOf(resource.data.learnerId);
+      allow create: if isValidId(entryId) && isStaff();
+      allow update: if isValidId(entryId) && (
+        isStaff() || (
+          isParentOf(resource.data.learnerId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['parentAcknowledged', 'parentComment', 'acknowledgedAt', 'updatedAt'])
+          && (!('parentComment' in incoming()) || incoming().parentComment == null || (incoming().parentComment is string && incoming().parentComment.size() <= 1000))
+        )
+      );
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    match /assessment_entries/{entryId} {
+      allow get, list: if isStaff() || isParentOf(resource.data.learnerId);
+      allow create, update: if isValidId(entryId) && isStaff();
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    match /lesson_plans/{planId} {
+      allow get, list: if isStaff();
+      allow create, update: if isValidId(planId) && isStaff();
+      allow delete: if isValidId(planId) && isAdmin();
+    }
+
+    match /timetable_slots/{slotId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if isValidId(slotId) && isAdmin();
+    }
+
+    match /schedule_days/{dayId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if isValidId(dayId) && isAdmin();
+    }
+
+    match /attendance_records/{recordId} {
+      allow get, list: if isStaff() || isParentOf(resource.data.learnerId);
+      allow create, update: if isValidId(recordId) && isStaff();
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    match /school_events/{eventId} {
+      allow get, list: if signedIn();
+      allow create: if isValidId(eventId) && isValidSchoolEvent(incoming()) && (
+        isAdmin() || (isStaff() && isClassScopedEvent(incoming()))
+      );
+      allow update: if isValidId(eventId) && isValidSchoolEvent(incoming()) && (
+        isAdmin() || (isStaff() && isClassScopedEvent(existing()) && isClassScopedEvent(incoming()))
+      );
+      allow delete: if isValidId(eventId) && (
+        isAdmin() || (isStaff() && isClassScopedEvent(existing()))
+      );
+    }
+
+    match /academic_terms/{termId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if isValidId(termId) && isAdmin();
+    }
+
+    match /school_settings/{settingId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if isValidId(settingId) && isAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow get, list: if isStaff();
+      allow create: if isValidId(logId) && signedIn();
+      allow update, delete: if false;
+    }
+  }
+}

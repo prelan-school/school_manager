@@ -1,0 +1,489 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/ecs/dynamic_field_factory.dart';
+import '../../../core/ecs/ecs_providers.dart';
+import '../../../core/ecs/school_entity.dart';
+import '../../../core/widgets/action_feedback.dart';
+import '../domain/assessment_entry.dart';
+
+Future<void> showAssessmentEntryDialog({
+  required BuildContext context,
+  required WidgetRef ref,
+  required PortalRole role,
+  required String teacherId,
+  String? initialLearnerId,
+  String? initialSubjectId,
+  String? initialStrandId,
+  String? initialSubstrandId,
+  AssessmentEntryEntity? existingEntry,
+}) async {
+  final state = ref.read(schoolEcsProvider);
+  if (state.learners.isEmpty || state.subjects.isEmpty) {
+    if (context.mounted) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message:
+            'Add at least one learner and subject in School Setup before recording assessments.',
+      );
+    }
+    return;
+  }
+
+  var selectedLearnerId =
+      existingEntry?.learnerId ?? initialLearnerId ?? state.learners.first.id;
+  var selectedSubjectId =
+      existingEntry?.subjectId ?? initialSubjectId ?? state.subjects.first.id;
+  var selectedStrandId =
+      existingEntry?.strandId ??
+      initialStrandId ??
+      state.strands
+          .where((s) => s.subjectId == selectedSubjectId)
+          .firstOrNull
+          ?.id ??
+      '';
+  var selectedSubstrandId =
+      existingEntry?.substrandId ??
+      initialSubstrandId ??
+      state.substrands
+          .where((sub) => sub.strandId == selectedStrandId)
+          .firstOrNull
+          ?.id ??
+      '';
+  var mastery = existingEntry?.mastery ?? MasteryLevel.meeting;
+  var assessmentType =
+      existingEntry?.assessmentType ?? AssessmentType.formative;
+  final scoreCtrl = TextEditingController(
+    text: '${existingEntry?.scorePercent ?? mastery.defaultScore}',
+  );
+  final commentCtrl = TextEditingController(
+    text: existingEntry?.performanceComment ?? '',
+  );
+  final customValues = Map<String, dynamic>.from(
+    existingEntry?.customFields ?? const {},
+  );
+  String? error;
+  var isSubmitting = false;
+
+  final assessFields = state.dynamicFields
+      .where(
+        (f) => !f.archived && f.targetEntityType == EntityType.assessmentEntry,
+      )
+      .toList();
+
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: !isSubmitting,
+    builder: (dialogCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setState) {
+          final learner = state.learners
+              .where((l) => l.id == selectedLearnerId)
+              .firstOrNull;
+          final classStrands = state.strands
+              .where(
+                (s) =>
+                    s.subjectId == selectedSubjectId &&
+                    (learner == null || s.classroomId == learner.classroomId),
+              )
+              .toList();
+          final strands = classStrands.isNotEmpty
+              ? classStrands
+              : state.strands
+                    .where((s) => s.subjectId == selectedSubjectId)
+                    .toList();
+          if (!strands.any((s) => s.id == selectedStrandId)) {
+            selectedStrandId = strands.firstOrNull?.id ?? '';
+          }
+          final substrands = state.substrands
+              .where((sub) => sub.strandId == selectedStrandId)
+              .toList();
+          if (!substrands.any((sub) => sub.id == selectedSubstrandId)) {
+            selectedSubstrandId = substrands.firstOrNull?.id ?? '';
+          }
+          final activeSubstrand = substrands
+              .where((sub) => sub.id == selectedSubstrandId)
+              .firstOrNull;
+          final learnerCls = learner == null
+              ? null
+              : state.classrooms
+                    .where((c) => c.id == learner.classroomId)
+                    .firstOrNull;
+
+          return AlertDialog(
+            title: Text(
+              existingEntry != null
+                  ? 'Edit CBE Assessment'
+                  : 'Record CBE Assessment',
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 540),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_14', selectedLearnerId)),
+                      initialValue: selectedLearnerId,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: learnerCls != null
+                            ? 'Learner (${learnerCls.name})'
+                            : 'Learner',
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: state.learners
+                          .map(
+                            (l) => DropdownMenuItem(
+                              value: l.id,
+                              child: Text(
+                                l.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isSubmitting
+                          ? null
+                          : (v) {
+                              if (v != null) {
+                                setState(() {
+                                  selectedLearnerId = v;
+                                });
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_15', selectedSubjectId)),
+                      initialValue: selectedSubjectId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Learning Area / Subject',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: state.subjects
+                          .map(
+                            (s) => DropdownMenuItem(
+                              value: s.id,
+                              child: Text(
+                                '${s.code} · ${s.name}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isSubmitting
+                          ? null
+                          : (v) {
+                              if (v != null) {
+                                setState(() {
+                                  selectedSubjectId = v;
+                                });
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey((
+                        'dd_16',
+                        selectedStrandId.isEmpty ? null : selectedStrandId,
+                      )),
+                      initialValue: selectedStrandId.isEmpty
+                          ? null
+                          : selectedStrandId,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: classStrands.isNotEmpty
+                            ? 'Strand (${learnerCls?.gradeLevel ?? 'Class'} Scheme)'
+                            : 'Strand (Linked)',
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: strands
+                          .map(
+                            (st) => DropdownMenuItem(
+                              value: st.id,
+                              child: Text(
+                                '${st.code}: ${st.title}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isSubmitting
+                          ? null
+                          : (v) {
+                              if (v != null) {
+                                setState(() {
+                                  selectedStrandId = v;
+                                });
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey((
+                        'dd_17',
+                        selectedSubstrandId.isEmpty
+                            ? null
+                            : selectedSubstrandId,
+                      )),
+                      initialValue: selectedSubstrandId.isEmpty
+                          ? null
+                          : selectedSubstrandId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Substrand (Linked)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: substrands
+                          .map(
+                            (sub) => DropdownMenuItem(
+                              value: sub.id,
+                              child: Text(
+                                '${sub.code}: ${sub.title}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isSubmitting
+                          ? null
+                          : (v) {
+                              if (v != null) {
+                                setState(() {
+                                  selectedSubstrandId = v;
+                                });
+                              }
+                            },
+                    ),
+                    if (activeSubstrand != null &&
+                        activeSubstrand.learningOutcome.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEFF6FF),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFBFDBFE)),
+                        ),
+                        child: Text(
+                          'Outcome: ${activeSubstrand.learningOutcome}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF1E3A8A),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<AssessmentType>(
+                      key: ValueKey(('dd_18', assessmentType)),
+                      initialValue: assessmentType,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Assessment Type',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: AssessmentType.values
+                          .map(
+                            (t) => DropdownMenuItem(
+                              value: t,
+                              child: Text(
+                                t.label,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isSubmitting
+                          ? null
+                          : (v) {
+                              if (v != null) {
+                                setState(() {
+                                  assessmentType = v;
+                                });
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: DropdownButtonFormField<MasteryLevel>(
+                            key: ValueKey(('dd_19', mastery)),
+                            initialValue: mastery,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'CBE Mastery Level',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: MasteryLevel.values
+                                .map(
+                                  (m) => DropdownMenuItem(
+                                    value: m,
+                                    child: Text(
+                                      m.cbeLevelLabel,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: isSubmitting
+                                ? null
+                                : (v) {
+                                    if (v != null) {
+                                      setState(() {
+                                        mastery = v;
+                                        scoreCtrl.text = '${v.defaultScore}';
+                                      });
+                                    }
+                                  },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 1,
+                          child: TextField(
+                            controller: scoreCtrl,
+                            enabled: !isSubmitting,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Score %',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: commentCtrl,
+                      enabled: !isSubmitting,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Teacher Observation & Next Steps *',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DynamicFieldInputs(
+                      fields: assessFields,
+                      values: customValues,
+                      role: role,
+                      onChanged: (k, v) => customValues[k] = v,
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        error!,
+                        style: const TextStyle(
+                          color: Color(0xFFDC2626),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: (isSubmitting || selectedSubstrandId.isEmpty)
+                    ? null
+                    : () async {
+                        if (commentCtrl.text.trim().isEmpty) {
+                          setState(() {
+                            error = 'Enter a learner performance observation.';
+                          });
+                          return;
+                        }
+                        setState(() {
+                          error = null;
+                          isSubmitting = true;
+                        });
+                        try {
+                          if (existingEntry != null) {
+                            await ref
+                                .read(schoolEcsProvider.notifier)
+                                .quickRateAssessment(
+                                  learnerId: selectedLearnerId,
+                                  substrandId: selectedSubstrandId,
+                                  teacherId: teacherId,
+                                  mastery: mastery,
+                                  scorePercent:
+                                      (int.tryParse(scoreCtrl.text) ??
+                                              mastery.defaultScore)
+                                          .clamp(0, 100),
+                                  performanceComment: commentCtrl.text.trim(),
+                                  assessmentType: assessmentType,
+                                );
+                          } else {
+                            await ref
+                                .read(schoolEcsProvider.notifier)
+                                .addAssessmentEntry(
+                                  AssessmentEntryEntity(
+                                    id: 'ass_${DateTime.now().millisecondsSinceEpoch}',
+                                    learnerId: selectedLearnerId,
+                                    subjectId: selectedSubjectId,
+                                    strandId: selectedStrandId,
+                                    substrandId: selectedSubstrandId,
+                                    teacherId: teacherId,
+                                    date: DateTime.now()
+                                        .toIso8601String()
+                                        .substring(0, 10),
+                                    mastery: mastery,
+                                    scorePercent:
+                                        (int.tryParse(scoreCtrl.text) ??
+                                                mastery.defaultScore)
+                                            .clamp(0, 100),
+                                    performanceComment: commentCtrl.text.trim(),
+                                    assessmentType: assessmentType,
+                                    customFields: Map<String, dynamic>.from(
+                                      customValues,
+                                    ),
+                                  ),
+                                );
+                          }
+                          if (dialogCtx.mounted) {
+                            Navigator.of(dialogCtx).pop();
+                          }
+                          if (context.mounted) {
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.success,
+                              message:
+                                  'CBE assessment saved for ${learner?.name ?? selectedLearnerId}.',
+                            );
+                          }
+                        } catch (e) {
+                          setState(() {
+                            isSubmitting = false;
+                            error = 'Could not save assessment: $e';
+                          });
+                        }
+                      },
+                child: Text(isSubmitting ? 'Saving...' : 'Save CBE Assessment'),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+}
