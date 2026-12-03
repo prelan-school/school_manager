@@ -2,7 +2,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:schola_ecs/core/ecs/school_entity.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../data/firebase_auth_repository.dart';
@@ -17,13 +16,9 @@ class LoginPage extends ConsumerStatefulWidget {
 class _LoginPageState extends ConsumerState<LoginPage> {
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
-  final _confirmPasswordCtrl = TextEditingController();
-  final _nameCtrl = TextEditingController();
-  bool _isRegister = false;
+  bool _isResetMode = false;
   bool _obscurePassword = true;
-  bool _obscureConfirm = true;
   bool _loading = false;
-  PortalRole _selectedRole = PortalRole.teacher;
   String? _error;
   String? _info;
 
@@ -31,8 +26,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   void dispose() {
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
-    _confirmPasswordCtrl.dispose();
-    _nameCtrl.dispose();
     super.dispose();
   }
 
@@ -58,23 +51,63 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       case 'invalid-credential':
       case 'wrong-password':
       case 'user-not-found':
-        return 'Invalid email or password. If registering for the first time, switch to "Create Account" above.';
-      case 'email-already-in-use':
-        return 'An account already exists for this email. Switch to "Sign In" instead.';
-      case 'weak-password':
-        return 'Password is too weak. Use at least 6 characters.';
+        return 'Invalid email or password. If you have not set your password yet, open the link sent to your email or select "Forgot or set password?".';
+      case 'too-many-requests':
+        return 'Too many attempts. Wait a moment and try again.';
       default:
         return e.message ?? 'Authentication failed (${e.code}).';
     }
   }
 
-  Future<void> _submitEmail() async {
+  Future<void> _submitForm() async {
+    final trimmedEmail = _emailCtrl.text.trim();
+    if (_isResetMode) {
+      final emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+      if (!emailPattern.hasMatch(trimmedEmail)) {
+        setState(() {
+          _error = 'Enter a valid email address.';
+          _info = null;
+        });
+        return;
+      }
+      if (!_ensureFirebaseReady()) {
+        setState(() {
+          _error =
+              'School cloud sign-in is unavailable right now. Please check your connection and try again.';
+          _info = null;
+        });
+        return;
+      }
+      setState(() {
+        _loading = true;
+        _error = null;
+        _info = null;
+      });
+      try {
+        await FirebaseAuthRepository(
+          ref.read(activeFirebaseAuthProvider),
+          ref.read(activeFirestoreProvider),
+        ).sendPasswordResetEmail(trimmedEmail);
+        if (mounted) {
+          setState(() {
+            _isResetMode = false;
+            _error = null;
+            _info =
+                'Password setup link sent to $trimmedEmail. Open the link to set your password and confirm your email, then sign in.';
+          });
+        }
+      } on FirebaseAuthException catch (e) {
+        if (mounted) setState(() => _error = _friendlyAuthError(e));
+      } finally {
+        if (mounted) setState(() => _loading = false);
+      }
+      return;
+    }
+
     final validationError = validateAuthInputs(
-      isRegister: _isRegister,
+      isRegister: false,
       email: _emailCtrl.text,
       password: _passwordCtrl.text,
-      confirmPassword: _confirmPasswordCtrl.text,
-      displayName: _nameCtrl.text,
     );
     if (validationError != null) {
       setState(() {
@@ -107,26 +140,17 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           ref.read(firebaseAuthSyncWarningProvider.notifier).state = msg;
         },
       );
-      if (_isRegister) {
-        await repo.registerWithEmail(
-          _emailCtrl.text,
-          _passwordCtrl.text,
-          _nameCtrl.text,
-          requestedRole: _selectedRole,
-        );
-      } else {
-        await repo.signInWithEmail(_emailCtrl.text, _passwordCtrl.text);
-      }
+      await repo.signInWithEmail(_emailCtrl.text, _passwordCtrl.text);
       ref.read(demoSessionProvider.notifier).state = null;
       if (mounted) {
         PortalNavigator.go(context, '/');
       }
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = _friendlyAuthError(e));
+      if (mounted) setState(() => _error = _friendlyAuthError(e));
     } on FormatException catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = 'Authentication error: $e');
+      if (mounted) setState(() => _error = 'Authentication error: $e');
     } finally {
       if (mounted) {
         setState(() {
@@ -163,46 +187,17 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         PortalNavigator.go(context, '/');
       }
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = _friendlyAuthError(e));
+      if (mounted) setState(() => _error = _friendlyAuthError(e));
+    } on FormatException catch (e) {
+      if (mounted) setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = 'Google Sign-In error: $e');
+      if (mounted) setState(() => _error = 'Google Sign-In error: $e');
     } finally {
       if (mounted) {
         setState(() {
           _loading = false;
         });
       }
-    }
-  }
-
-  Future<void> _forgotPassword() async {
-    final email = _emailCtrl.text.trim();
-    if (!email.contains('@')) {
-      setState(() {
-        _error = 'Enter your email address above first to reset your password.';
-        _info = null;
-      });
-      return;
-    }
-    if (!_ensureFirebaseReady()) {
-      setState(() {
-        _error =
-            'Password reset is unavailable right now. Please check your connection and try again.';
-        _info = null;
-      });
-      return;
-    }
-    try {
-      await FirebaseAuthRepository(
-        ref.read(activeFirebaseAuthProvider),
-        ref.read(activeFirestoreProvider),
-      ).sendPasswordResetEmail(email);
-      setState(() {
-        _error = null;
-        _info = 'Password reset link sent to $email.';
-      });
-    } on FirebaseAuthException catch (e) {
-      setState(() => _error = _friendlyAuthError(e));
     }
   }
 
@@ -232,15 +227,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: Tooltip(
-                      message: isDark
-                          ? 'Switch to Light Mode'
-                          : 'Switch to Dark Mode',
+                      message:
+                          isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
                       child: InkWell(
                         borderRadius: BorderRadius.circular(8),
                         onTap: () {
-                          ref.read(themeModeProvider.notifier).state = isDark
-                              ? ThemeMode.light
-                              : ThemeMode.dark;
+                          ref.read(themeModeProvider.notifier).state =
+                              isDark ? ThemeMode.light : ThemeMode.dark;
                         },
                         child: Container(
                           width: 36,
@@ -268,7 +261,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(flex: 5, child: _buildLeftColumn(context)),
+                        Expanded(
+                          flex: 5,
+                          child: _buildLeftColumn(context),
+                        ),
                         const SizedBox(width: 32),
                         Expanded(
                           flex: 7,
@@ -330,12 +326,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         ),
         const SizedBox(height: 8),
         Text(
-          'Sign in with Google or your school email to stay connected with daily classes, schemes of work, assessments, and family updates.',
-          style: TextStyle(fontSize: 13.5, height: 1.5, color: p.textSecondary),
+          'Sign in with your school-registered email and password (or Google) to access daily classes, schemes of work, assessments, and family updates.',
+          style: TextStyle(
+            fontSize: 13.5,
+            height: 1.5,
+            color: p.textSecondary,
+          ),
         ),
         const SizedBox(height: 20),
 
-        // Role Overview card
         ScholaCard(
           padding: const EdgeInsets.all(18),
           child: Column(
@@ -355,7 +354,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 context,
                 title: 'Administrator',
                 desc:
-                    'Full school calendar management, class teachers, class-scoped schemes, teacher coverage matrix, parents directory, archive recovery, and activity history.',
+                    'Registers staff and parent emails, manages calendar events, class teachers, class-scoped schemes, coverage matrix, and archive recovery.',
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 10),
@@ -404,7 +403,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         const SizedBox(height: 2),
         Text(
           desc,
-          style: TextStyle(fontSize: 12, height: 1.4, color: p.textSecondary),
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.4,
+            color: p.textSecondary,
+          ),
         ),
       ],
     );
@@ -482,173 +485,117 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
           const SizedBox(height: 18),
 
-          // Sign In / Create Account switch + Forgot Password
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 12,
             runSpacing: 8,
             children: [
-              ScholaSegmentedSwitch<bool>(
-                compact: true,
-                selected: _isRegister,
-                options: const [
-                  ScholaSegmentOption(value: false, label: 'Sign In'),
-                  ScholaSegmentOption(value: true, label: 'Create Account'),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _isResetMode
+                        ? 'Reset or Create Password'
+                        : 'Sign In to Your Account',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _isResetMode
+                        ? 'Enter your registered email to receive a password setup link.'
+                        : 'For registered administrators, teachers, and parents.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: p.textMuted,
+                    ),
+                  ),
                 ],
-                onChanged: (next) {
-                  setState(() {
-                    _isRegister = next;
-                    _error = null;
-                    _info = null;
-                  });
-                },
               ),
-              if (!_isRegister)
+              if (!_isResetMode)
                 TextButton(
-                  onPressed: _loading ? null : _forgotPassword,
+                  onPressed: _loading
+                      ? null
+                      : () {
+                          setState(() {
+                            _isResetMode = true;
+                            _passwordCtrl.clear();
+                            _error = null;
+                            _info = null;
+                          });
+                        },
                   child: const Text(
-                    'Forgot password?',
+                    'Forgot or set password?',
                     style: TextStyle(fontSize: 12),
                   ),
                 ),
             ],
           ),
-          const SizedBox(height: 14),
-          Divider(height: 1, color: p.divider),
-          const SizedBox(height: 16),
-
-          if (_isRegister) ...[
-            TextField(
-              controller: _nameCtrl,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'Full Name *',
-                hintText: 'e.g. Samuel Ochieng',
-                prefixIcon: Icon(Icons.person_outline, size: 18),
-              ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: p.surfaceSubtle,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: p.border),
             ),
-            const SizedBox(height: 14),
-            Text(
-              'Account Role',
+            child: Text(
+              'Teachers and parents are registered by the school administrator. Open the link sent to your email to create your password and confirm your email before signing in.',
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
+                height: 1.45,
                 color: p.textSecondary,
               ),
             ),
-            const SizedBox(height: 6),
-            Row(
-              children: PortalRole.values.map((r) {
-                final selected = _selectedRole == r;
-                return Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      right: r == PortalRole.values.last ? 0 : 8,
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => setState(() => _selectedRole = r),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: selected ? p.primarySoftBg : p.surface,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: selected ? p.primary : p.border,
-                            width: selected ? 1.5 : 1,
-                          ),
-                        ),
-                        child: Text(
-                          r.label,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: selected ? p.primary : p.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 8),
-            Text(switch (_selectedRole) {
-              PortalRole.admin =>
-                'Administrator accounts require confirmation from the primary school administrator.',
-              PortalRole.teacher =>
-                'Your teacher role request is saved for school administrator confirmation.',
-              PortalRole.parent =>
-                'Guardian accounts are linked to enrolled children by the school.',
-            }, style: TextStyle(fontSize: 11.5, color: p.textMuted)),
-            const SizedBox(height: 14),
-          ],
+          ),
+          const SizedBox(height: 16),
 
           TextField(
             controller: _emailCtrl,
             keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.next,
+            textInputAction:
+                _isResetMode ? TextInputAction.done : TextInputAction.next,
+            onSubmitted: (_) {
+              if (_isResetMode && !_loading) {
+                _submitForm();
+              }
+            },
             decoration: const InputDecoration(
               labelText: 'Email Address *',
               hintText: 'name@school.edu',
               prefixIcon: Icon(Icons.mail_outline, size: 18),
             ),
           ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _passwordCtrl,
-            obscureText: _obscurePassword,
-            textInputAction: _isRegister
-                ? TextInputAction.next
-                : TextInputAction.done,
-            onSubmitted: (_) {
-              if (!_isRegister && !_loading) {
-                _submitEmail();
-              }
-            },
-            decoration: InputDecoration(
-              labelText: 'Password *',
-              hintText: 'Enter password',
-              prefixIcon: const Icon(Icons.lock_outline, size: 18),
-              suffixIcon: IconButton(
-                tooltip: _obscurePassword ? 'Show password' : 'Hide password',
-                icon: Icon(
-                  _obscurePassword
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  size: 18,
-                ),
-                onPressed: () =>
-                    setState(() => _obscurePassword = !_obscurePassword),
-              ),
-            ),
-          ),
-          if (_isRegister) ...[
+          if (!_isResetMode) ...[
             const SizedBox(height: 12),
             TextField(
-              controller: _confirmPasswordCtrl,
-              obscureText: _obscureConfirm,
+              controller: _passwordCtrl,
+              obscureText: _obscurePassword,
+              textInputAction: TextInputAction.done,
               onSubmitted: (_) {
                 if (!_loading) {
-                  _submitEmail();
+                  _submitForm();
                 }
               },
               decoration: InputDecoration(
-                labelText: 'Confirm Password *',
-                hintText: 'Re-enter password',
+                labelText: 'Password *',
+                hintText: 'Enter password',
                 prefixIcon: const Icon(Icons.lock_outline, size: 18),
                 suffixIcon: IconButton(
-                  tooltip: _obscureConfirm ? 'Show password' : 'Hide password',
+                  tooltip:
+                      _obscurePassword ? 'Show password' : 'Hide password',
                   icon: Icon(
-                    _obscureConfirm
+                    _obscurePassword
                         ? Icons.visibility_outlined
                         : Icons.visibility_off_outlined,
                     size: 18,
                   ),
                   onPressed: () =>
-                      setState(() => _obscureConfirm = !_obscureConfirm),
+                      setState(() => _obscurePassword = !_obscurePassword),
                 ),
               ),
             ),
@@ -692,26 +639,42 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             ),
           ],
           const SizedBox(height: 16),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton(
-              onPressed: _loading ? null : _submitEmail,
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 13,
+          Row(
+            mainAxisAlignment: _isResetMode
+                ? MainAxisAlignment.spaceBetween
+                : MainAxisAlignment.end,
+            children: [
+              if (_isResetMode)
+                OutlinedButton(
+                  onPressed: _loading
+                      ? null
+                      : () {
+                          setState(() {
+                            _isResetMode = false;
+                            _error = null;
+                          });
+                        },
+                  child: const Text('Back to Sign In'),
+                ),
+              FilledButton(
+                onPressed: _loading ? null : _submitForm,
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 22,
+                    vertical: 13,
+                  ),
+                ),
+                child: Text(
+                  _loading
+                      ? 'Please wait...'
+                      : (_isResetMode ? 'Send Setup Link' : 'Sign In'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-              child: Text(
-                _loading
-                    ? 'Please wait...'
-                    : (_isRegister ? 'Create Account' : 'Sign In'),
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
+            ],
           ),
         ],
       ),

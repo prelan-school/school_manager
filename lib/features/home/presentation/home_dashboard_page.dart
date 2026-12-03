@@ -111,7 +111,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
         : <LearnerEntity>[];
 
     final width = MediaQuery.sizeOf(context).width;
-    final isWide = width >= 960;
+    // final isWide = width >= 960;
 
     return ScholaPageContainer(
       children: [

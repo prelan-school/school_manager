@@ -11,6 +11,7 @@ class AuthUser {
     this.linkedLearnerIds = const [],
     this.emailVerified = true,
     this.isDemoMode = false,
+    this.inviteStatus,
   });
 
   final String uid;
@@ -22,6 +23,7 @@ class AuthUser {
   final List<String> linkedLearnerIds;
   final bool emailVerified;
   final bool isDemoMode;
+  final String? inviteStatus;
 
   factory AuthUser.fromMap(
     String uid,
@@ -40,6 +42,7 @@ class AuthUser {
       linkedLearnerIds:
           List<String>.from(map['linkedLearnerIds'] as List<dynamic>? ?? const []),
       emailVerified: emailVerified,
+      inviteStatus: map['inviteStatus'] as String?,
     );
   }
 
@@ -49,6 +52,7 @@ class AuthUser {
     String? teacherId,
     List<String>? linkedLearnerIds,
     bool? emailVerified,
+    String? inviteStatus,
   }) {
     return AuthUser(
       uid: uid,
@@ -60,6 +64,7 @@ class AuthUser {
       linkedLearnerIds: linkedLearnerIds ?? this.linkedLearnerIds,
       emailVerified: emailVerified ?? this.emailVerified,
       isDemoMode: isDemoMode,
+      inviteStatus: inviteStatus ?? this.inviteStatus,
     );
   }
 }

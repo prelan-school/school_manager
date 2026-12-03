@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -328,7 +329,12 @@ class FirebaseAuthRepository implements AuthRepository {
       if (user == null) {
         return null;
       }
-      return _resolveUserProfile(user);
+      try {
+        return await _resolveUserProfile(user);
+      } on FormatException catch (e) {
+        _emitWarning(e.message);
+        return null;
+      }
     });
   }
 
@@ -516,7 +522,123 @@ class FirebaseAuthRepository implements AuthRepository {
     await _db.collection('users').doc(uid).update(payload);
   }
 
-  /// Admin utility to pre-provision or update a staff/guardian record in `/users/{uid}`.
+  static String emailToInviteDocId(String email) {
+    final cleaned = email
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+    return cleaned.length > 128 ? cleaned.substring(0, 128) : cleaned;
+  }
+
+  static String _generateTempInvitePassword() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#%';
+    final rng = Random.secure();
+    final buf = StringBuffer('Sch!');
+    for (var i = 0; i < 20; i++) {
+      buf.write(chars[rng.nextInt(chars.length)]);
+    }
+    return buf.toString();
+  }
+
+  /// Registers a teacher or parent using an isolated secondary FirebaseApp
+  /// so the signed-in Administrator stays logged in, sends a Firebase link to
+  /// their email to create a password & confirm their email, and stores their role/links.
+  Future<({String? uid, bool alreadyExistsInAuth})> registerInvitedUserByAdmin({
+    required String email,
+    required String displayName,
+    required PortalRole role,
+    String? teacherId,
+    required List<String> linkedLearnerIds,
+    String? invitedBy,
+  }) async {
+    final normalizedEmail = email.trim().toLowerCase();
+    final trimmedName = displayName.trim();
+    final workerName =
+        'adminInviteWorker_${DateTime.now().millisecondsSinceEpoch}';
+    final workerApp = await Firebase.initializeApp(
+      name: workerName,
+      options: _auth.app.options,
+    );
+    final workerAuth = FirebaseAuth.instanceFor(app: workerApp);
+    String? createdUid;
+    var alreadyExists = false;
+
+    try {
+      if (kIsWeb) {
+        try {
+          await workerAuth.setPersistence(Persistence.NONE);
+        } catch (_) {}
+      }
+      try {
+        final cred = await workerAuth.createUserWithEmailAndPassword(
+          email: normalizedEmail,
+          password: _generateTempInvitePassword(),
+        );
+        createdUid = cred.user?.uid;
+        if (trimmedName.isNotEmpty) {
+          try {
+            await cred.user?.updateDisplayName(trimmedName);
+          } catch (_) {}
+        }
+        await workerAuth.sendPasswordResetEmail(email: normalizedEmail);
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'email-already-in-use') {
+          alreadyExists = true;
+          await workerAuth.sendPasswordResetEmail(email: normalizedEmail);
+        } else {
+          rethrow;
+        }
+      }
+    } finally {
+      try {
+        await workerAuth.signOut();
+      } catch (_) {}
+      try {
+        await workerApp.delete();
+      } catch (_) {}
+    }
+
+    final cleanTeacherId = role == PortalRole.parent
+        ? null
+        : (teacherId?.trim().isEmpty ?? true)
+            ? null
+            : teacherId!.trim();
+    final cleanLearners = linkedLearnerIds.toSet().toList();
+
+    if (createdUid != null && createdUid.isNotEmpty) {
+      await _db.collection('users').doc(createdUid).set({
+        'uid': createdUid,
+        'email': normalizedEmail,
+        'displayName': trimmedName,
+        'role': role.key,
+        if (cleanTeacherId != null) 'teacherId': cleanTeacherId,
+        'linkedLearnerIds': cleanLearners,
+        'inviteStatus': 'pending',
+        if (invitedBy != null && invitedBy.trim().isNotEmpty)
+          'invitedBy': invitedBy.trim(),
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } else if (alreadyExists) {
+      await _db
+          .collection('user_invites')
+          .doc(emailToInviteDocId(normalizedEmail))
+          .set({
+        'email': normalizedEmail,
+        'displayName': trimmedName,
+        'role': role.key,
+        if (cleanTeacherId != null) 'teacherId': cleanTeacherId,
+        'linkedLearnerIds': cleanLearners,
+        'invitedBy': invitedBy ?? 'School Administrator',
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+
+    return (uid: createdUid, alreadyExistsInAuth: alreadyExists);
+  }
+
+  /// Admin utility to update an existing staff/guardian record in `/users/{uid}`.
   Future<void> createOrUpdateUserRecord({
     String? uid,
     required String email,
@@ -532,6 +654,7 @@ class FirebaseAuthRepository implements AuthRepository {
 
     await _db.collection('users').doc(targetId).set(
       {
+        'uid': targetId,
         'email': normalizedEmail,
         'displayName': displayName.trim(),
         'role': role.key,
@@ -552,37 +675,97 @@ class FirebaseAuthRepository implements AuthRepository {
     PortalRole? fallbackRequestedRole,
     String? fallbackTeacherId,
   }) async {
+    final normalizedEmail = (user.email ?? '').trim().toLowerCase();
+    final isBootstrapAdmin = isDefaultAdminEmail(normalizedEmail);
     try {
       final ref = _db.collection('users').doc(user.uid);
       final doc = await ref.get();
       if (!doc.exists) {
-        final initialRole = resolveBootstrapRole(
-          email: user.email,
-          emailVerified: user.emailVerified,
-        );
-        final resolvedName = _safeDisplayName(user, initialRole);
-        await ref.set({
-          'email': (user.email ?? '').trim(),
-          'displayName': resolvedName,
-          'role': initialRole.key,
-          if (fallbackRequestedRole != null)
-            'requestedRole': fallbackRequestedRole.key,
-          if (fallbackTeacherId != null && fallbackTeacherId.trim().isNotEmpty)
-            'teacherId': fallbackTeacherId.trim(),
-          'linkedLearnerIds': <String>[],
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-        _emitWarning(null);
-        return AuthUser(
-          uid: user.uid,
-          email: (user.email ?? '').trim(),
-          displayName: resolvedName,
-          role: initialRole,
-          requestedRole: fallbackRequestedRole,
-          teacherId: fallbackTeacherId,
-          linkedLearnerIds: const [],
-          emailVerified: user.emailVerified,
-        );
+        if (isBootstrapAdmin) {
+          final resolvedName = _safeDisplayName(user, PortalRole.admin);
+          await ref.set({
+            'uid': user.uid,
+            'email': normalizedEmail,
+            'displayName': resolvedName,
+            'role': PortalRole.admin.key,
+            'linkedLearnerIds': <String>[],
+            'inviteStatus': 'active',
+            'createdAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+          _emitWarning(null);
+          return AuthUser(
+            uid: user.uid,
+            email: normalizedEmail,
+            displayName: resolvedName,
+            role: PortalRole.admin,
+            teacherId: fallbackTeacherId,
+            linkedLearnerIds: const [],
+            emailVerified: user.emailVerified,
+            inviteStatus: 'active',
+          );
+        }
+
+        // Check fallback verified email invite if account already existed in Auth
+        if (normalizedEmail.isNotEmpty && user.emailVerified) {
+          final inviteRef = _db
+              .collection('user_invites')
+              .doc(emailToInviteDocId(normalizedEmail));
+          final inviteDoc = await inviteRef.get();
+          if (inviteDoc.exists) {
+            final inv = inviteDoc.data() ?? <String, dynamic>{};
+            final invEmail =
+                (inv['email'] as String? ?? '').trim().toLowerCase();
+            if (invEmail == normalizedEmail) {
+              final invRole = PortalRole.fromKey(inv['role'] as String?);
+              final invLearners = List<String>.from(
+                inv['linkedLearnerIds'] as List<dynamic>? ?? const [],
+              );
+              final invTeacherId =
+                  invRole == PortalRole.parent ? null : inv['teacherId'] as String?;
+              final invName = _safeDisplayName(
+                user,
+                invRole,
+                preferred: inv['displayName'] as String?,
+              );
+              await ref.set({
+                'uid': user.uid,
+                'email': normalizedEmail,
+                'displayName': invName,
+                'role': invRole.key,
+                if (invTeacherId != null && invTeacherId.trim().isNotEmpty)
+                  'teacherId': invTeacherId.trim(),
+                'linkedLearnerIds': invLearners,
+                'inviteStatus': 'active',
+                if (inv['invitedBy'] != null) 'invitedBy': inv['invitedBy'],
+                'createdAt': FieldValue.serverTimestamp(),
+                'updatedAt': FieldValue.serverTimestamp(),
+              });
+              try {
+                await inviteRef.delete();
+              } catch (_) {}
+              _emitWarning(null);
+              return AuthUser(
+                uid: user.uid,
+                email: normalizedEmail,
+                displayName: invName,
+                role: invRole,
+                teacherId: invTeacherId,
+                linkedLearnerIds: invLearners,
+                emailVerified: user.emailVerified,
+                inviteStatus: 'active',
+              );
+            }
+          }
+        }
+
+        final denyMsg =
+            'No school portal account is registered for ${normalizedEmail.isEmpty ? 'this email' : normalizedEmail}. Teachers and parents can only sign in after being registered by a school administrator.';
+        try {
+          await _auth.signOut();
+        } catch (_) {}
+        _emitWarning(denyMsg);
+        throw FormatException(denyMsg);
       } else {
         final data = doc.data() ?? <String, dynamic>{};
         final existingRole = PortalRole.fromKey(data['role'] as String?);
@@ -595,6 +778,14 @@ class FirebaseAuthRepository implements AuthRepository {
           try {
             await ref.update({
               'role': PortalRole.admin.key,
+              'inviteStatus': 'active',
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+          } catch (_) {}
+        } else if (data['inviteStatus'] == 'pending' && user.emailVerified) {
+          try {
+            await ref.update({
+              'inviteStatus': 'active',
               'updatedAt': FieldValue.serverTimestamp(),
             });
           } catch (_) {}
@@ -618,8 +809,12 @@ class FirebaseAuthRepository implements AuthRepository {
             data['linkedLearnerIds'] as List<dynamic>? ?? const [],
           ),
           emailVerified: user.emailVerified,
+          inviteStatus:
+              user.emailVerified ? 'active' : data['inviteStatus'] as String?,
         );
       }
+    } on FormatException {
+      rethrow;
     } catch (e) {
       _emitWarning(
         describeFirestoreException(
@@ -628,22 +823,8 @@ class FirebaseAuthRepository implements AuthRepository {
           databaseId: _db.databaseId,
         ),
       );
+      rethrow;
     }
-
-    final fallbackRole = resolveBootstrapRole(
-      email: user.email,
-      emailVerified: user.emailVerified,
-    );
-    return AuthUser(
-      uid: user.uid,
-      email: user.email ?? '',
-      displayName: _safeDisplayName(user, fallbackRole),
-      role: fallbackRole,
-      requestedRole: fallbackRequestedRole,
-      teacherId: fallbackTeacherId,
-      linkedLearnerIds: const [],
-      emailVerified: user.emailVerified,
-    );
   }
 }
 
