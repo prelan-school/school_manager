@@ -17,7 +17,8 @@ class AdminCoveragePage extends ConsumerStatefulWidget {
 }
 
 class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
-  String _segment = 'classrooms'; // 'substrands' | 'classrooms' | 'teachers' | 'charts' | 'audit'
+  String _segment =
+      'classrooms'; // 'substrands' | 'classrooms' | 'teachers' | 'charts' | 'audit'
   String _auditRoleFilter = 'all';
   String _auditQuery = '';
 
@@ -33,10 +34,11 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
     final avgCoverage = substrandReports.isEmpty
         ? 0
         : (substrandReports.fold<int>(0, (s, r) => s + r.coveragePercent) /
-                substrandReports.length)
-            .round();
-    final taughtCount =
-        ecs.lessonPlans.where((lp) => lp.status == LessonStatus.taught).length;
+                  substrandReports.length)
+              .round();
+    final taughtCount = ecs.lessonPlans
+        .where((lp) => lp.status == LessonStatus.taught)
+        .length;
 
     return ScholaPageContainer(
       children: [
@@ -137,10 +139,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                   value: 'teachers',
                   label: 'By Teacher -> Class',
                 ),
-                ScholaSegmentOption(
-                  value: 'substrands',
-                  label: 'By Substrand',
-                ),
+                ScholaSegmentOption(value: 'substrands', label: 'By Substrand'),
                 ScholaSegmentOption(
                   value: 'charts',
                   label: 'Charts & Score Spread',
@@ -215,7 +214,10 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                                   c.classroom.updatedAt != null)
                                 AuditAttributionPill(
                                   who: c.classroom.updatedBy!,
-                                  when: c.classroom.updatedAt!.replaceFirst('T', ' '),
+                                  when: c.classroom.updatedAt!.replaceFirst(
+                                    'T',
+                                    ' ',
+                                  ),
                                 ),
                             ],
                           ),
@@ -233,8 +235,10 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                                 'cov_teacher_${c.classroom.id}',
                                 c.classroom.classTeacherId,
                               )),
-                              initialValue: ecs.teachers.any(
-                                      (t) => t.id == c.classroom.classTeacherId)
+                              initialValue:
+                                  ecs.teachers.any(
+                                    (t) => t.id == c.classroom.classTeacherId,
+                                  )
                                   ? c.classroom.classTeacherId
                                   : null,
                               isExpanded: true,
@@ -261,7 +265,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                                   if (!context.mounted) {
                                     return;
                                   }
-                                  final tName = ecs.teachers
+                                  final tName =
+                                      ecs.teachers
                                           .where((t) => t.id == nextTeacherId)
                                           .firstOrNull
                                           ?.name ??
@@ -328,7 +333,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
           }),
         ] else if (_segment == 'teachers') ...[
           GranularBarChart(
-            title: 'Lessons Delivered vs Assessments Logged per Teacher (Bar Chart)',
+            title:
+                'Lessons Delivered vs Assessments Logged per Teacher (Bar Chart)',
             subtitle:
                 'Cross-classroom instructional output and assessment volume by educator.',
             primaryLabel: 'Lessons Delivered',
@@ -373,10 +379,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                           const SizedBox(height: 2),
                           Text(
                             '${t.totalLessonsDelivered} lessons delivered · ${t.taughtPlans}/${t.totalPlans} plans taught · ${t.assessmentsLogged} assessments · ${t.diaryEntriesLogged} diary notes',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: p.textMuted,
-                            ),
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
                           ),
                         ],
                       ),
@@ -445,7 +448,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                       final cls = ecs.classrooms
                           .where((c) => c.id == lp.classroomId)
                           .firstOrNull;
-                      final when = lp.taughtAt ?? lp.updatedAt ?? lp.scheduledDate;
+                      final when =
+                          lp.taughtAt ?? lp.updatedAt ?? lp.scheduledDate;
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Row(
@@ -517,8 +521,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                       color: r.coveragePercent >= 100
                           ? const Color(0xFF10B981)
                           : (r.coveragePercent > 0
-                              ? const Color(0xFF2563EB)
-                              : const Color(0xFF94A3B8)),
+                                ? const Color(0xFF2563EB)
+                                : const Color(0xFF94A3B8)),
                     ),
                   ),
                 ),
@@ -601,9 +605,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 ],
               );
             }
-            return Column(
-              children: [pie, const SizedBox(height: 16), candle],
-            );
+            return Column(children: [pie, const SizedBox(height: 16), candle]);
           },
         ),
         const SizedBox(height: 16),
@@ -624,7 +626,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
       final matchesRole =
           _auditRoleFilter == 'all' || entry.actorRole == _auditRoleFilter;
       final q = _auditQuery.trim().toLowerCase();
-      final matchesQuery = q.isEmpty ||
+      final matchesQuery =
+          q.isEmpty ||
           entry.actorName.toLowerCase().contains(q) ||
           entry.targetLabel.toLowerCase().contains(q) ||
           entry.detail.toLowerCase().contains(q) ||
@@ -691,7 +694,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
               title: 'No matching audit records',
               message:
                   'No recorded staff or guardian events match the active role and search filter.',
-              action: (_auditRoleFilter != 'all' || _auditQuery.trim().isNotEmpty)
+              action:
+                  (_auditRoleFilter != 'all' || _auditQuery.trim().isNotEmpty)
                   ? OutlinedButton(
                       onPressed: () => setState(() {
                         _auditRoleFilter = 'all';
@@ -719,18 +723,18 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                       background: log.actorRole == 'admin'
                           ? p.indigoSoftBg
                           : (log.actorRole == 'teacher'
-                              ? p.successSoftBg
-                              : p.warningSoftBg),
+                                ? p.successSoftBg
+                                : p.warningSoftBg),
                       foreground: log.actorRole == 'admin'
                           ? p.indigo
                           : (log.actorRole == 'teacher'
-                              ? p.success
-                              : p.warning),
+                                ? p.success
+                                : p.warning),
                       borderColor: log.actorRole == 'admin'
                           ? p.indigoSoftBorder
                           : (log.actorRole == 'teacher'
-                              ? p.successBorder
-                              : p.warningBorder),
+                                ? p.successBorder
+                                : p.warningBorder),
                     ),
                     const SizedBox(width: 12),
                     Expanded(

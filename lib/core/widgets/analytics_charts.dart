@@ -93,7 +93,8 @@ class _MasteryBreakdownChartState extends State<MasteryBreakdownChart> {
   @override
   Widget build(BuildContext context) {
     final p = context.schola;
-    final total = widget.exceedingCount +
+    final total =
+        widget.exceedingCount +
         widget.meetingCount +
         widget.approachingCount +
         widget.developingCount;
@@ -314,10 +315,8 @@ class GranularBarChart extends StatelessWidget {
                 gridData: FlGridData(
                   show: true,
                   drawVerticalLine: false,
-                  getDrawingHorizontalLine: (_) => FlLine(
-                    color: p.border,
-                    strokeWidth: 1,
-                  ),
+                  getDrawingHorizontalLine: (_) =>
+                      FlLine(color: p.border, strokeWidth: 1),
                 ),
                 borderData: FlBorderData(show: false),
                 titlesData: FlTitlesData(
@@ -335,10 +334,7 @@ class GranularBarChart extends StatelessWidget {
                         padding: const EdgeInsets.only(right: 4),
                         child: Text(
                           '${value.toInt()}$unitSuffix',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: p.textMuted,
-                          ),
+                          style: TextStyle(fontSize: 10, color: p.textMuted),
                         ),
                       ),
                     ),
@@ -415,10 +411,7 @@ class GranularBarChart extends StatelessWidget {
 }
 
 class TrendPoint {
-  const TrendPoint({
-    required this.label,
-    required this.value,
-  });
+  const TrendPoint({required this.label, required this.value});
 
   final String label;
   final double value;
@@ -485,10 +478,8 @@ class MetricTrendLineChart extends StatelessWidget {
                 gridData: FlGridData(
                   show: true,
                   drawVerticalLine: false,
-                  getDrawingHorizontalLine: (_) => FlLine(
-                    color: p.border,
-                    strokeWidth: 1,
-                  ),
+                  getDrawingHorizontalLine: (_) =>
+                      FlLine(color: p.border, strokeWidth: 1),
                 ),
                 borderData: FlBorderData(show: false),
                 titlesData: FlTitlesData(
@@ -507,10 +498,7 @@ class MetricTrendLineChart extends StatelessWidget {
                         padding: const EdgeInsets.only(right: 4),
                         child: Text(
                           '${value.toInt()}$unitSuffix',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: p.textMuted,
-                          ),
+                          style: TextStyle(fontSize: 10, color: p.textMuted),
                         ),
                       ),
                     ),
@@ -631,10 +619,7 @@ class ScoreCandlestickChart extends StatelessWidget {
                 color: Color(0xFFEF4444),
                 label: 'Decline (Latest < Open)',
               ),
-              _LegendItem(
-                color: p.textMuted,
-                label: 'Wick = Min to Max Score',
-              ),
+              _LegendItem(color: p.textMuted, label: 'Wick = Min to Max Score'),
             ],
           ),
           const SizedBox(height: 10),
@@ -644,8 +629,10 @@ class ScoreCandlestickChart extends StatelessWidget {
             children: candles.map((c) {
               final gain = c.closeScore >= c.openScore;
               return Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: p.surfaceSubtle,
                   borderRadius: BorderRadius.circular(8),
@@ -725,8 +712,9 @@ class _CandlestickPainter extends CustomPainter {
       final yClose = yForScore(c.closeScore);
 
       final isBull = c.closeScore >= c.openScore;
-      final candleColor =
-          isBull ? const Color(0xFF10B981) : const Color(0xFFEF4444);
+      final candleColor = isBull
+          ? const Color(0xFF10B981)
+          : const Color(0xFFEF4444);
 
       final wickPaint = Paint()
         ..color = palette.textSecondary

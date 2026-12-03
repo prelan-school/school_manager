@@ -68,22 +68,49 @@ service cloud.firestore {
     function isValidUserAccount(data) {
       return data.keys().hasAll(['email', 'displayName', 'role', 'linkedLearnerIds'])
         && data.keys().hasOnly([
+          'uid',
           'email',
           'displayName',
           'role',
           'requestedRole',
           'teacherId',
           'linkedLearnerIds',
+          'inviteStatus',
+          'invitedBy',
           'createdAt',
           'updatedAt'
         ])
+        && (!('uid' in data) || data.uid == null || (data.uid is string && data.uid.size() <= 128))
         && data.email is string && data.email.size() <= 254
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && data.role in ['admin', 'teacher', 'parent']
         && (!('requestedRole' in data) || data.requestedRole == null || data.requestedRole in ['admin', 'teacher', 'parent'])
+        && (!('inviteStatus' in data) || data.inviteStatus == null || data.inviteStatus in ['pending', 'active'])
+        && (!('invitedBy' in data) || data.invitedBy == null || (data.invitedBy is string && data.invitedBy.size() <= 128))
         && data.linkedLearnerIds is list && data.linkedLearnerIds.size() <= 25
         && (data.linkedLearnerIds.size() == 0 || data.linkedLearnerIds[0] is string)
         && (!('teacherId' in data) || data.teacherId == null || (data.teacherId is string && data.teacherId.size() <= 128));
+    }
+
+    function isValidUserInvite(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'linkedLearnerIds'])
+        && data.keys().hasOnly([
+          'email',
+          'displayName',
+          'role',
+          'teacherId',
+          'linkedLearnerIds',
+          'invitedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['admin', 'teacher', 'parent']
+        && data.linkedLearnerIds is list && data.linkedLearnerIds.size() <= 25
+        && (data.linkedLearnerIds.size() == 0 || data.linkedLearnerIds[0] is string)
+        && (!('teacherId' in data) || data.teacherId == null || (data.teacherId is string && data.teacherId.size() <= 128))
+        && (!('invitedBy' in data) || data.invitedBy == null || (data.invitedBy is string && data.invitedBy.size() <= 128));
     }
 
     function isValidArchivePayload(data) {
@@ -112,10 +139,26 @@ service cloud.firestore {
     }
 
     function isInitialAdminSignup() {
-      return signedIn()
+      return isVerifiedEmail()
         && 'email' in request.auth.token
         && request.auth.token.email is string
         && request.auth.token.email.lower() == 'prelanadm@gmail.com';
+    }
+
+    function callerInviteDocId() {
+      return request.auth.token.email.lower().replace('[^a-z0-9]+', '_');
+    }
+
+    function hasMatchingVerifiedInvite() {
+      return isVerifiedEmail()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/user_invites/$(callerInviteDocId()))
+        && get(/databases/$(database)/documents/user_invites/$(callerInviteDocId())).data.email.lower() == request.auth.token.email.lower();
+    }
+
+    function matchingInvite() {
+      return get(/databases/$(database)/documents/user_invites/$(callerInviteDocId())).data;
     }
 
     // Connection healthcheck doc for client startup verification
@@ -123,13 +166,44 @@ service cloud.firestore {
       allow get: if isValidId(docId) && signedIn();
     }
 
+    match /user_invites/{inviteId} {
+      allow get: if isValidId(inviteId) && (
+        isAdmin()
+        || (
+          isVerifiedEmail()
+          && 'email' in request.auth.token
+          && request.auth.token.email is string
+          && inviteId == callerInviteDocId()
+        )
+      );
+      allow list: if isAdmin();
+      allow create, update: if isValidId(inviteId) && isAdmin() && isValidUserInvite(incoming());
+      allow delete: if isValidId(inviteId) && (
+        isAdmin()
+        || (
+          isVerifiedEmail()
+          && 'email' in request.auth.token
+          && request.auth.token.email is string
+          && inviteId == callerInviteDocId()
+          && existing().email.lower() == request.auth.token.email.lower()
+        )
+      );
+    }
+
     match /users/{uid} {
       allow get: if isValidId(uid) && signedIn() && (request.auth.uid == uid || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(uid) && signedIn() && isValidUserAccount(incoming()) && (
-        (request.auth.uid == uid && isInitialAdminSignup() && incoming().role == 'admin')
-        || (request.auth.uid == uid && incoming().role in ['parent', 'teacher'] && incoming().linkedLearnerIds.size() == 0)
-        || isAdmin()
+        isAdmin()
+        || (request.auth.uid == uid && isInitialAdminSignup() && incoming().role == 'admin')
+        || (
+          request.auth.uid == uid
+          && hasMatchingVerifiedInvite()
+          && incoming().email.lower() == request.auth.token.email.lower()
+          && incoming().role == matchingInvite().role
+          && incoming().linkedLearnerIds == matchingInvite().linkedLearnerIds
+          && (!('teacherId' in matchingInvite()) || matchingInvite().teacherId == null || incoming().teacherId == matchingInvite().teacherId)
+        )
       );
       allow update: if isValidId(uid) && signedIn() && isValidUserAccount(incoming()) && (
         isAdmin()
@@ -138,13 +212,13 @@ service cloud.firestore {
           && isInitialAdminSignup()
           && incoming().role == 'admin'
           && incoming().linkedLearnerIds == existing().linkedLearnerIds
-          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'email', 'updatedAt', 'requestedRole', 'teacherId', 'linkedLearnerIds'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'role', 'displayName', 'email', 'updatedAt', 'requestedRole', 'teacherId', 'linkedLearnerIds', 'inviteStatus'])
         )
         || (
           request.auth.uid == uid
           && incoming().role == existing().role
           && incoming().linkedLearnerIds == existing().linkedLearnerIds
-          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt', 'requestedRole', 'teacherId'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt', 'inviteStatus'])
         )
       );
       allow delete: if isValidId(uid) && isAdmin();
@@ -220,7 +294,7 @@ service cloud.firestore {
 
     match /learners/{learnerId} {
       allow get: if isValidId(learnerId) && (isStaff() || isParentOf(learnerId));
-      allow list: if isStaff() || (hasRole('parent') && isVerifiedEmail() && resource.id in userDoc().linkedLearnerIds);
+      allow list: if isStaff() || (hasRole('parent') && isVerifiedEmail() && userDoc().linkedLearnerIds is list && resource.id in userDoc().linkedLearnerIds);
       allow create, update: if isValidId(learnerId) && isAdmin();
       allow delete: if isValidId(learnerId)
         && isAdmin()
@@ -322,9 +396,35 @@ service cloud.firestore {
       allow create, update, delete: if isValidId(settingId) && isAdmin();
     }
 
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'timestamp', 'actorId', 'actorName', 'actorRole',
+          'action', 'entityType', 'entityId', 'targetLabel', 'detail'
+        ])
+        && data.keys().hasOnly([
+          'id', 'timestamp', 'actorId', 'actorName', 'actorRole',
+          'action', 'entityType', 'entityId', 'targetLabel', 'detail',
+          'classroomId', 'teacherId', 'learnerId'
+        ])
+        && data.actorRole in ['admin', 'teacher', 'parent']
+        && data.actorId is string && data.actorId.size() <= 128
+        && data.actorName is string && data.actorName.size() <= 200
+        && data.action is string && data.action.size() <= 200
+        && data.entityId is string && data.entityId.size() <= 200
+        && data.targetLabel is string && data.targetLabel.size() <= 300
+        && data.detail is string && data.detail.size() <= 2000;
+    }
+
     match /audit_logs/{logId} {
       allow get, list: if isStaff();
-      allow create: if isValidId(logId) && signedIn();
+      // The actor must be the caller (or an admin client's documented
+      // 'usr_admin' / 'system_admin' fallback), so users cannot forge entries as someone else.
+      allow create: if isValidId(logId)
+        && signedIn()
+        && isValidAuditLog(incoming())
+        && incoming().actorRole == (isAdmin() ? 'admin' : userDoc().role)
+        && (incoming().actorId == request.auth.uid
+            || (isAdmin() && incoming().actorId in ['usr_admin', 'system_admin']));
       allow update, delete: if false;
     }
   }
