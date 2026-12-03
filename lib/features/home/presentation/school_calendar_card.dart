@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/app_theme.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/widgets/action_feedback.dart';
@@ -43,15 +44,15 @@ const List<String> _weekdayLabels = [
 Color schoolEventKindColor(String kind) {
   switch (kind.toLowerCase()) {
     case 'holiday':
-      return const Color(0xFF8B5CF6);
+      return const Color(0xFF059669);
     case 'exam':
-      return const Color(0xFFEF4444);
+      return const Color(0xFFDC2626);
     case 'meeting':
-      return const Color(0xFFF59E0B);
+      return const Color(0xFFD97706);
     case 'sports':
-      return const Color(0xFF10B981);
+      return const Color(0xFF0D9488);
     default:
-      return const Color(0xFF2563EB);
+      return const Color(0xFF4338CA);
   }
 }
 
@@ -85,9 +86,7 @@ Future<void> showDayEventsCrudDialog({
   final isParent = role == PortalRole.parent;
 
   bool canEditEvent(SchoolEventEntity evt) {
-    if (isAdmin) {
-      return true;
-    }
+    if (isAdmin) return true;
     if (isTeacher) {
       return evt.classroomId != null && evt.classroomId!.trim().isNotEmpty;
     }
@@ -112,9 +111,7 @@ Future<void> showDayEventsCrudDialog({
   String? error;
 
   void loadForEdit(SchoolEventEntity evt) {
-    if (!canEditEvent(evt)) {
-      return;
-    }
+    if (!canEditEvent(evt)) return;
     editingEvent = evt;
     titleCtrl.text = evt.title;
     descCtrl.text = evt.description;
@@ -138,6 +135,7 @@ Future<void> showDayEventsCrudDialog({
     context: context,
     builder: (dialogCtx) => Consumer(
       builder: (consumerCtx, dialogRef, _) {
+        final p = consumerCtx.schola;
         final ecs = dialogRef.watch(schoolEcsProvider);
         final activeDateStr = dateCtrl.text.trim().isNotEmpty
             ? dateCtrl.text.trim()
@@ -163,10 +161,10 @@ Future<void> showDayEventsCrudDialog({
             return AlertDialog(
               title: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.calendar_month_outlined,
-                    color: Color(0xFF2563EB),
-                    size: 22,
+                    color: p.primary,
+                    size: 20,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -186,11 +184,11 @@ Future<void> showDayEventsCrudDialog({
                           Text(
                             isTeacher
                                 ? 'Teachers can manage class events; school-wide events are read-only.'
-                                : 'Read-only day agenda for school & linked class events.',
-                            style: const TextStyle(
+                                : 'Read-only day agenda for school and linked class events.',
+                            style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.normal,
-                              color: Color(0xFF64748B),
+                              color: p.textMuted,
                             ),
                           ),
                       ],
@@ -214,10 +212,10 @@ Future<void> showDayEventsCrudDialog({
                           children: [
                             Text(
                               'Scheduled on $activeDateStr (${dayEvents.length})',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xFF334155),
+                                color: p.textSecondary,
                               ),
                             ),
                             if (!isParent && editingEvent != null)
@@ -238,7 +236,7 @@ Future<void> showDayEventsCrudDialog({
                               ),
                           ],
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 8),
                         ...dayEvents.map((evt) {
                           final color = schoolEventKindColor(evt.kind);
                           final isEditingThis = editingEvent?.id == evt.id;
@@ -254,17 +252,15 @@ Future<void> showDayEventsCrudDialog({
                             margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
-                              vertical: 8,
+                              vertical: 9,
                             ),
                             decoration: BoxDecoration(
                               color: isEditingThis
                                   ? color.withValues(alpha: 0.14)
-                                  : const Color(0xFFF8FAFC),
+                                  : p.surfaceSubtle,
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
-                                color: isEditingThis
-                                    ? color
-                                    : const Color(0xFFE2E8F0),
+                                color: isEditingThis ? color : p.border,
                               ),
                             ),
                             child: Row(
@@ -282,48 +278,37 @@ Future<void> showDayEventsCrudDialog({
                                     children: [
                                       Wrap(
                                         spacing: 6,
-                                        runSpacing: 2,
+                                        runSpacing: 4,
                                         crossAxisAlignment:
                                             WrapCrossAlignment.center,
                                         children: [
                                           Text(
                                             evt.title,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 13,
                                               fontWeight: FontWeight.w700,
+                                              color: p.textPrimary,
                                             ),
                                           ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 1,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFE2E8F0),
-                                              borderRadius:
-                                                  BorderRadius.circular(5),
-                                            ),
-                                            child: Text(
-                                              clsName,
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w600,
-                                                color: Color(0xFF334155),
-                                              ),
-                                            ),
+                                          ScholaBadge(
+                                            label: clsName,
+                                            foreground: p.textSecondary,
+                                            background: p.surfaceMuted,
                                           ),
                                         ],
                                       ),
-                                      if (evt.description.isNotEmpty)
+                                      if (evt.description.isNotEmpty) ...[
+                                        const SizedBox(height: 2),
                                         Text(
                                           evt.description,
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: Color(0xFF64748B),
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: p.textMuted,
                                           ),
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
                                         ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -342,10 +327,10 @@ Future<void> showDayEventsCrudDialog({
                                   ),
                                   IconButton(
                                     tooltip: 'Delete Event',
-                                    icon: const Icon(
+                                    icon: Icon(
                                       Icons.delete_outline,
                                       size: 17,
-                                      color: Color(0xFFDC2626),
+                                      color: p.danger,
                                     ),
                                     onPressed: isSubmitting
                                         ? null
@@ -392,57 +377,29 @@ Future<void> showDayEventsCrudDialog({
                                           },
                                   ),
                                 ] else
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFF1F5F9),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: const Color(0xFFCBD5E1),
-                                      ),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.lock_outline,
-                                          size: 12,
-                                          color: Color(0xFF64748B),
-                                        ),
-                                        SizedBox(width: 3),
-                                        Text(
-                                          'Read-Only',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w600,
-                                            color: Color(0xFF64748B),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                  ScholaBadge(
+                                    label: 'Read-Only',
+                                    foreground: p.textMuted,
+                                    background: p.surfaceMuted,
+                                    borderColor: p.border,
+                                    icon: Icons.lock_outline,
                                   ),
                               ],
                             ),
                           );
                         }),
-                        if (!isParent) const Divider(height: 20),
+                        if (!isParent) Divider(height: 20, color: p.divider),
                       ] else if (isParent) ...[
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
+                            color: p.surfaceSubtle,
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                            border: Border.all(color: p.border),
                           ),
                           child: Text(
                             'No school-wide or class events scheduled on $activeDateStr.',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF64748B),
-                            ),
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
                           ),
                         ),
                       ],
@@ -453,10 +410,10 @@ Future<void> showDayEventsCrudDialog({
                                     ? 'Add Class Event on $activeDateStr'
                                     : 'Add Event on $activeDateStr')
                               : 'Editing "${editingEvent!.title}"',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFF0F172A),
+                            color: p.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -467,8 +424,6 @@ Future<void> showDayEventsCrudDialog({
                             labelText: 'Event Title *',
                             hintText:
                                 'e.g. Science Exhibition / Mid-Term Break',
-                            border: OutlineInputBorder(),
-                            isDense: true,
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -490,7 +445,7 @@ Future<void> showDayEventsCrudDialog({
                                   fontSize: 12,
                                   color: selected
                                       ? Colors.white
-                                      : const Color(0xFF1E293B),
+                                      : p.textPrimary,
                                 ),
                               ),
                               selected: selected,
@@ -513,8 +468,6 @@ Future<void> showDayEventsCrudDialog({
                               onChanged: (_) => setModalState(() {}),
                               decoration: InputDecoration(
                                 labelText: 'Date (YYYY-MM-DD)',
-                                border: const OutlineInputBorder(),
-                                isDense: true,
                                 suffixIcon: IconButton(
                                   tooltip: 'Pick Date',
                                   icon: const Icon(
@@ -581,8 +534,6 @@ Future<void> showDayEventsCrudDialog({
                                 labelText: isTeacher
                                     ? 'Target Classroom *'
                                     : 'Audience Scope',
-                                border: const OutlineInputBorder(),
-                                isDense: true,
                               ),
                               items: scopeItems,
                               onChanged: isSubmitting || scopeItems.isEmpty
@@ -613,12 +564,9 @@ Future<void> showDayEventsCrudDialog({
                         ),
                         if (isTeacher && ecs.classrooms.isEmpty) ...[
                           const SizedBox(height: 8),
-                          const Text(
+                          Text(
                             'No classrooms exist yet. Ask an Admin to create a classroom before adding class events.',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFFB45309),
-                            ),
+                            style: TextStyle(fontSize: 11, color: p.warning),
                           ),
                         ],
                         const SizedBox(height: 10),
@@ -627,7 +575,6 @@ Future<void> showDayEventsCrudDialog({
                           maxLines: 2,
                           decoration: const InputDecoration(
                             labelText: 'Description / Notes',
-                            border: OutlineInputBorder(),
                           ),
                         ),
                       ],
@@ -635,10 +582,7 @@ Future<void> showDayEventsCrudDialog({
                         const SizedBox(height: 8),
                         Text(
                           error!,
-                          style: const TextStyle(
-                            color: Color(0xFFDC2626),
-                            fontSize: 12,
-                          ),
+                          style: TextStyle(color: p.danger, fontSize: 12),
                         ),
                       ],
                     ],
@@ -781,9 +725,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
       1,
     );
     _rotateTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!mounted || !_autoRotate) {
-        return;
-      }
+      if (!mounted || !_autoRotate) return;
       setState(() {
         _pinnedSpotlightEventId = null;
         _spotlightIndex++;
@@ -812,6 +754,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     final ecsState = ref.watch(schoolEcsProvider);
     final roleScopedEvents = visibleEventsForPortal(
       events: ecsState.schoolEvents,
@@ -853,245 +796,252 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
             ? null
             : spotlightPool[_spotlightIndex % spotlightPool.length]);
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 10,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. Live Event Spotlight Card (matching Web SchoolCalendarPanel)
+        _buildSpotlightSwitcher(
+          context: context,
+          spotlightPool: spotlightPool,
+          activeEvent: activeSpotlight,
+          classrooms: ecsState.classrooms,
+          now: now,
+          p: p,
+        ),
+        const SizedBox(height: 14),
+
+        // 2. Main Calendar Card
+        ScholaCard(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'School Calendar & Events',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF0F172A),
-                    ),
-                  ),
-                  Text(
-                    widget.role == PortalRole.admin
-                        ? 'Click any date on the calendar to add, edit, or delete school & class events.'
-                        : (widget.role == PortalRole.teacher
-                              ? 'Click any date to view events or add/edit class-scoped events for your streams.'
-                              : 'Click any date for a read-only day agenda, or watch the live switching event display.'),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF64748B),
-                    ),
-                  ),
-                ],
-              ),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 10,
                 children: [
-                  SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(
-                        value: 'calendar',
-                        icon: Icon(Icons.calendar_view_month, size: 15),
-                        label: Text('Month'),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'School Calendar & Events',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
                       ),
-                      ButtonSegment(
-                        value: 'feed',
-                        icon: Icon(Icons.view_agenda_outlined, size: 15),
-                        label: Text('Upcoming'),
+                      const SizedBox(height: 2),
+                      Text(
+                        widget.role == PortalRole.admin
+                            ? 'Tap a date to inspect its agenda, or use Manage Date to add and edit events.'
+                            : (widget.role == PortalRole.teacher
+                                  ? 'Tap a date to inspect its agenda, or use Class Events to manage class dates.'
+                                  : 'Tap any date to view scheduled school and class events.'),
+                        style: TextStyle(fontSize: 12, color: p.textMuted),
                       ),
                     ],
-                    selected: {_displayMode},
-                    onSelectionChanged: (s) =>
-                        setState(() => _displayMode = s.first),
                   ),
-                  FilledButton.icon(
-                    onPressed: widget.isBusy
-                        ? null
-                        : () => showDayEventsCrudDialog(
-                            context: context,
-                            ref: ref,
-                            date: widget.selectedDate,
-                            role: widget.role,
-                            user: widget.user,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ScholaSegmentedSwitch<String>(
+                        compact: true,
+                        selected: _displayMode,
+                        onChanged: (mode) =>
+                            setState(() => _displayMode = mode),
+                        options: const [
+                          ScholaSegmentOption(
+                            value: 'calendar',
+                            icon: Icons.calendar_view_month,
+                            label: 'Month Grid',
                           ),
-                    icon: Icon(
-                      widget.role == PortalRole.parent
-                          ? Icons.event_note_outlined
-                          : Icons.add,
-                      size: 16,
-                    ),
-                    label: Text(
-                      widget.role == PortalRole.parent
-                          ? 'Agenda ${dateStr.substring(5)}'
-                          : (widget.role == PortalRole.teacher
-                                ? 'Class Event ${dateStr.substring(5)}'
-                                : 'Event on ${dateStr.substring(5)}'),
-                    ),
+                          ScholaSegmentOption(
+                            value: 'feed',
+                            icon: Icons.view_agenda_outlined,
+                            label: 'Upcoming',
+                          ),
+                        ],
+                      ),
+                      FilledButton.icon(
+                        onPressed: widget.isBusy
+                            ? null
+                            : () => showDayEventsCrudDialog(
+                                context: context,
+                                ref: ref,
+                                date: widget.selectedDate,
+                                role: widget.role,
+                                user: widget.user,
+                              ),
+                        icon: Icon(
+                          widget.role == PortalRole.parent
+                              ? Icons.event_note_outlined
+                              : Icons.add,
+                          size: 16,
+                        ),
+                        label: Text(
+                          widget.role == PortalRole.parent
+                              ? 'Agenda ${dateStr.substring(5)}'
+                              : (widget.role == PortalRole.teacher
+                                    ? 'Class Event ${dateStr.substring(5)}'
+                                    : 'Event ${dateStr.substring(5)}'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
-          ),
-          const SizedBox(height: 14),
+              const SizedBox(height: 12),
 
-          // Live Event Switcher Display (prominent for Teachers & Parents, helpful for Admin too)
-          _buildSpotlightSwitcher(
-            context: context,
-            spotlightPool: spotlightPool,
-            activeEvent: activeSpotlight,
-            classrooms: ecsState.classrooms,
-            now: now,
-          ),
-          const SizedBox(height: 12),
-
-          // Category Switch Chips
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                ChoiceChip(
-                  label: Text('All (${roleScopedEvents.length})'),
-                  selected: _kindFilter == 'all',
-                  onSelected: (_) => setState(() {
-                    _kindFilter = 'all';
-                    _pinnedSpotlightEventId = null;
-                    _spotlightIndex = 0;
-                  }),
-                ),
-                const SizedBox(width: 6),
-                ...schoolEventKinds.map((k) {
-                  final count = roleScopedEvents
-                      .where((e) => e.kind.toLowerCase() == k.key)
-                      .length;
-                  final selected = _kindFilter == k.key;
-                  final color = schoolEventKindColor(k.key);
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      avatar: Icon(
-                        schoolEventKindIcon(k.key),
-                        size: 14,
-                        color: selected ? Colors.white : color,
-                      ),
-                      label: Text('${k.label} ($count)'),
-                      selected: selected,
-                      selectedColor: color,
-                      labelStyle: TextStyle(
-                        fontSize: 12,
-                        color: selected
-                            ? Colors.white
-                            : const Color(0xFF1E293B),
-                      ),
-                      onSelected: (_) => setState(() {
-                        _kindFilter = k.key;
+              // Category Filter Bar (rectangular 8px bordered chips matching Web)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _FilterTab(
+                      label: 'All (${roleScopedEvents.length})',
+                      selected: _kindFilter == 'all',
+                      color: p.indigo,
+                      onTap: () => setState(() {
+                        _kindFilter = 'all';
                         _pinnedSpotlightEventId = null;
                         _spotlightIndex = 0;
                       }),
                     ),
-                  );
-                }),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          if (_displayMode == 'feed')
-            _buildUpcomingFeed(
-              context: context,
-              events: filteredEvents,
-              classrooms: ecsState.classrooms,
-              now: now,
-            )
-          else ...[
-            _buildMonthNavigator(now),
-            const SizedBox(height: 8),
-            _buildMonthGrid(
-              context: context,
-              eventsByDate: eventsByDate,
-              spotlightPool: spotlightPool,
-              todayStr: todayStr,
-              selectedStr: dateStr,
-            ),
-            const Divider(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    'Events on $dateStr (${selectedDayEvents.length})',
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF1E293B),
-                    ),
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: widget.isBusy
-                      ? null
-                      : () => showDayEventsCrudDialog(
-                          context: context,
-                          ref: ref,
-                          date: widget.selectedDate,
-                          role: widget.role,
-                          user: widget.user,
+                    const SizedBox(width: 6),
+                    ...schoolEventKinds.map((k) {
+                      final count = roleScopedEvents
+                          .where((e) => e.kind.toLowerCase() == k.key)
+                          .length;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: _FilterTab(
+                          label: '${k.label} ($count)',
+                          selected: _kindFilter == k.key,
+                          color: schoolEventKindColor(k.key),
+                          onTap: () => setState(() {
+                            _kindFilter = k.key;
+                            _pinnedSpotlightEventId = null;
+                            _spotlightIndex = 0;
+                          }),
                         ),
-                  icon: Icon(
-                    widget.role == PortalRole.parent
-                        ? Icons.visibility_outlined
-                        : Icons.edit_calendar_outlined,
-                    size: 16,
-                  ),
-                  label: Text(
-                    widget.role == PortalRole.admin
-                        ? 'Manage Date'
-                        : (widget.role == PortalRole.teacher
-                              ? 'Class Events'
-                              : 'View Date'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            if (selectedDayEvents.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  widget.role == PortalRole.admin
-                      ? 'No events on $dateStr. Tap any date cell or "Manage Date" to add one.'
-                      : (widget.role == PortalRole.teacher
-                            ? 'No events on $dateStr. Tap any date cell or "Class Events" to add a class event.'
-                            : 'No scheduled events or national holidays on this date.'),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF64748B),
-                    fontStyle: FontStyle.italic,
-                  ),
-                ),
-              )
-            else
-              ...selectedDayEvents.map(
-                (evt) => _buildEventRow(
-                  context: context,
-                  evt: evt,
-                  classrooms: ecsState.classrooms,
+                      );
+                    }),
+                  ],
                 ),
               ),
-          ],
-        ],
-      ),
+              const SizedBox(height: 14),
+
+              if (_displayMode == 'feed')
+                _buildUpcomingFeed(
+                  context: context,
+                  events: filteredEvents,
+                  classrooms: ecsState.classrooms,
+                  now: now,
+                  p: p,
+                )
+              else ...[
+                _buildMonthNavigator(now, p),
+                const SizedBox(height: 8),
+                _buildMonthGrid(
+                  context: context,
+                  eventsByDate: eventsByDate,
+                  spotlightPool: spotlightPool,
+                  todayStr: todayStr,
+                  selectedStr: dateStr,
+                  p: p,
+                ),
+                const SizedBox(height: 16),
+                Divider(height: 1, color: p.divider),
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Events on $dateStr (${selectedDayEvents.length})',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: widget.isBusy
+                          ? null
+                          : () => showDayEventsCrudDialog(
+                              context: context,
+                              ref: ref,
+                              date: widget.selectedDate,
+                              role: widget.role,
+                              user: widget.user,
+                            ),
+                      icon: Icon(
+                        widget.role == PortalRole.parent
+                            ? Icons.visibility_outlined
+                            : Icons.edit_calendar_outlined,
+                        size: 16,
+                      ),
+                      label: Text(
+                        widget.role == PortalRole.admin
+                            ? 'Manage Date'
+                            : (widget.role == PortalRole.teacher
+                                  ? 'Class Events'
+                                  : 'View Date'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                if (selectedDayEvents.isEmpty)
+                  ScholaEmptyState(
+                    icon: Icons.event_available_outlined,
+                    title: 'No Events on $dateStr',
+                    message: widget.role == PortalRole.admin
+                        ? 'Nothing scheduled yet for this day. Add an event or pick another date above.'
+                        : (widget.role == PortalRole.teacher
+                              ? 'No class or school events scheduled for this day.'
+                              : 'No scheduled events or national holidays on this date.'),
+                    action: widget.role == PortalRole.parent
+                        ? null
+                        : OutlinedButton.icon(
+                            onPressed: widget.isBusy
+                                ? null
+                                : () => showDayEventsCrudDialog(
+                                    context: context,
+                                    ref: ref,
+                                    date: widget.selectedDate,
+                                    role: widget.role,
+                                    user: widget.user,
+                                  ),
+                            icon: const Icon(Icons.add, size: 15),
+                            label: Text(
+                              widget.role == PortalRole.teacher
+                                  ? 'Add Class Event'
+                                  : 'Add Event on $dateStr',
+                            ),
+                          ),
+                  )
+                else
+                  ...selectedDayEvents.map(
+                    (evt) => _buildEventRow(
+                      context: context,
+                      evt: evt,
+                      classrooms: ecsState.classrooms,
+                      p: p,
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -1101,18 +1051,15 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     required SchoolEventEntity? activeEvent,
     required List<ClassroomEntity> classrooms,
     required DateTime now,
+    required ScholaPalette p,
   }) {
     if (activeEvent == null) {
-      return Container(
+      return ScholaCard(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF8FAFC),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-        ),
-        child: const Text(
+        color: p.surfaceSubtle,
+        child: Text(
           'No events match the active filter yet.',
-          style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          style: TextStyle(fontSize: 12, color: p.textMuted),
         ),
       );
     }
@@ -1128,50 +1075,49 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     final countdown = relativeEventCountdown(activeEvent.date, now);
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [color.withValues(alpha: 0.10), const Color(0xFFF8FAFC)],
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-        ),
+        color: p.indigoSoftBg,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+        border: Border.all(color: p.indigoSoftBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Icon(Icons.campaign_outlined, size: 16, color: color),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  pinnedIdx >= 0
-                      ? 'Live Event Display · ${idx + 1} of ${spotlightPool.length}'
-                      : 'Live Event Display · Selected Date',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: color,
-                  ),
-                ),
+              ScholaBadge(
+                label: pinnedIdx >= 0
+                    ? 'Event Spotlight · ${idx + 1}/${spotlightPool.length}'
+                    : 'Selected Date',
+                foreground: p.indigo,
+                background: p.surface,
+                borderColor: p.indigoSoftBorder,
+                icon: Icons.event_available_outlined,
               ),
+              const Spacer(),
               InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () => setState(() => _autoRotate = !_autoRotate),
+                borderRadius: BorderRadius.circular(6),
+                onTap: () {
+                  final next = !_autoRotate;
+                  setState(() => _autoRotate = next);
+                  showActionSnackBar(
+                    context,
+                    kind: ActionFeedbackKind.info,
+                    message: next
+                        ? 'Calendar event spotlight auto-switching resumed (5s).'
+                        : 'Calendar event spotlight paused.',
+                  );
+                },
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
-                    vertical: 3,
+                    vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: _autoRotate
-                        ? color.withValues(alpha: 0.16)
-                        : const Color(0xFFE2E8F0),
-                    borderRadius: BorderRadius.circular(20),
+                    color: p.surface,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: p.border),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1181,15 +1127,15 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                             ? Icons.pause_circle_outline
                             : Icons.play_circle_outline,
                         size: 13,
-                        color: _autoRotate ? color : const Color(0xFF475569),
+                        color: _autoRotate ? p.indigo : p.textMuted,
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        _autoRotate ? 'Auto-Switch' : 'Paused',
+                        _autoRotate ? 'Auto · 5s' : 'Paused',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: _autoRotate ? color : const Color(0xFF475569),
+                          color: _autoRotate ? p.indigo : p.textSecondary,
                         ),
                       ),
                     ],
@@ -1223,15 +1169,30 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           AnimatedSwitcher(
-            duration: const Duration(milliseconds: 280),
+            duration: const Duration(milliseconds: 320),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0.03, 0),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            ),
             child: InkWell(
               key: ValueKey(activeEvent.id),
               borderRadius: BorderRadius.circular(8),
               onTap: () {
                 final dt = parseCalendarDate(activeEvent.date);
                 if (dt != null) {
+                  setState(() {
+                    _visibleMonth = DateTime(dt.year, dt.month, 1);
+                  });
                   widget.onDateSelected(dt);
                 }
               },
@@ -1239,10 +1200,11 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(9),
+                    width: 38,
+                    height: 38,
                     decoration: BoxDecoration(
                       color: color,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(9),
                     ),
                     child: Icon(
                       schoolEventKindIcon(activeEvent.kind),
@@ -1262,57 +1224,32 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                           children: [
                             Text(
                               activeEvent.title,
-                              style: const TextStyle(
-                                fontSize: 14,
+                              style: TextStyle(
+                                fontSize: 14.5,
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xFF0F172A),
+                                color: p.textPrimary,
                               ),
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: color.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                '${activeEvent.date} · $countdown',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: color,
-                                ),
-                              ),
+                            ScholaBadge(
+                              label: '${activeEvent.date} · $countdown',
+                              foreground: color,
+                              background: p.surface,
+                              borderColor: color.withValues(alpha: 0.35),
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFE2E8F0),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                cls?.name ?? 'School-Wide',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF334155),
-                                ),
-                              ),
+                            ScholaBadge(
+                              label: cls?.name ?? 'School-Wide',
+                              foreground: p.textSecondary,
+                              background: p.surfaceMuted,
                             ),
                           ],
                         ),
                         if (activeEvent.description.isNotEmpty) ...[
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 4),
                           Text(
                             activeEvent.description,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: Color(0xFF475569),
+                              color: p.textSecondary,
                             ),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -1326,7 +1263,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
             ),
           ),
           if (spotlightPool.length > 1) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -1334,20 +1271,20 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                 final isCurrent = pinnedIdx >= 0 && i == idx;
                 final dotColor = schoolEventKindColor(spotlightPool[i].kind);
                 return InkWell(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(6),
                   onTap: () => setState(() {
                     _pinnedSpotlightEventId = null;
                     _spotlightIndex = i;
                   }),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
-                    height: 7,
-                    width: isCurrent ? 22 : 7,
+                    height: 6,
+                    width: isCurrent ? 20 : 6,
                     decoration: BoxDecoration(
                       color: isCurrent
                           ? dotColor
                           : dotColor.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(6),
                     ),
                   ),
                 );
@@ -1359,7 +1296,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     );
   }
 
-  Widget _buildMonthNavigator(DateTime now) {
+  Widget _buildMonthNavigator(DateTime now, ScholaPalette p) {
     final monthLabel =
         '${_monthNames[_visibleMonth.month - 1]} ${_visibleMonth.year}';
     return Row(
@@ -1379,10 +1316,10 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
           child: Text(
             monthLabel,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 15,
+            style: TextStyle(
+              fontSize: 14.5,
               fontWeight: FontWeight.w700,
-              color: Color(0xFF0F172A),
+              color: p.textPrimary,
             ),
           ),
         ),
@@ -1417,8 +1354,9 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     required List<SchoolEventEntity> spotlightPool,
     required String todayStr,
     required String selectedStr,
+    required ScholaPalette p,
   }) {
-    final firstWeekdayOffset = _visibleMonth.weekday % 7; // Sun=0..Sat=6
+    final firstWeekdayOffset = _visibleMonth.weekday % 7;
     final daysInMonth = DateUtils.getDaysInMonth(
       _visibleMonth.year,
       _visibleMonth.month,
@@ -1444,7 +1382,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                           style: TextStyle(
                             fontSize: isNarrow ? 10 : 11,
                             fontWeight: FontWeight.w700,
-                            color: const Color(0xFF64748B),
+                            color: p.textMuted,
                           ),
                         ),
                       ),
@@ -1461,12 +1399,17 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                 crossAxisCount: 7,
                 mainAxisSpacing: spacing,
                 crossAxisSpacing: spacing,
-                childAspectRatio: isNarrow ? 0.88 : 1.05,
+                childAspectRatio: isNarrow ? 0.88 : 1.08,
               ),
               itemBuilder: (ctx, index) {
                 final dayNum = index - firstWeekdayOffset + 1;
                 if (dayNum < 1 || dayNum > daysInMonth) {
-                  return const SizedBox.shrink();
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: p.surfaceSubtle.withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  );
                 }
                 final cellDate = DateTime(
                   _visibleMonth.year,
@@ -1479,7 +1422,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                 final isToday = cellStr == todayStr;
 
                 return InkWell(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(8),
                   onTap: () {
                     widget.onDateSelected(cellDate);
                     if (dayEvents.isNotEmpty) {
@@ -1496,6 +1439,9 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                         }
                       });
                     }
+                  },
+                  onDoubleTap: () {
+                    widget.onDateSelected(cellDate);
                     showDayEventsCrudDialog(
                       context: context,
                       ref: ref,
@@ -1505,23 +1451,21 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                     );
                   },
                   child: Container(
-                    padding: EdgeInsets.all(isNarrow ? 2 : 4),
+                    padding: EdgeInsets.all(isNarrow ? 3 : 5),
                     decoration: BoxDecoration(
                       color: isSelected
-                          ? const Color(0xFF2563EB).withValues(alpha: 0.12)
+                          ? p.indigoSoftBg
                           : (dayEvents.isNotEmpty
                                 ? schoolEventKindColor(
                                     dayEvents.first.kind,
-                                  ).withValues(alpha: 0.06)
-                                : const Color(0xFFF8FAFC)),
-                      borderRadius: BorderRadius.circular(isNarrow ? 8 : 10),
+                                  ).withValues(alpha: p.isDark ? 0.14 : 0.06)
+                                : p.surface),
+                      borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                         color: isSelected
-                            ? const Color(0xFF2563EB)
-                            : (isToday
-                                  ? const Color(0xFF0EA5E9)
-                                  : const Color(0xFFE2E8F0)),
-                        width: isSelected || isToday ? 1.6 : 1.0,
+                            ? p.indigo
+                            : (isToday ? p.primary : p.border),
+                        width: isSelected || isToday ? 1.5 : 1.0,
                       ),
                     ),
                     child: Column(
@@ -1540,9 +1484,10 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                                   fontWeight: isSelected || isToday
                                       ? FontWeight.w800
                                       : FontWeight.w600,
-                                  color: isSelected
-                                      ? const Color(0xFF1D4ED8)
-                                      : const Color(0xFF0F172A),
+                                  color: isSelected ? p.indigo : p.textPrimary,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
                             ),
@@ -1556,7 +1501,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                                   color: schoolEventKindColor(
                                     dayEvents.first.kind,
                                   ),
-                                  borderRadius: BorderRadius.circular(6),
+                                  borderRadius: BorderRadius.circular(5),
                                 ),
                                 child: Text(
                                   '${dayEvents.length}',
@@ -1579,8 +1524,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                                     margin: EdgeInsets.symmetric(
                                       horizontal: isNarrow ? 1.0 : 1.5,
                                     ),
-                                    width: isNarrow ? 4.5 : 6.0,
-                                    height: isNarrow ? 4.5 : 6.0,
+                                    width: isNarrow ? 4.5 : 5.5,
+                                    height: isNarrow ? 4.5 : 5.5,
                                     decoration: BoxDecoration(
                                       color: schoolEventKindColor(evt.kind),
                                       shape: BoxShape.circle,
@@ -1590,7 +1535,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                                 .toList(),
                           )
                         else
-                          SizedBox(height: isNarrow ? 4.5 : 6.0),
+                          SizedBox(height: isNarrow ? 4.5 : 5.5),
                       ],
                     ),
                   ),
@@ -1608,16 +1553,19 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     required List<SchoolEventEntity> events,
     required List<ClassroomEntity> classrooms,
     required DateTime now,
+    required ScholaPalette p,
   }) {
     if (events.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
-        child: Center(
-          child: Text(
-            'No school events found for this filter.',
-            style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-          ),
-        ),
+      return ScholaEmptyState(
+        icon: Icons.calendar_today_outlined,
+        title: 'No Matching Events',
+        message: 'No school events match the active category filter.',
+        action: _kindFilter != 'all'
+            ? OutlinedButton(
+                onPressed: () => setState(() => _kindFilter = 'all'),
+                child: const Text('Show All Events'),
+              )
+            : null,
       );
     }
 
@@ -1631,6 +1579,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
               classrooms: classrooms,
               showDateAndCountdown: true,
               now: now,
+              p: p,
             ),
           )
           .toList(),
@@ -1643,6 +1592,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     required List<ClassroomEntity> classrooms,
     bool showDateAndCountdown = false,
     DateTime? now,
+    required ScholaPalette p,
   }) {
     final color = schoolEventKindColor(evt.kind);
     final cls = evt.classroomId == null
@@ -1656,15 +1606,19 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
+        color: p.surfaceSubtle,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
+        border: Border.all(color: p.border),
       ),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(8),
+            ),
             child: Icon(
               schoolEventKindIcon(evt.kind),
               color: Colors.white,
@@ -1683,48 +1637,24 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                   children: [
                     Text(
                       evt.title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFF0F172A),
+                        color: p.textPrimary,
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        evt.kind.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: color,
-                        ),
+                    ScholaBadge(
+                      label: evt.kind.toUpperCase(),
+                      foreground: color,
+                      background: color.withValues(
+                        alpha: p.isDark ? 0.2 : 0.12,
                       ),
                     ),
                     if (cls != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE2E8F0),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          cls.name,
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF334155),
-                          ),
-                        ),
+                      ScholaBadge(
+                        label: cls.name,
+                        foreground: p.textSecondary,
+                        background: p.surfaceMuted,
                       ),
                     if (showDateAndCountdown)
                       Text(
@@ -1733,18 +1663,16 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: color,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                   ],
                 ),
                 if (evt.description.isNotEmpty) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 3),
                   Text(
                     evt.description,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF475569),
-                    ),
+                    style: TextStyle(fontSize: 12, color: p.textSecondary),
                   ),
                 ],
               ],
@@ -1757,7 +1685,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
             const SizedBox(width: 8),
             IconButton(
               tooltip: 'Edit Event',
-              icon: const Icon(Icons.edit_outlined, size: 18),
+              icon: const Icon(Icons.edit_outlined, size: 17),
               onPressed: widget.isBusy
                   ? null
                   : () => showDayEventsCrudDialog(
@@ -1771,20 +1699,14 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
             ),
             IconButton(
               tooltip: 'Delete Event',
-              icon: const Icon(
-                Icons.delete_outline,
-                size: 18,
-                color: Colors.red,
-              ),
+              icon: Icon(Icons.delete_outline, size: 17, color: p.danger),
               onPressed: widget.isBusy
                   ? null
                   : () => widget.onRunLocked(() async {
                       await ref
                           .read(schoolEcsProvider.notifier)
                           .deleteSchoolEvent(evt.id);
-                      if (!context.mounted) {
-                        return;
-                      }
+                      if (!context.mounted) return;
                       showActionSnackBar(
                         context,
                         kind: ActionFeedbackKind.info,
@@ -1794,16 +1716,67 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
             ),
           ] else if (widget.role == PortalRole.teacher) ...[
             const SizedBox(width: 8),
-            const Tooltip(
+            Tooltip(
               message: 'School-wide event (Admin only)',
-              child: Icon(
-                Icons.lock_outline,
-                size: 16,
-                color: Color(0xFF64748B),
-              ),
+              child: Icon(Icons.lock_outline, size: 16, color: p.textMuted),
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _FilterTab extends StatelessWidget {
+  const _FilterTab({
+    required this.label,
+    required this.selected,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.schola;
+    return Material(
+      color: selected
+          ? color.withValues(alpha: p.isDark ? 0.24 : 0.1)
+          : p.surfaceSubtle,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: selected ? color : p.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? color : p.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

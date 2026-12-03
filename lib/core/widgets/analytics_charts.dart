@@ -1,26 +1,28 @@
 import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../app/app_theme.dart';
 import '../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
 
 class ProgressBarChart extends StatelessWidget {
   const ProgressBarChart({
     super.key,
     required this.title,
-    required this.value, // 0.0 to 1.0
+    required this.value,
     required this.label,
     this.color = const Color(0xFF2563EB),
-    this.backgroundColor = const Color(0xFFE2E8F0),
+    this.backgroundColor,
   });
 
   final String title;
   final double value;
   final String label;
   final Color color;
-  final Color backgroundColor;
+  final Color? backgroundColor;
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     final clamped = value.clamp(0.0, 1.0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -31,10 +33,10 @@ class ProgressBarChart extends StatelessWidget {
             Expanded(
               child: Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF1E293B),
+                  color: p.textPrimary,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -45,6 +47,7 @@ class ProgressBarChart extends StatelessWidget {
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: color,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ],
@@ -54,8 +57,8 @@ class ProgressBarChart extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           child: LinearProgressIndicator(
             value: clamped,
-            minHeight: 10,
-            backgroundColor: backgroundColor,
+            minHeight: 8,
+            backgroundColor: backgroundColor ?? p.surfaceMuted,
             valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
         ),
@@ -71,7 +74,7 @@ class MasteryBreakdownChart extends StatefulWidget {
     required this.meetingCount,
     required this.approachingCount,
     required this.developingCount,
-    this.title = 'Mastery Level Distribution (Pie)',
+    this.title = 'Mastery Level Distribution',
   });
 
   final int exceedingCount;
@@ -89,6 +92,7 @@ class _MasteryBreakdownChartState extends State<MasteryBreakdownChart> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     final total =
         widget.exceedingCount +
         widget.meetingCount +
@@ -96,36 +100,26 @@ class _MasteryBreakdownChartState extends State<MasteryBreakdownChart> {
         widget.developingCount;
 
     if (total == 0) {
-      return Container(
+      return ScholaCard(
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-        ),
-        child: const Text(
+        child: Text(
           'No assessment data recorded yet.',
-          style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          style: TextStyle(fontSize: 12, color: p.textMuted),
         ),
       );
     }
 
-    return Container(
+    return ScholaCard(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             widget.title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w700,
-              color: Color(0xFF0F172A),
+              color: p.textPrimary,
             ),
           ),
           const SizedBox(height: 14),
@@ -148,14 +142,14 @@ class _MasteryBreakdownChartState extends State<MasteryBreakdownChart> {
                 ),
                 borderData: FlBorderData(show: false),
                 sectionsSpace: 3,
-                centerSpaceRadius: 40,
+                centerSpaceRadius: 42,
                 sections: [
                   if (widget.exceedingCount > 0)
                     PieChartSectionData(
                       color: const Color(0xFF10B981),
                       value: widget.exceedingCount.toDouble(),
                       title: '${widget.exceedingCount}',
-                      radius: touchedIndex == 0 ? 55 : 48,
+                      radius: touchedIndex == 0 ? 54 : 46,
                       titleStyle: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -167,7 +161,7 @@ class _MasteryBreakdownChartState extends State<MasteryBreakdownChart> {
                       color: const Color(0xFF3B82F6),
                       value: widget.meetingCount.toDouble(),
                       title: '${widget.meetingCount}',
-                      radius: touchedIndex == 1 ? 55 : 48,
+                      radius: touchedIndex == 1 ? 54 : 46,
                       titleStyle: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -179,7 +173,7 @@ class _MasteryBreakdownChartState extends State<MasteryBreakdownChart> {
                       color: const Color(0xFFF59E0B),
                       value: widget.approachingCount.toDouble(),
                       title: '${widget.approachingCount}',
-                      radius: touchedIndex == 2 ? 55 : 48,
+                      radius: touchedIndex == 2 ? 54 : 46,
                       titleStyle: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -191,7 +185,7 @@ class _MasteryBreakdownChartState extends State<MasteryBreakdownChart> {
                       color: const Color(0xFFEF4444),
                       value: widget.developingCount.toDouble(),
                       title: '${widget.developingCount}',
-                      radius: touchedIndex == 3 ? 55 : 48,
+                      radius: touchedIndex == 3 ? 54 : 46,
                       titleStyle: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -253,7 +247,7 @@ class GranularBarChart extends StatelessWidget {
     required this.primaryLabel,
     this.secondaryLabel,
     this.primaryColor = const Color(0xFF2563EB),
-    this.secondaryColor = const Color(0xFFCBD5E1),
+    this.secondaryColor = const Color(0xFF94A3B8),
     this.maxY,
     this.unitSuffix = '',
   });
@@ -270,17 +264,13 @@ class GranularBarChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     if (data.isEmpty) {
-      return Container(
+      return ScholaCard(
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-        ),
         child: Text(
           '$title — No records available yet.',
-          style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          style: TextStyle(fontSize: 12, color: p.textMuted),
         ),
       );
     }
@@ -294,29 +284,24 @@ class GranularBarChart extends StatelessWidget {
     }
     final topY = maxY ?? (computedMax * 1.2).ceilToDouble();
 
-    return Container(
+    return ScholaCard(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w700,
-              color: Color(0xFF0F172A),
+              color: p.textPrimary,
             ),
           ),
           if (subtitle != null) ...[
             const SizedBox(height: 2),
             Text(
               subtitle!,
-              style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+              style: TextStyle(fontSize: 11.5, color: p.textMuted),
             ),
           ],
           const SizedBox(height: 16),
@@ -327,7 +312,12 @@ class GranularBarChart extends StatelessWidget {
                 maxY: topY <= 0 ? 10 : topY,
                 alignment: BarChartAlignment.spaceAround,
                 barTouchData: BarTouchData(enabled: true),
-                gridData: const FlGridData(show: true, drawVerticalLine: false),
+                gridData: FlGridData(
+                  show: true,
+                  drawVerticalLine: false,
+                  getDrawingHorizontalLine: (_) =>
+                      FlLine(color: p.border, strokeWidth: 1),
+                ),
                 borderData: FlBorderData(show: false),
                 titlesData: FlTitlesData(
                   topTitles: const AxisTitles(
@@ -344,10 +334,7 @@ class GranularBarChart extends StatelessWidget {
                         padding: const EdgeInsets.only(right: 4),
                         child: Text(
                           '${value.toInt()}$unitSuffix',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            color: Color(0xFF64748B),
-                          ),
+                          style: TextStyle(fontSize: 10, color: p.textMuted),
                         ),
                       ),
                     ),
@@ -365,10 +352,10 @@ class GranularBarChart extends StatelessWidget {
                           padding: const EdgeInsets.only(top: 6),
                           child: Text(
                             data[idx].label,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w600,
-                              color: Color(0xFF334155),
+                              color: p.textSecondary,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -450,44 +437,35 @@ class MetricTrendLineChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     if (points.isEmpty) {
-      return Container(
+      return ScholaCard(
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-        ),
         child: Text(
           '$title — Not enough timestamped records yet.',
-          style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          style: TextStyle(fontSize: 12, color: p.textMuted),
         ),
       );
     }
 
-    return Container(
+    return ScholaCard(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w700,
-              color: Color(0xFF0F172A),
+              color: p.textPrimary,
             ),
           ),
           if (subtitle != null) ...[
             const SizedBox(height: 2),
             Text(
               subtitle!,
-              style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+              style: TextStyle(fontSize: 11.5, color: p.textMuted),
             ),
           ],
           const SizedBox(height: 16),
@@ -497,7 +475,12 @@ class MetricTrendLineChart extends StatelessWidget {
               LineChartData(
                 minY: 0,
                 maxY: maxY,
-                gridData: const FlGridData(show: true, drawVerticalLine: false),
+                gridData: FlGridData(
+                  show: true,
+                  drawVerticalLine: false,
+                  getDrawingHorizontalLine: (_) =>
+                      FlLine(color: p.border, strokeWidth: 1),
+                ),
                 borderData: FlBorderData(show: false),
                 titlesData: FlTitlesData(
                   topTitles: const AxisTitles(
@@ -515,10 +498,7 @@ class MetricTrendLineChart extends StatelessWidget {
                         padding: const EdgeInsets.only(right: 4),
                         child: Text(
                           '${value.toInt()}$unitSuffix',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            color: Color(0xFF64748B),
-                          ),
+                          style: TextStyle(fontSize: 10, color: p.textMuted),
                         ),
                       ),
                     ),
@@ -537,9 +517,9 @@ class MetricTrendLineChart extends StatelessWidget {
                           padding: const EdgeInsets.only(top: 6),
                           child: Text(
                             points[idx].label,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
-                              color: Color(0xFF475569),
+                              color: p.textSecondary,
                             ),
                           ),
                         );
@@ -586,51 +566,42 @@ class ScoreCandlestickChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     if (candles.isEmpty) {
-      return Container(
+      return ScholaCard(
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-        ),
         child: Text(
           '$title — No score candles available yet.',
-          style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          style: TextStyle(fontSize: 12, color: p.textMuted),
         ),
       );
     }
 
-    return Container(
+    return ScholaCard(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w700,
-              color: Color(0xFF0F172A),
+              color: p.textPrimary,
             ),
           ),
           if (subtitle != null) ...[
             const SizedBox(height: 2),
             Text(
               subtitle!,
-              style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+              style: TextStyle(fontSize: 11.5, color: p.textMuted),
             ),
           ],
           const SizedBox(height: 14),
           SizedBox(
             height: 195,
             child: CustomPaint(
-              painter: _CandlestickPainter(candles),
+              painter: _CandlestickPainter(candles, p),
               child: const SizedBox.expand(),
             ),
           ),
@@ -639,19 +610,16 @@ class ScoreCandlestickChart extends StatelessWidget {
             spacing: 14,
             runSpacing: 6,
             alignment: WrapAlignment.center,
-            children: const [
-              _LegendItem(
+            children: [
+              const _LegendItem(
                 color: Color(0xFF10B981),
                 label: 'Gain / Steady (Open -> Latest Close)',
               ),
-              _LegendItem(
+              const _LegendItem(
                 color: Color(0xFFEF4444),
                 label: 'Decline (Latest < Open)',
               ),
-              _LegendItem(
-                color: Color(0xFF64748B),
-                label: 'Wick = Min to Max Score',
-              ),
+              _LegendItem(color: p.textMuted, label: 'Wick = Min to Max Score'),
             ],
           ),
           const SizedBox(height: 10),
@@ -666,18 +634,16 @@ class ScoreCandlestickChart extends StatelessWidget {
                   vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
+                  color: p.surfaceSubtle,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  border: Border.all(color: p.border),
                 ),
                 child: Text(
                   '${c.label}: Open ${c.openScore.round()}% -> Close ${c.closeScore.round()}% (Range ${c.lowScore.round()}-${c.highScore.round()}%, n=${c.sampleCount})',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
-                    color: gain
-                        ? const Color(0xFF065F46)
-                        : const Color(0xFF991B1B),
+                    color: gain ? p.success : p.danger,
                   ),
                 ),
               );
@@ -690,9 +656,10 @@ class ScoreCandlestickChart extends StatelessWidget {
 }
 
 class _CandlestickPainter extends CustomPainter {
-  _CandlestickPainter(this.candles);
+  _CandlestickPainter(this.candles, this.palette);
 
   final List<ScoreCandlestickDatum> candles;
+  final ScholaPalette palette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -713,7 +680,7 @@ class _CandlestickPainter extends CustomPainter {
     }
 
     final gridPaint = Paint()
-      ..color = const Color(0xFFE2E8F0)
+      ..color = palette.border
       ..strokeWidth = 1;
 
     for (final tick in [0, 25, 50, 75, 100]) {
@@ -726,7 +693,7 @@ class _CandlestickPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: '$tick%',
-          style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
+          style: TextStyle(fontSize: 10, color: palette.textMuted),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -750,7 +717,7 @@ class _CandlestickPainter extends CustomPainter {
           : const Color(0xFFEF4444);
 
       final wickPaint = Paint()
-        ..color = const Color(0xFF475569)
+        ..color = palette.textSecondary
         ..strokeWidth = 2;
       canvas.drawLine(Offset(cx, yHigh), Offset(cx, yLow), wickPaint);
 
@@ -770,10 +737,10 @@ class _CandlestickPainter extends CustomPainter {
       final labelPainter = TextPainter(
         text: TextSpan(
           text: c.label,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
-            color: Color(0xFF1E293B),
+            color: palette.textPrimary,
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -787,7 +754,8 @@ class _CandlestickPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CandlestickPainter oldDelegate) =>
-      oldDelegate.candles != candles;
+      oldDelegate.candles != candles ||
+      oldDelegate.palette.isDark != palette.isDark;
 }
 
 class AuditAttributionPill extends StatelessWidget {
@@ -802,26 +770,27 @@ class AuditAttributionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: const Color(0xFFF1F5F9),
+        color: p.surfaceMuted,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: p.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.history, size: 12, color: Color(0xFF475569)),
+          Icon(Icons.history, size: 12, color: p.textSecondary),
           const SizedBox(width: 4),
           Flexible(
             child: Text(
               '$who · $when',
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w600,
-                color: Color(0xFF475569),
+                color: p.textSecondary,
               ),
             ),
           ),
@@ -838,6 +807,7 @@ class _LegendItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -849,9 +819,9 @@ class _LegendItem extends StatelessWidget {
         const SizedBox(width: 6),
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 11,
-            color: Color(0xFF475569),
+            color: p.textSecondary,
             fontWeight: FontWeight.w500,
           ),
         ),

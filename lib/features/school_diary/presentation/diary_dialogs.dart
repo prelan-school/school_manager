@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/app_theme.dart';
 import '../../../core/ecs/dynamic_field_factory.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
@@ -456,8 +457,8 @@ Future<void> showDiaryEntryDialog({
                       const SizedBox(height: 8),
                       Text(
                         error!,
-                        style: const TextStyle(
-                          color: Color(0xFFDC2626),
+                        style: TextStyle(
+                          color: ctx.schola.danger,
                           fontSize: 12,
                         ),
                       ),
@@ -634,8 +635,8 @@ Future<void> showAddDiaryFieldDialog({
                     if (error != null)
                       Text(
                         error!,
-                        style: const TextStyle(
-                          color: Color(0xFFDC2626),
+                        style: TextStyle(
+                          color: ctx.schola.danger,
                           fontSize: 12,
                         ),
                       ),
@@ -695,8 +696,7 @@ Future<void> showAddDiaryFieldDialog({
                                     PortalRole.admin,
                                     PortalRole.teacher,
                                   ],
-                                  description:
-                                      'Custom diary ECS component field',
+                                  description: 'Custom diary field',
                                 ),
                               );
                           if (dialogCtx.mounted) {
@@ -902,9 +902,9 @@ Future<void> showBroadcastDiaryDialog({
                     const SizedBox(height: 6),
                     Text(
                       'Will publish one CBE diary log to $targetCount learner${targetCount == 1 ? '' : 's'} in this class.',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Color(0xFF64748B),
+                        color: ctx.schola.textMuted,
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -1178,8 +1178,8 @@ Future<void> showBroadcastDiaryDialog({
                       const SizedBox(height: 8),
                       Text(
                         error!,
-                        style: const TextStyle(
-                          color: Color(0xFFDC2626),
+                        style: TextStyle(
+                          color: ctx.schola.danger,
                           fontSize: 12,
                         ),
                       ),

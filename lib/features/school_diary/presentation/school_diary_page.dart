@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/dynamic_field_factory.dart';
 import '../../../core/ecs/ecs_providers.dart';
@@ -25,6 +26,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final ecs = ref.watch(schoolEcsProvider);
@@ -67,93 +69,60 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
         .where((e) => !e.parentAcknowledged)
         .length;
 
-    return ListView(
-      padding: const EdgeInsets.all(20),
+    return ScholaPageContainer(
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'CBE School Diary & Home-Link Log',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-                ),
-                Text(
-                  role == PortalRole.parent
-                      ? 'KICD CBE-aligned homework, Community Service Learning (CSL), and PE&E guardian sign-off ($pendingCount pending).'
-                      : 'Aligned to KICD BECF competencies, core values, PCIs, CSL home tasks, and guardian sign-off.',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: Color(0xFF475569),
-                  ),
-                ),
-              ],
+        ScholaSectionHeader(
+          title: 'CBE School Diary & Home-Link Log',
+          subtitle: role == PortalRole.parent
+              ? 'KICD CBE-aligned homework, Community Service Learning (CSL), and PE&E guardian sign-off ($pendingCount pending).'
+              : 'Aligned to KICD BECF competencies, core values, PCIs, CSL home tasks, and guardian sign-off.',
+          actions: [
+            OutlinedButton.icon(
+              onPressed: () => _showKicdGuideDialog(context),
+              icon: const Icon(Icons.menu_book_outlined, size: 16),
+              label: const Text('KICD CBE Guide'),
             ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () => _showKicdGuideDialog(context),
-                  icon: const Icon(Icons.menu_book_outlined, size: 16),
-                  label: const Text('KICD CBE Guide'),
-                ),
-                if (role == PortalRole.admin)
-                  OutlinedButton.icon(
-                    onPressed: isBusy
-                        ? null
-                        : () => showAddDiaryFieldDialog(
-                            context: context,
-                            ref: ref,
-                          ),
-                    icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Add Custom Field'),
-                  ),
-                if (role != PortalRole.parent) ...[
-                  OutlinedButton.icon(
-                    onPressed: isBusy || ecs.teachers.isEmpty
-                        ? null
-                        : () => showBroadcastDiaryDialog(
-                            context: context,
-                            ref: ref,
-                            role: role,
-                            teacherId: user?.teacherId ?? ecs.teachers.first.id,
-                          ),
-                    icon: const Icon(Icons.campaign_outlined, size: 16),
-                    label: const Text('Broadcast to Class'),
-                  ),
-                  FilledButton.icon(
-                    onPressed: isBusy || ecs.teachers.isEmpty
-                        ? null
-                        : () => showDiaryEntryDialog(
-                            context: context,
-                            ref: ref,
-                            role: role,
-                            teacherId: user?.teacherId ?? ecs.teachers.first.id,
-                          ),
-                    icon: const Icon(Icons.edit_note, size: 16),
-                    label: const Text('Log CBE Entry'),
-                  ),
-                ],
-              ],
-            ),
+            if (role == PortalRole.admin)
+              OutlinedButton.icon(
+                onPressed: isBusy
+                    ? null
+                    : () => showAddDiaryFieldDialog(context: context, ref: ref),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add Custom Field'),
+              ),
+            if (role != PortalRole.parent) ...[
+              OutlinedButton.icon(
+                onPressed: isBusy || ecs.teachers.isEmpty
+                    ? null
+                    : () => showBroadcastDiaryDialog(
+                        context: context,
+                        ref: ref,
+                        role: role,
+                        teacherId: user?.teacherId ?? ecs.teachers.first.id,
+                      ),
+                icon: const Icon(Icons.campaign_outlined, size: 16),
+                label: const Text('Broadcast to Class'),
+              ),
+              FilledButton.icon(
+                onPressed: isBusy || ecs.teachers.isEmpty
+                    ? null
+                    : () => showDiaryEntryDialog(
+                        context: context,
+                        ref: ref,
+                        role: role,
+                        teacherId: user?.teacherId ?? ecs.teachers.first.id,
+                      ),
+                icon: const Icon(Icons.edit_note, size: 16),
+                label: const Text('Log CBE Entry'),
+              ),
+            ],
           ],
         ),
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
+        const SizedBox(height: 16),
+        ScholaCard(
+          padding: const EdgeInsets.all(14),
           child: Wrap(
-            spacing: 10,
+            spacing: 12,
             runSpacing: 10,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
@@ -163,11 +132,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                   key: ValueKey(('diary_cls_filter', _selectedClassroomId)),
                   initialValue: _selectedClassroomId,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Classroom',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                  decoration: const InputDecoration(labelText: 'Classroom'),
                   items: [
                     const DropdownMenuItem(
                       value: 'all',
@@ -192,8 +157,6 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'KICD Core Competency',
-                    border: OutlineInputBorder(),
-                    isDense: true,
                   ),
                   items: [
                     const DropdownMenuItem(
@@ -211,36 +174,63 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                       setState(() => _selectedCompetency = v ?? 'all'),
                 ),
               ),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'all', label: Text('All')),
-                  ButtonSegment(
-                    value: 'pending',
-                    label: Text('Pending Sign-off'),
-                  ),
-                  ButtonSegment(value: 'signed', label: Text('Signed')),
-                ],
-                selected: {_ackFilter},
-                onSelectionChanged: (s) => setState(() => _ackFilter = s.first),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: ScholaSegmentedSwitch<String>(
+                  selected: _ackFilter,
+                  onChanged: (v) => setState(() => _ackFilter = v),
+                  options: const [
+                    ScholaSegmentOption(value: 'all', label: 'All'),
+                    ScholaSegmentOption(
+                      value: 'pending',
+                      label: 'Pending Sign-off',
+                    ),
+                    ScholaSegmentOption(value: 'signed', label: 'Signed'),
+                  ],
+                ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
         if (filtered.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: const Center(
-              child: Text(
-                'No CBE diary entries match the active filters.',
-                style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
-              ),
-            ),
+          ScholaEmptyState(
+            icon: Icons.book_outlined,
+            title: scopedEntries.isEmpty
+                ? 'No diary entries yet'
+                : 'No matching diary entries',
+            message: scopedEntries.isEmpty
+                ? (role == PortalRole.parent
+                      ? 'Teachers have not logged any CBE diary entries for your linked children yet.'
+                      : 'Log a CBE homework task or home-link activity to share with families.')
+                : 'Try adjusting your classroom, competency, or sign-off filter.',
+            action:
+                (_selectedClassroomId != 'all' ||
+                    _selectedCompetency != 'all' ||
+                    _ackFilter != 'all')
+                ? OutlinedButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _selectedClassroomId = 'all';
+                        _selectedCompetency = 'all';
+                        _ackFilter = 'all';
+                      });
+                    },
+                    icon: const Icon(Icons.filter_alt_off_outlined, size: 15),
+                    label: const Text('Clear Filters'),
+                  )
+                : (role != PortalRole.parent && ecs.teachers.isNotEmpty
+                      ? FilledButton.icon(
+                          onPressed: () => showDiaryEntryDialog(
+                            context: context,
+                            ref: ref,
+                            role: role,
+                            teacherId: user?.teacherId ?? ecs.teachers.first.id,
+                          ),
+                          icon: const Icon(Icons.edit_note, size: 16),
+                          label: const Text('Log CBE Entry'),
+                        )
+                      : null),
           )
         else
           ...filtered.map((entry) {
@@ -263,19 +253,15 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                 .where((s) => s.id == entry.substrandId)
                 .firstOrNull;
 
-            return Container(
+            return ScholaCard(
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
                         child: Column(
@@ -283,11 +269,12 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                           children: [
                             Text(
                               '${entry.date} · ${classroom?.name ?? entry.classroomId} · ${teacher?.name ?? entry.teacherId}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
-                                color: Color(0xFF64748B),
+                                color: p.textMuted,
                               ),
                             ),
+                            const SizedBox(height: 2),
                             InkWell(
                               onTap: learner == null
                                   ? null
@@ -297,10 +284,10 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                                     ),
                               child: Text(
                                 learner?.name ?? entry.learnerId,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
-                                  color: Color(0xFF1D4ED8),
+                                  color: p.primary,
                                 ),
                               ),
                             ),
@@ -308,142 +295,132 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Flexible(
-                        flex: 0,
-                        child: role == PortalRole.parent
-                            ? FilledButton.tonal(
-                                onPressed: isBusy
-                                    ? null
-                                    : () =>
-                                          _handleParentSignOff(context, entry),
-                                child: Text(
-                                  isBusy
-                                      ? 'Saving...'
-                                      : (entry.parentAcknowledged
-                                            ? 'Acknowledged'
-                                            : 'Sign Off (PE&E)'),
-                                ),
-                              )
-                            : Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: entry.parentAcknowledged
-                                      ? const Color(0xFFECFDF5)
-                                      : const Color(0xFFFFFBEB),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  entry.parentAcknowledged
-                                      ? 'Parent Signed'
-                                      : 'Awaiting Sign-off',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: entry.parentAcknowledged
-                                        ? const Color(0xFF15803D)
-                                        : const Color(0xFFB45309),
-                                  ),
-                                ),
-                              ),
-                      ),
+                      if (role == PortalRole.parent)
+                        FilledButton(
+                          style: entry.parentAcknowledged
+                              ? FilledButton.styleFrom(
+                                  backgroundColor: p.successSoftBg,
+                                  foregroundColor: p.success,
+                                  side: BorderSide(color: p.successBorder),
+                                )
+                              : null,
+                          onPressed: isBusy
+                              ? null
+                              : () => _handleParentSignOff(context, entry),
+                          child: Text(
+                            isBusy
+                                ? 'Saving...'
+                                : (entry.parentAcknowledged
+                                      ? 'Acknowledged'
+                                      : 'Sign Off (PE&E)'),
+                          ),
+                        )
+                      else
+                        ScholaBadge(
+                          label: entry.parentAcknowledged
+                              ? 'Parent Signed'
+                              : 'Awaiting Sign-off',
+                          foreground: entry.parentAcknowledged
+                              ? p.success
+                              : p.warning,
+                          background: entry.parentAcknowledged
+                              ? p.successSoftBg
+                              : p.warningSoftBg,
+                          borderColor: entry.parentAcknowledged
+                              ? p.successBorder
+                              : p.warningBorder,
+                        ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
                     children: [
                       if (subject != null)
-                        _cbeTag(
-                          subject.name +
+                        ScholaBadge(
+                          label:
+                              subject.name +
                               (strand != null ? ' · ${strand.code}' : '') +
                               (substrand != null
                                   ? ' (${substrand.title})'
                                   : ''),
-                          const Color(0xFFEFF6FF),
-                          const Color(0xFF1D4ED8),
+                          background: p.primarySoftBg,
+                          foreground: p.primary,
+                          borderColor: p.primarySoftBorder,
                         ),
                       if (entry.coreCompetency != null &&
                           entry.coreCompetency!.isNotEmpty)
-                        _cbeTag(
-                          'Competency: ${entry.coreCompetency}',
-                          const Color(0xFFF5F3FF),
-                          const Color(0xFF6D28D9),
+                        ScholaBadge(
+                          label: 'Competency: ${entry.coreCompetency}',
+                          background: p.indigoSoftBg,
+                          foreground: p.indigo,
+                          borderColor: p.indigoSoftBorder,
                         ),
                       if (entry.coreValue != null &&
                           entry.coreValue!.isNotEmpty)
-                        _cbeTag(
-                          'Value: ${entry.coreValue}',
-                          const Color(0xFFECFDF5),
-                          const Color(0xFF047857),
+                        ScholaBadge(
+                          label: 'Value: ${entry.coreValue}',
+                          background: p.successSoftBg,
+                          foreground: p.success,
+                          borderColor: p.successBorder,
                         ),
                       if (entry.pciFocus != null && entry.pciFocus!.isNotEmpty)
-                        _cbeTag(
-                          'PCI: ${entry.pciFocus}',
-                          const Color(0xFFFFFBEB),
-                          const Color(0xFFB45309),
+                        ScholaBadge(
+                          label: 'PCI: ${entry.pciFocus}',
+                          background: p.warningSoftBg,
+                          foreground: p.warning,
+                          borderColor: p.warningBorder,
                         ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Text(
                     'Learning Task: ${entry.homeworkSummary}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFF0F172A),
+                      color: p.textPrimary,
                     ),
                   ),
                   if (entry.cslActivity != null &&
                       entry.cslActivity!.isNotEmpty) ...[
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
+                        color: p.surfaceSubtle,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                        border: Border.all(color: p.border),
                       ),
                       child: Text(
                         'CSL / Home Practical Activity: ${entry.cslActivity}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF334155),
-                        ),
+                        style: TextStyle(fontSize: 12, color: p.textSecondary),
                       ),
                     ),
                   ],
                   if (entry.teacherNote.isNotEmpty) ...[
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Text(
                       'Teacher Observation: ${entry.teacherNote}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF475569),
-                      ),
+                      style: TextStyle(fontSize: 12, color: p.textSecondary),
                     ),
                   ],
                   if (entry.parentComment != null &&
                       entry.parentComment!.isNotEmpty) ...[
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFECFDF5),
+                        color: p.successSoftBg,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFA7F3D0)),
+                        border: Border.all(color: p.successBorder),
                       ),
                       child: Text(
                         'Guardian PE&E Note${entry.acknowledgedAt != null ? ' (${entry.acknowledgedAt})' : ''}: ${entry.parentComment}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF065F46),
-                        ),
+                        style: TextStyle(fontSize: 12, color: p.success),
                       ),
                     ),
                   ],
@@ -457,20 +434,6 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
             );
           }),
       ],
-    );
-  }
-
-  Widget _cbeTag(String text, Color bg, Color fg) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg),
-      ),
     );
   }
 
@@ -498,43 +461,45 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
     final commentCtrl = TextEditingController(text: entry.parentComment ?? '');
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Guardian PE&E Diary Sign-Off'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Confirm review of "${entry.homeworkSummary}"',
-                style: const TextStyle(fontSize: 13, color: Color(0xFF334155)),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: commentCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Home Observation / PE&E Feedback (Optional)',
-                  hintText:
-                      'e.g. Completed reading aloud & kitchen measuring cleanly.',
-                  border: OutlineInputBorder(),
+      builder: (dialogCtx) {
+        final dp = dialogCtx.schola;
+        return AlertDialog(
+          title: const Text('Guardian PE&E Diary Sign-Off'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Confirm review of "${entry.homeworkSummary}"',
+                  style: TextStyle(fontSize: 13, color: dp.textSecondary),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: commentCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Home Observation / PE&E Feedback (Optional)',
+                    hintText:
+                        'e.g. Completed reading aloud & kitchen measuring cleanly.',
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: const Text('Sign Off Diary'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: const Text('Sign Off Diary'),
+            ),
+          ],
+        );
+      },
     );
 
     if (confirmed != true || !context.mounted) {
@@ -559,106 +524,116 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
   void _showKicdGuideDialog(BuildContext context) {
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('KICD BECF Competency-Based Education Guide'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 580),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Source Framework: Kenya Institute of Curriculum Development (kicd.ac.ke) Basic Education Curriculum Framework (BECF).',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF475569)),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  '7 Core Competencies',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  CbeCurriculumReference.coreCompetencies.join(' · '),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF1E293B),
+      builder: (ctx) {
+        final dp = ctx.schola;
+        return AlertDialog(
+          title: const Text('KICD BECF Competency-Based Education Guide'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 580),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Source Framework: Kenya Institute of Curriculum Development (kicd.ac.ke) Basic Education Curriculum Framework (BECF).',
+                    style: TextStyle(fontSize: 12, color: dp.textSecondary),
                   ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  '11 Core Values',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  CbeCurriculumReference.coreValues.join(' · '),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF1E293B),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Pertinent & Contemporary Issues (PCIs)',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  CbeCurriculumReference.pertinentContemporaryIssues.join(
-                    ' · ',
-                  ),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF1E293B),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Learning Areas by Education Tier',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                ...CbeCurriculumReference.learningAreasByTier.entries.map(
-                  (e) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          e.key,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF1D4ED8),
-                          ),
-                        ),
-                        Text(
-                          e.value.join(', '),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF334155),
-                          ),
-                        ),
-                      ],
+                  const SizedBox(height: 12),
+                  Text(
+                    '7 Core Competencies',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: dp.textPrimary,
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Parental Empowerment & Engagement (PE&E) & CSL: Teachers log practical home activities connecting school strands to real family life; guardians observe and sign off.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF047857)),
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  Text(
+                    CbeCurriculumReference.coreCompetencies.join(' · '),
+                    style: TextStyle(fontSize: 12, color: dp.textSecondary),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '11 Core Values',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: dp.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    CbeCurriculumReference.coreValues.join(' · '),
+                    style: TextStyle(fontSize: 12, color: dp.textSecondary),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Pertinent & Contemporary Issues (PCIs)',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: dp.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    CbeCurriculumReference.pertinentContemporaryIssues.join(
+                      ' · ',
+                    ),
+                    style: TextStyle(fontSize: 12, color: dp.textSecondary),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Learning Areas by Education Tier',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: dp.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ...CbeCurriculumReference.learningAreasByTier.entries.map(
+                    (e) => Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            e.key,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: dp.primary,
+                            ),
+                          ),
+                          Text(
+                            e.value.join(', '),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: dp.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Parental Empowerment & Engagement (PE&E) & CSL: Teachers log practical home activities connecting school strands to real family life; guardians observe and sign off.',
+                    style: TextStyle(fontSize: 12, color: dp.success),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close Guide'),
-          ),
-        ],
-      ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Close Guide'),
+            ),
+          ],
+        );
+      },
     );
   }
 }

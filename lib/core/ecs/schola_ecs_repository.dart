@@ -41,8 +41,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   final Map<String, String> _streamErrors = {};
 
-  String get _actorId => _currentUser?.uid ?? 'demo_admin';
-  String get _actorName => _currentUser?.displayName ?? 'Default Admin';
+  String get _actorId => _currentUser?.uid ?? 'system_admin';
+  String get _actorName => _currentUser?.displayName ?? 'Administrator';
   String get _actorRole => _currentUser?.role.key ?? PortalRole.admin.key;
   String _nowIso() => DateTime.now().toIso8601String().substring(0, 19);
 
@@ -54,13 +54,13 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       if (err.code == 'not-found' ||
           lower.contains('does not exist') ||
           (lower.contains('database') && lower.contains('not found'))) {
-        return '${prefix}Firestore database "$dbId" was not found in this project. Switch back to the default provisioned DB or create "$dbId" in Firebase Console.';
+        return '${prefix}School database "$dbId" could not be found. Please contact your administrator.';
       }
       if (err.code == 'permission-denied') {
-        return '${prefix}Permission denied on "$dbId". Verify your email/role and Firestore rules.';
+        return '${prefix}Access restricted right now. Verify your email or contact your school administrator.';
       }
       if (err.code == 'unavailable' || lower.contains('offline')) {
-        return '${prefix}Firestore "$dbId" is unreachable (offline or network blocked).';
+        return '${prefix}School cloud service is temporarily unreachable (offline or network blocked).';
       }
       return '$prefix${err.message ?? err.code}';
     }
@@ -435,13 +435,21 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       },
     );
 
-    listenCol('audit_logs', db.collection('audit_logs').snapshots(), (snap) {
-      final logs = snap.docs
-          .map((d) => AuditLogEntry.fromMap(d.id, d.data()))
-          .toList()
-        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      state = state.copyWith(auditLogs: logs, isLiveSynced: true);
-    });
+    listenCol(
+      'audit_logs',
+      db
+          .collection('audit_logs')
+          .orderBy('timestamp', descending: true)
+          .limit(120)
+          .snapshots(),
+      (snap) {
+        final logs = snap.docs
+            .map((d) => AuditLogEntry.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+        state = state.copyWith(auditLogs: logs, isLiveSynced: true);
+      },
+    );
 
     if (user.role == PortalRole.admin) {
       listenCol(

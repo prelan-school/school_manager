@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/archived_record.dart';
 import '../../../core/ecs/ecs_providers.dart';
@@ -22,11 +23,12 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     final ecsState = ref.watch(schoolEcsProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
 
     if (ecsState.isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Center(child: CircularProgressIndicator());
     }
 
     final hasSubjects = ecsState.subjects.isNotEmpty;
@@ -44,156 +46,132 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     ].where((c) => c).length;
     final progress = completedSteps / 5.0;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        title: const Text('School Setup & Real Data Onboarding'),
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        actions: [
-          OutlinedButton.icon(
-            onPressed: isBusy
-                ? null
-                : () => _showClearSampleDataDialog(context, notifier),
-            icon: const Icon(
-              Icons.delete_sweep_outlined,
-              size: 16,
-              color: Color(0xFFDC2626),
-            ),
-            label: const Text(
-              'Clear Sample Data',
-              style: TextStyle(color: Color(0xFFDC2626)),
-            ),
-            style: OutlinedButton.styleFrom(
-              side: const BorderSide(color: Color(0xFFFCA5A5)),
-            ),
-          ),
-          const SizedBox(width: 12),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Onboarding Header Card
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+    return ScholaPageContainer(
+      children: [
+        ScholaSectionHeader(
+          title: 'School Setup & Real Data Onboarding',
+          subtitle:
+              'Configure subjects, grade classrooms, faculty, enrolled learners, and protected archive recovery.',
+          actions: [
+            OutlinedButton.icon(
+              onPressed: isBusy
+                  ? null
+                  : () => _showClearSampleDataDialog(context, notifier),
+              icon: Icon(
+                Icons.delete_sweep_outlined,
+                size: 16,
+                color: p.danger,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              label: Text(
+                'Clear Sample Data',
+                style: TextStyle(color: p.danger),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(color: p.dangerBorder),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        ScholaCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'School Deployment Readiness',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        '$completedSteps of 5 Steps Complete (${(progress * 100).round()}%)',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF2563EB),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 10,
-                      backgroundColor: const Color(0xFFE2E8F0),
-                      color: progress == 1.0
-                          ? const Color(0xFF10B981)
-                          : const Color(0xFF2563EB),
+                  Text(
+                    'School Deployment Readiness',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Follow the checklist below to add your school tracks, teachers, classrooms, and learners. Once ready, you can clear the demo data to start fresh.',
-                    style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                  ScholaBadge(
+                    label:
+                        '$completedSteps of 5 Complete · ${(progress * 100).round()}%',
+                    foreground: progress == 1.0 ? p.success : p.primary,
+                    background: progress == 1.0
+                        ? p.successSoftBg
+                        : p.primarySoftBg,
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 16),
-
-            // Tab Navigation Bar
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _navChip(0, 'Setup Checklist', Icons.checklist_outlined),
-                _navChip(
-                  1,
-                  'Subjects (${ecsState.subjects.length})',
-                  Icons.menu_book_outlined,
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 8,
+                  backgroundColor: p.surfaceMuted,
+                  color: progress == 1.0 ? p.success : p.primary,
                 ),
-                _navChip(
-                  2,
-                  'Classrooms (${ecsState.classrooms.length})',
-                  Icons.class_outlined,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Follow the checklist below to add your school subjects, teachers, classrooms, and learners. You can clear starter records anytime to begin with fresh live data.',
+                style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: ScholaSegmentedSwitch<int>(
+              selected: _activeTab,
+              onChanged: (idx) => setState(() => _activeTab = idx),
+              options: [
+                const ScholaSegmentOption(
+                  value: 0,
+                  label: 'Setup Checklist',
+                  icon: Icons.checklist_outlined,
                 ),
-                _navChip(
-                  3,
-                  'Teachers (${ecsState.teachers.length})',
-                  Icons.person_outline,
+                ScholaSegmentOption(
+                  value: 1,
+                  label: 'Subjects (${ecsState.subjects.length})',
+                  icon: Icons.menu_book_outlined,
                 ),
-                _navChip(
-                  4,
-                  'Learners (${ecsState.learners.length})',
-                  Icons.groups_outlined,
+                ScholaSegmentOption(
+                  value: 2,
+                  label: 'Classrooms (${ecsState.classrooms.length})',
+                  icon: Icons.class_outlined,
                 ),
-                _navChip(
-                  5,
-                  'Archive Vault (${ecsState.totalArchivedCount})',
-                  Icons.inventory_2_outlined,
+                ScholaSegmentOption(
+                  value: 3,
+                  label: 'Teachers (${ecsState.teachers.length})',
+                  icon: Icons.person_outline,
+                ),
+                ScholaSegmentOption(
+                  value: 4,
+                  label: 'Learners (${ecsState.learners.length})',
+                  icon: Icons.groups_outlined,
+                ),
+                ScholaSegmentOption(
+                  value: 5,
+                  label: 'Archive Vault (${ecsState.totalArchivedCount})',
+                  icon: Icons.inventory_2_outlined,
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-
-            // Tab Content
-            switch (_activeTab) {
-              1 => _buildSubjectsTab(context, ecsState, notifier),
-              2 => _buildClassroomsTab(context, ecsState, notifier),
-              3 => _buildTeachersTab(context, ecsState, notifier),
-              4 => _buildLearnersTab(context, ecsState, notifier),
-              5 => _buildArchiveVaultTab(context, ecsState, notifier),
-              _ => _buildChecklistTab(context, ecsState, notifier),
-            },
-          ],
+          ),
         ),
-      ),
-    );
-  }
-
-  Widget _navChip(int index, String label, IconData icon) {
-    final isSelected = _activeTab == index;
-    return ChoiceChip(
-      avatar: Icon(
-        icon,
-        size: 16,
-        color: isSelected ? Colors.white : const Color(0xFF475569),
-      ),
-      label: Text(label),
-      selected: isSelected,
-      onSelected: (_) {
-        setState(() {
-          _activeTab = index;
-        });
-      },
+        const SizedBox(height: 16),
+        switch (_activeTab) {
+          1 => _buildSubjectsTab(context, ecsState, notifier),
+          2 => _buildClassroomsTab(context, ecsState, notifier),
+          3 => _buildTeachersTab(context, ecsState, notifier),
+          4 => _buildLearnersTab(context, ecsState, notifier),
+          5 => _buildArchiveVaultTab(context, ecsState, notifier),
+          _ => _buildChecklistTab(context, ecsState, notifier),
+        },
+      ],
     );
   }
 
@@ -205,6 +183,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     return Column(
       children: [
         _checkStep(
+          context: context,
           stepNumber: 1,
           title: 'Curriculum Subjects',
           subtitle:
@@ -214,6 +193,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           onTap: () => setState(() => _activeTab = 1),
         ),
         _checkStep(
+          context: context,
           stepNumber: 2,
           title: 'Classrooms & Grade Streams',
           subtitle:
@@ -223,6 +203,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           onTap: () => setState(() => _activeTab = 2),
         ),
         _checkStep(
+          context: context,
           stepNumber: 3,
           title: 'Faculty Teachers & Class Teachers',
           subtitle:
@@ -232,6 +213,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           onTap: () => setState(() => _activeTab = 3),
         ),
         _checkStep(
+          context: context,
           stepNumber: 4,
           title: 'Learner Enrollment & Parent Linking',
           subtitle: 'Add learners one by one or import in bulk via CSV format.',
@@ -240,6 +222,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           onTap: () => setState(() => _activeTab = 4),
         ),
         _checkStep(
+          context: context,
           stepNumber: 5,
           title: 'Transport Catchment Zones',
           subtitle:
@@ -253,6 +236,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   }
 
   Widget _checkStep({
+    required BuildContext context,
     required int stepNumber,
     required String title,
     required String subtitle,
@@ -260,60 +244,56 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     required String actionLabel,
     required VoidCallback onTap,
   }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDone ? const Color(0xFFA7F3D0) : const Color(0xFFE2E8F0),
+    final p = context.schola;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: ScholaCard(
+        padding: const EdgeInsets.all(16),
+        borderColor: isDone ? p.successBorder : p.border,
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isDone ? p.successSoftBg : p.surfaceMuted,
+                border: Border.all(color: isDone ? p.successBorder : p.border),
+              ),
+              child: Icon(
+                isDone ? Icons.check : Icons.circle_outlined,
+                color: isDone ? p.success : p.textMuted,
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Step $stepNumber: $title',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            OutlinedButton(
+              onPressed: isBusy ? null : onTap,
+              child: Text(actionLabel),
+            ),
+          ],
         ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: isDone ? const Color(0xFF10B981) : const Color(0xFFE2E8F0),
-            ),
-            child: Icon(
-              isDone ? Icons.check : Icons.circle_outlined,
-              color: isDone ? Colors.white : const Color(0xFF64748B),
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Step $stepNumber: $title',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF64748B),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          FilledButton.tonal(
-            onPressed: isBusy ? null : onTap,
-            child: Text(actionLabel, style: const TextStyle(fontSize: 12)),
-          ),
-        ],
       ),
     );
   }
@@ -323,22 +303,24 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     SchoolEcsState ecs,
     SchoolEcsNotifier notifier,
   ) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
+    final p = context.schola;
+    return ScholaCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
             children: [
-              const Text(
+              Text(
                 'Curriculum Subjects',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: p.textPrimary,
+                ),
               ),
               FilledButton.icon(
                 onPressed: isBusy
@@ -351,98 +333,94 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           ),
           const SizedBox(height: 12),
           if (ecs.subjects.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(
-                child: Text(
-                  'No subjects added yet. Click "Add Subject" above.',
-                ),
+            ScholaEmptyState(
+              icon: Icons.menu_book_outlined,
+              title: 'No curriculum subjects yet',
+              message:
+                  'Add the subjects offered at your school to unlock schemes and assessments.',
+              action: FilledButton.icon(
+                onPressed: isBusy
+                    ? null
+                    : () => _showSubjectDialog(context, notifier, null),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add First Subject'),
               ),
             )
           else
             ...ecs.subjects.map(
-              (subj) => Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
+              (subj) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ScholaCard(
+                  padding: const EdgeInsets.all(12),
+                  radius: 10,
+                  color: p.surfaceSubtle,
+                  child: Row(
+                    children: [
+                      ScholaBadge(
+                        label: subj.code,
+                        foreground: p.primary,
+                        background: p.primarySoftBg,
                       ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF2563EB).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        subj.code,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF2563EB),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          subj.name,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: p.textPrimary,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        subj.name,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
+                      IconButton(
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: p.textSecondary,
                         ),
+                        onPressed: isBusy
+                            ? null
+                            : () => _showSubjectDialog(context, notifier, subj),
                       ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      onPressed: isBusy
-                          ? null
-                          : () => _showSubjectDialog(context, notifier, subj),
-                    ),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.archive_outlined,
-                        size: 18,
-                        color: Color(0xFFB45309),
+                      IconButton(
+                        icon: Icon(
+                          Icons.archive_outlined,
+                          size: 18,
+                          color: p.warning,
+                        ),
+                        tooltip: 'Archive Subject',
+                        onPressed: isBusy
+                            ? null
+                            : () => runLockedAction(() async {
+                                final reason = await showProtectedArchiveDialog(
+                                  context: context,
+                                  entityLabel: 'Subject',
+                                  recordName: '${subj.code}: ${subj.name}',
+                                  confirmationToken: subj.code,
+                                  archiveCollection: 'archived_subjects',
+                                  impactSummary:
+                                      'Moves this subject to the Archive Vault while keeping existing assessment & strand links.',
+                                );
+                                if (reason == null || !context.mounted) {
+                                  return;
+                                }
+                                await notifier.archiveSubject(
+                                  subj.id,
+                                  reason: reason,
+                                );
+                                if (!context.mounted) {
+                                  return;
+                                }
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.info,
+                                  message:
+                                      'Subject "${subj.name}" moved to Archive Vault.',
+                                );
+                              }),
                       ),
-                      tooltip: 'Archive Subject',
-                      onPressed: isBusy
-                          ? null
-                          : () => runLockedAction(() async {
-                              final reason = await showProtectedArchiveDialog(
-                                context: context,
-                                entityLabel: 'Subject',
-                                recordName: '${subj.code}: ${subj.name}',
-                                confirmationToken: subj.code,
-                                archiveCollection: 'archived_subjects',
-                                impactSummary:
-                                    'Moves this subject to archived_subjects while keeping existing assessment & strand links.',
-                              );
-                              if (reason == null || !context.mounted) {
-                                return;
-                              }
-                              await notifier.archiveSubject(
-                                subj.id,
-                                reason: reason,
-                              );
-                              if (!context.mounted) {
-                                return;
-                              }
-                              showActionSnackBar(
-                                context,
-                                kind: ActionFeedbackKind.info,
-                                message:
-                                    'Subject "${subj.name}" moved to Archive Vault.',
-                              );
-                            }),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -456,22 +434,24 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     SchoolEcsState ecs,
     SchoolEcsNotifier notifier,
   ) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
+    final p = context.schola;
+    return ScholaCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
             children: [
-              const Text(
+              Text(
                 'Classrooms & Streams',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: p.textPrimary,
+                ),
               ),
               FilledButton.icon(
                 onPressed: isBusy
@@ -484,12 +464,17 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           ),
           const SizedBox(height: 12),
           if (ecs.classrooms.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(
-                child: Text(
-                  'No classrooms added yet. Click "Add Classroom" above.',
-                ),
+            ScholaEmptyState(
+              icon: Icons.class_outlined,
+              title: 'No classrooms yet',
+              message:
+                  'Define grade streams and home rooms before enrolling learners.',
+              action: FilledButton.icon(
+                onPressed: isBusy
+                    ? null
+                    : () => _showClassroomDialog(context, notifier, null),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add First Classroom'),
               ),
             )
           else
@@ -500,81 +485,104 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               final learnerCount = ecs.learners
                   .where((l) => l.classroomId == cls.id)
                   .length;
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            cls.name,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ScholaCard(
+                  padding: const EdgeInsets.all(12),
+                  radius: 10,
+                  color: p.surfaceSubtle,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  cls.name,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                ScholaBadge(
+                                  label: 'Room ${cls.roomCode}',
+                                  foreground: p.primary,
+                                  background: p.primarySoftBg,
+                                ),
+                                ScholaBadge(
+                                  label: '$learnerCount learners',
+                                  foreground: p.textSecondary,
+                                  background: p.surfaceMuted,
+                                ),
+                              ],
                             ),
-                          ),
-                          Text(
-                            '${cls.gradeLevel} · Room ${cls.roomCode} · Class Teacher: ${teacher?.name ?? "Unassigned"} · $learnerCount learners',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF64748B),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${cls.gradeLevel} · Class Teacher: ${teacher?.name ?? "Unassigned"}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: p.textMuted,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      onPressed: isBusy
-                          ? null
-                          : () => _showClassroomDialog(context, notifier, cls),
-                    ),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.archive_outlined,
-                        size: 18,
-                        color: Color(0xFFB45309),
+                      IconButton(
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: p.textSecondary,
+                        ),
+                        onPressed: isBusy
+                            ? null
+                            : () =>
+                                  _showClassroomDialog(context, notifier, cls),
                       ),
-                      tooltip: 'Archive Classroom',
-                      onPressed: isBusy
-                          ? null
-                          : () => runLockedAction(() async {
-                              final reason = await showProtectedArchiveDialog(
-                                context: context,
-                                entityLabel: 'Classroom',
-                                recordName: cls.name,
-                                confirmationToken: cls.roomCode,
-                                archiveCollection: 'archived_classrooms',
-                                impactSummary:
-                                    '$learnerCount enrolled learner${learnerCount == 1 ? '' : 's'} remain intact; classroom moves to archived_classrooms.',
-                              );
-                              if (reason == null || !context.mounted) {
-                                return;
-                              }
-                              await notifier.archiveClassroom(
-                                cls.id,
-                                reason: reason,
-                              );
-                              if (!context.mounted) {
-                                return;
-                              }
-                              showActionSnackBar(
-                                context,
-                                kind: ActionFeedbackKind.info,
-                                message:
-                                    'Classroom "${cls.name}" moved to Archive Vault.',
-                              );
-                            }),
-                    ),
-                  ],
+                      IconButton(
+                        icon: Icon(
+                          Icons.archive_outlined,
+                          size: 18,
+                          color: p.warning,
+                        ),
+                        tooltip: 'Archive Classroom',
+                        onPressed: isBusy
+                            ? null
+                            : () => runLockedAction(() async {
+                                final reason = await showProtectedArchiveDialog(
+                                  context: context,
+                                  entityLabel: 'Classroom',
+                                  recordName: cls.name,
+                                  confirmationToken: cls.roomCode,
+                                  archiveCollection: 'archived_classrooms',
+                                  impactSummary:
+                                      '$learnerCount enrolled learner${learnerCount == 1 ? '' : 's'} remain intact; classroom moves to the Archive Vault.',
+                                );
+                                if (reason == null || !context.mounted) {
+                                  return;
+                                }
+                                await notifier.archiveClassroom(
+                                  cls.id,
+                                  reason: reason,
+                                );
+                                if (!context.mounted) {
+                                  return;
+                                }
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.info,
+                                  message:
+                                      'Classroom "${cls.name}" moved to Archive Vault.',
+                                );
+                              }),
+                      ),
+                    ],
+                  ),
                 ),
               );
             }),
@@ -588,22 +596,24 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     SchoolEcsState ecs,
     SchoolEcsNotifier notifier,
   ) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
+    final p = context.schola;
+    return ScholaCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
             children: [
-              const Text(
+              Text(
                 'Faculty Teachers',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: p.textPrimary,
+                ),
               ),
               FilledButton.icon(
                 onPressed: isBusy
@@ -616,12 +626,17 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           ),
           const SizedBox(height: 12),
           if (ecs.teachers.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(
-                child: Text(
-                  'No teachers registered yet. Click "Add Teacher" above.',
-                ),
+            ScholaEmptyState(
+              icon: Icons.person_outline,
+              title: 'No faculty registered',
+              message:
+                  'Add teachers and assign their subject specialties and homeroom streams.',
+              action: FilledButton.icon(
+                onPressed: isBusy
+                    ? null
+                    : () => _showTeacherDialog(context, ecs, notifier, null),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add First Teacher'),
               ),
             )
           else
@@ -633,96 +648,106 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                   .where((s) => teacher.subjectIds.contains(s.id))
                   .map((s) => s.name)
                   .join(', ');
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            teacher.name,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ScholaCard(
+                  padding: const EdgeInsets.all(12),
+                  radius: 10,
+                  color: p.surfaceSubtle,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  teacher.name,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                if (homeroom.isNotEmpty)
+                                  ScholaBadge(
+                                    label:
+                                        'Class Teacher: ${homeroom.map((c) => c.name).join(", ")}',
+                                    foreground: p.primary,
+                                    background: p.primarySoftBg,
+                                  ),
+                              ],
                             ),
-                          ),
-                          Text(
-                            '${teacher.email}${subjects.isNotEmpty ? " · Subjects: $subjects" : ""}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF64748B),
-                            ),
-                          ),
-                          if (homeroom.isNotEmpty)
+                            const SizedBox(height: 3),
                             Text(
-                              'Class Teacher: ${homeroom.map((c) => c.name).join(", ")}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF2563EB),
+                              '${teacher.email}${subjects.isNotEmpty ? " · Subjects: $subjects" : ""}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: p.textMuted,
                               ),
                             ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      onPressed: isBusy
-                          ? null
-                          : () => _showTeacherDialog(
-                              context,
-                              ecs,
-                              notifier,
-                              teacher,
-                            ),
-                    ),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.archive_outlined,
-                        size: 18,
-                        color: Color(0xFFB45309),
-                      ),
-                      tooltip: 'Archive Teacher',
-                      onPressed: isBusy
-                          ? null
-                          : () => runLockedAction(() async {
-                              final reason = await showProtectedArchiveDialog(
-                                context: context,
-                                entityLabel: 'Teacher',
-                                recordName: teacher.name,
-                                confirmationToken: teacher.name,
-                                archiveCollection: 'archived_teachers',
-                                impactSummary: homeroom.isEmpty
-                                    ? 'Moves faculty profile to archived_teachers; lesson plans and assessments remain attributed.'
-                                    : 'Clears homeroom assignment on ${homeroom.map((c) => c.name).join(', ')} and moves profile to archived_teachers.',
-                              );
-                              if (reason == null || !context.mounted) {
-                                return;
-                              }
-                              await notifier.archiveTeacher(
-                                teacher.id,
-                                reason: reason,
-                              );
-                              if (!context.mounted) {
-                                return;
-                              }
-                              showActionSnackBar(
+                      IconButton(
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: p.textSecondary,
+                        ),
+                        onPressed: isBusy
+                            ? null
+                            : () => _showTeacherDialog(
                                 context,
-                                kind: ActionFeedbackKind.info,
-                                message:
-                                    'Teacher "${teacher.name}" moved to Archive Vault.',
-                              );
-                            }),
-                    ),
-                  ],
+                                ecs,
+                                notifier,
+                                teacher,
+                              ),
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          Icons.archive_outlined,
+                          size: 18,
+                          color: p.warning,
+                        ),
+                        tooltip: 'Archive Teacher',
+                        onPressed: isBusy
+                            ? null
+                            : () => runLockedAction(() async {
+                                final reason = await showProtectedArchiveDialog(
+                                  context: context,
+                                  entityLabel: 'Teacher',
+                                  recordName: teacher.name,
+                                  confirmationToken: teacher.name,
+                                  archiveCollection: 'archived_teachers',
+                                  impactSummary: homeroom.isEmpty
+                                      ? 'Moves faculty profile to the Archive Vault; lesson plans and assessments remain attributed.'
+                                      : 'Clears homeroom assignment on ${homeroom.map((c) => c.name).join(', ')} and moves profile to the Archive Vault.',
+                                );
+                                if (reason == null || !context.mounted) {
+                                  return;
+                                }
+                                await notifier.archiveTeacher(
+                                  teacher.id,
+                                  reason: reason,
+                                );
+                                if (!context.mounted) {
+                                  return;
+                                }
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.info,
+                                  message:
+                                      'Teacher "${teacher.name}" moved to Archive Vault.',
+                                );
+                              }),
+                      ),
+                    ],
+                  ),
                 ),
               );
             }),
@@ -736,13 +761,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     SchoolEcsState ecs,
     SchoolEcsNotifier notifier,
   ) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
+    final p = context.schola;
+    return ScholaCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -752,12 +772,17 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
             spacing: 12,
             runSpacing: 8,
             children: [
-              const Text(
+              Text(
                 'Learners Directory',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: p.textPrimary,
+                ),
               ),
               Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: [
                   OutlinedButton.icon(
                     onPressed: isBusy
@@ -780,12 +805,32 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           ),
           const SizedBox(height: 12),
           if (ecs.learners.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(
-                child: Text(
-                  'No learners enrolled yet. Add one or use Bulk CSV Import above.',
-                ),
+            ScholaEmptyState(
+              icon: Icons.groups_outlined,
+              title: 'No learners enrolled yet',
+              message:
+                  'Enroll learners individually or import your class roster in bulk via CSV.',
+              action: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: isBusy
+                        ? null
+                        : () => _showCsvImportDialog(context, ecs, notifier),
+                    icon: const Icon(Icons.upload_file_outlined, size: 16),
+                    label: const Text('Bulk CSV Import'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: isBusy
+                        ? null
+                        : () =>
+                              _showLearnerDialog(context, ecs, notifier, null),
+                    icon: const Icon(Icons.person_add_outlined, size: 16),
+                    label: const Text('Enroll Learner'),
+                  ),
+                ],
               ),
             )
           else
@@ -796,87 +841,104 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               final loc = ecs.locations
                   .where((l) => l.id == learner.locationId)
                   .firstOrNull;
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${learner.name} (${learner.admissionNo})',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ScholaCard(
+                  padding: const EdgeInsets.all(12),
+                  radius: 10,
+                  color: p.surfaceSubtle,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  learner.name,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                ScholaBadge(
+                                  label: learner.admissionNo,
+                                  foreground: p.textSecondary,
+                                  background: p.surfaceMuted,
+                                ),
+                              ],
                             ),
-                          ),
-                          Text(
-                            '${cls?.name ?? learner.classroomId}${loc != null ? " · ${loc.name}" : ""} · Guardian: ${learner.parentName} (${learner.guardianPhone})',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF64748B),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${cls?.name ?? learner.classroomId}${loc != null ? " · ${loc.name}" : ""} · Guardian: ${learner.parentName} (${learner.guardianPhone})',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: p.textMuted,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      onPressed: isBusy
-                          ? null
-                          : () => _showLearnerDialog(
-                              context,
-                              ecs,
-                              notifier,
-                              learner,
-                            ),
-                    ),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.archive_outlined,
-                        size: 18,
-                        color: Color(0xFFB45309),
-                      ),
-                      tooltip: 'Archive Learner',
-                      onPressed: isBusy
-                          ? null
-                          : () => runLockedAction(() async {
-                              final reason = await showProtectedArchiveDialog(
-                                context: context,
-                                entityLabel: 'Learner',
-                                recordName:
-                                    '${learner.name} (${learner.admissionNo})',
-                                confirmationToken: learner.admissionNo,
-                                archiveCollection: 'archived_learners',
-                                impactSummary:
-                                    'Moves learner to archived_learners while preserving longitudinal CBE assessments, diary entries, and attendance.',
-                              );
-                              if (reason == null || !context.mounted) {
-                                return;
-                              }
-                              await notifier.archiveLearner(
-                                learner.id,
-                                reason: reason,
-                              );
-                              if (!context.mounted) {
-                                return;
-                              }
-                              showActionSnackBar(
+                      IconButton(
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: p.textSecondary,
+                        ),
+                        onPressed: isBusy
+                            ? null
+                            : () => _showLearnerDialog(
                                 context,
-                                kind: ActionFeedbackKind.info,
-                                message:
-                                    'Learner "${learner.name}" moved to Archive Vault.',
-                              );
-                            }),
-                    ),
-                  ],
+                                ecs,
+                                notifier,
+                                learner,
+                              ),
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          Icons.archive_outlined,
+                          size: 18,
+                          color: p.warning,
+                        ),
+                        tooltip: 'Archive Learner',
+                        onPressed: isBusy
+                            ? null
+                            : () => runLockedAction(() async {
+                                final reason = await showProtectedArchiveDialog(
+                                  context: context,
+                                  entityLabel: 'Learner',
+                                  recordName:
+                                      '${learner.name} (${learner.admissionNo})',
+                                  confirmationToken: learner.admissionNo,
+                                  archiveCollection: 'archived_learners',
+                                  impactSummary:
+                                      'Moves learner to the Archive Vault while preserving longitudinal CBE assessments, diary entries, and attendance.',
+                                );
+                                if (reason == null || !context.mounted) {
+                                  return;
+                                }
+                                await notifier.archiveLearner(
+                                  learner.id,
+                                  reason: reason,
+                                );
+                                if (!context.mounted) {
+                                  return;
+                                }
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.info,
+                                  message:
+                                      'Learner "${learner.name}" moved to Archive Vault.',
+                                );
+                              }),
+                      ),
+                    ],
+                  ),
                 ),
               );
             }),
@@ -890,54 +952,44 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     SchoolEcsState ecs,
     SchoolEcsNotifier notifier,
   ) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
+    final p = context.schola;
+    return ScholaCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.shield_outlined, color: Color(0xFFB45309), size: 20),
-              SizedBox(width: 8),
+              Icon(Icons.shield_outlined, color: p.warning, size: 20),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Protected Archive Vault (Dedicated Firestore Archive Collections)',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  'Protected Archive Vault (Dedicated Archive Collections)',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'Sensitive school records (Classrooms, Teachers, Learners, Subjects, and Catchment Zones) cannot be permanently deleted without moving to their dedicated archive collection first. Administrators can audit reasons and restore any record below.',
-            style: TextStyle(fontSize: 12, color: Color(0xFF475569)),
+            style: TextStyle(fontSize: 12.5, color: p.textSecondary),
           ),
           const SizedBox(height: 16),
           if (ecs.totalArchivedCount == 0)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: const Center(
-                child: Text(
-                  'No archived records in the vault yet.',
-                  style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
-                ),
-              ),
+            const ScholaEmptyState(
+              icon: Icons.inventory_2_outlined,
+              title: 'Archive Vault is empty',
+              message:
+                  'Archived classrooms, teachers, learners, subjects, and zones can be restored from here anytime.',
             )
           else ...[
             _archiveSection<LearnerEntity>(
               context: context,
-              title: 'Archived Learners (archived_learners)',
+              title: 'Archived Learners',
               records: ecs.archivedLearners,
               labelOf: (l) => '${l.name} (${l.admissionNo})',
               subtitleOf: (l) =>
@@ -946,7 +998,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
             ),
             _archiveSection<TeacherEntity>(
               context: context,
-              title: 'Archived Teachers (archived_teachers)',
+              title: 'Archived Teachers',
               records: ecs.archivedTeachers,
               labelOf: (t) => t.name,
               subtitleOf: (t) => t.email,
@@ -954,7 +1006,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
             ),
             _archiveSection<ClassroomEntity>(
               context: context,
-              title: 'Archived Classrooms (archived_classrooms)',
+              title: 'Archived Classrooms',
               records: ecs.archivedClassrooms,
               labelOf: (c) => c.name,
               subtitleOf: (c) => '${c.gradeLevel} · Room ${c.roomCode}',
@@ -962,7 +1014,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
             ),
             _archiveSection<SubjectEntity>(
               context: context,
-              title: 'Archived Subjects (archived_subjects)',
+              title: 'Archived Subjects',
               records: ecs.archivedSubjects,
               labelOf: (s) => '${s.code}: ${s.name}',
               subtitleOf: (s) => 'Curriculum Track ID: ${s.id}',
@@ -970,7 +1022,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
             ),
             _archiveSection<LocationEntity>(
               context: context,
-              title: 'Archived Catchment Zones (archived_locations)',
+              title: 'Archived Catchment Zones',
               records: ecs.archivedLocations,
               labelOf: (loc) => loc.name,
               subtitleOf: (loc) => loc.zone,
@@ -993,6 +1045,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     if (records.isEmpty) {
       return const SizedBox.shrink();
     }
+    final p = context.schola;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
@@ -1000,71 +1053,70 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
         children: [
           Text(
             '$title (${records.length})',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
-              color: Color(0xFF92400E),
+              color: p.warning,
             ),
           ),
           const SizedBox(height: 8),
           ...records.map((rec) {
             final label = labelOf(rec.entity);
-            return Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFFBEB),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFFDE68A)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: ScholaCard(
+                padding: const EdgeInsets.all(12),
+                radius: 10,
+                color: p.warningSoftBg,
+                borderColor: p.warningBorder,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
                           ),
-                        ),
-                        Text(
-                          '${subtitleOf(rec.entity)} · Reason: ${rec.archiveReason}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF78350F),
+                          Text(
+                            '${subtitleOf(rec.entity)} · Reason: ${rec.archiveReason}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: p.textSecondary,
+                            ),
                           ),
-                        ),
-                        Text(
-                          'Archived by ${rec.archivedBy} on ${rec.archivedDatePart}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF92400E),
+                          Text(
+                            'Archived by ${rec.archivedBy} on ${rec.archivedDatePart}',
+                            style: TextStyle(fontSize: 11, color: p.warning),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: isBusy
-                        ? null
-                        : () => runLockedAction(() async {
-                            await onRestore(rec);
-                            if (!context.mounted) {
-                              return;
-                            }
-                            showActionSnackBar(
-                              context,
-                              kind: ActionFeedbackKind.success,
-                              message: '"$label" restored from archive.',
-                            );
-                          }),
-                    icon: const Icon(Icons.restore_outlined, size: 16),
-                    label: const Text('Restore'),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: isBusy
+                          ? null
+                          : () => runLockedAction(() async {
+                              await onRestore(rec);
+                              if (!context.mounted) {
+                                return;
+                              }
+                              showActionSnackBar(
+                                context,
+                                kind: ActionFeedbackKind.success,
+                                message: '"$label" restored from archive.',
+                              );
+                            }),
+                      icon: const Icon(Icons.restore_outlined, size: 16),
+                      label: const Text('Restore'),
+                    ),
+                  ],
+                ),
               ),
             );
           }),
@@ -1080,70 +1132,103 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   ) {
     final codeCtrl = TextEditingController(text: existing?.code ?? '');
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    String? error;
     var isSubmitting = false;
 
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (modalCtx, setModalState) => AlertDialog(
-          title: Text(existing == null ? 'Add Subject' : 'Edit Subject'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: codeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Subject Code (e.g. MATH, KISW)',
-                  border: OutlineInputBorder(),
-                ),
+        builder: (modalCtx, setModalState) {
+          final dp = modalCtx.schola;
+          return AlertDialog(
+            title: Text(existing == null ? 'Add Subject' : 'Edit Subject'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: codeCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Subject Code * (e.g. MATH, KISW)',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Subject Name * (e.g. Mathematics)',
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: dp.dangerSoftBg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: dp.dangerBorder),
+                      ),
+                      child: Text(
+                        error!,
+                        style: TextStyle(
+                          color: dp.danger,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Subject Name (e.g. Mathematics)',
-                  border: OutlineInputBorder(),
-                ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        final code = codeCtrl.text.trim().toUpperCase();
+                        final name = nameCtrl.text.trim();
+                        if (code.isEmpty || name.isEmpty) {
+                          setModalState(() {
+                            error =
+                                'Enter both a subject code and subject name.';
+                          });
+                          return;
+                        }
+                        setModalState(() {
+                          isSubmitting = true;
+                          error = null;
+                        });
+                        final subj = SubjectEntity(
+                          id:
+                              existing?.id ??
+                              'sub_${DateTime.now().millisecondsSinceEpoch}',
+                          code: code,
+                          name: name,
+                        );
+                        await notifier.upsertSubject(subj);
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                        }
+                        if (context.mounted) {
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.success,
+                            message: 'Subject "${subj.name}" saved.',
+                          );
+                        }
+                      },
+                child: Text(isSubmitting ? 'Saving...' : 'Save Subject'),
               ),
             ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: isSubmitting
-                  ? null
-                  : () async {
-                      if (codeCtrl.text.trim().isEmpty ||
-                          nameCtrl.text.trim().isEmpty) {
-                        return;
-                      }
-                      setModalState(() => isSubmitting = true);
-                      final subj = SubjectEntity(
-                        id:
-                            existing?.id ??
-                            'sub_${DateTime.now().millisecondsSinceEpoch}',
-                        code: codeCtrl.text.trim().toUpperCase(),
-                        name: nameCtrl.text.trim(),
-                      );
-                      await notifier.upsertSubject(subj);
-                      if (ctx.mounted) {
-                        Navigator.pop(ctx);
-                      }
-                      if (context.mounted) {
-                        showActionSnackBar(
-                          context,
-                          kind: ActionFeedbackKind.success,
-                          message: 'Subject "${subj.name}" saved.',
-                        );
-                      }
-                    },
-              child: Text(isSubmitting ? 'Saving...' : 'Save Subject'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -1158,79 +1243,113 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       text: existing?.gradeLevel ?? 'Grade 5',
     );
     final roomCtrl = TextEditingController(text: existing?.roomCode ?? 'B2-01');
+    String? error;
     var isSubmitting = false;
 
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (modalCtx, setModalState) => AlertDialog(
-          title: Text(existing == null ? 'Add Classroom' : 'Edit Classroom'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Classroom Name (e.g. Grade 5A — Acacia)',
-                  border: OutlineInputBorder(),
-                ),
+        builder: (modalCtx, setModalState) {
+          final dp = modalCtx.schola;
+          return AlertDialog(
+            title: Text(existing == null ? 'Add Classroom' : 'Edit Classroom'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Classroom Name * (e.g. Grade 5A — Acacia)',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: gradeCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Grade Level * (e.g. Grade 5)',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: roomCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Room Code * (e.g. B2-04)',
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: dp.dangerSoftBg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: dp.dangerBorder),
+                      ),
+                      child: Text(
+                        error!,
+                        style: TextStyle(
+                          color: dp.danger,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: gradeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Grade Level (e.g. Grade 5)',
-                  border: OutlineInputBorder(),
-                ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: roomCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Room Code (e.g. B2-04)',
-                  border: OutlineInputBorder(),
-                ),
+              FilledButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        final name = nameCtrl.text.trim();
+                        final grade = gradeCtrl.text.trim();
+                        final room = roomCtrl.text.trim();
+                        if (name.isEmpty || grade.isEmpty || room.isEmpty) {
+                          setModalState(() {
+                            error =
+                                'Enter classroom name, grade level, and room code.';
+                          });
+                          return;
+                        }
+                        setModalState(() {
+                          isSubmitting = true;
+                          error = null;
+                        });
+                        final cls = ClassroomEntity(
+                          id:
+                              existing?.id ??
+                              'cls_${DateTime.now().millisecondsSinceEpoch}',
+                          name: name,
+                          gradeLevel: grade,
+                          roomCode: room,
+                          classTeacherId: existing?.classTeacherId,
+                        );
+                        await notifier.upsertClassroom(cls);
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                        }
+                        if (context.mounted) {
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.success,
+                            message: 'Classroom "${cls.name}" saved.',
+                          );
+                        }
+                      },
+                child: Text(isSubmitting ? 'Saving...' : 'Save Classroom'),
               ),
             ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: isSubmitting
-                  ? null
-                  : () async {
-                      if (nameCtrl.text.trim().isEmpty) {
-                        return;
-                      }
-                      setModalState(() => isSubmitting = true);
-                      final cls = ClassroomEntity(
-                        id:
-                            existing?.id ??
-                            'cls_${DateTime.now().millisecondsSinceEpoch}',
-                        name: nameCtrl.text.trim(),
-                        gradeLevel: gradeCtrl.text.trim(),
-                        roomCode: roomCtrl.text.trim(),
-                        classTeacherId: existing?.classTeacherId,
-                      );
-                      await notifier.upsertClassroom(cls);
-                      if (ctx.mounted) {
-                        Navigator.pop(ctx);
-                      }
-                      if (context.mounted) {
-                        showActionSnackBar(
-                          context,
-                          kind: ActionFeedbackKind.success,
-                          message: 'Classroom "${cls.name}" saved.',
-                        );
-                      }
-                    },
-              child: Text(isSubmitting ? 'Saving...' : 'Save Classroom'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -1248,134 +1367,204 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
         .where((c) => c.classTeacherId == existing?.id)
         .firstOrNull
         ?.id;
+    String? error;
     var isSubmitting = false;
 
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (modalCtx, setModalState) => AlertDialog(
-          title: Text(existing == null ? 'Add Teacher' : 'Edit Teacher'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Teacher Name *',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: emailCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Staff Email *',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String?>(
-                    key: ValueKey(('dd_52', assignedClassroomId)),
-                    initialValue: assignedClassroomId,
-                    decoration: const InputDecoration(
-                      labelText: 'Homeroom Class Teacher',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('No Class Teacher Role'),
+        builder: (modalCtx, setModalState) {
+          final p = modalCtx.schola;
+          return AlertDialog(
+            title: Text(existing == null ? 'Add Teacher' : 'Edit Teacher'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Teacher Name *',
                       ),
-                      ...ecs.classrooms.map(
-                        (c) => DropdownMenuItem<String?>(
-                          value: c.id,
-                          child: Text(c.name),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: emailCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Staff Email *',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String?>(
+                      key: ValueKey(('dd_52', assignedClassroomId)),
+                      initialValue: assignedClassroomId,
+                      decoration: const InputDecoration(
+                        labelText: 'Homeroom Class Teacher',
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('No Class Teacher Role'),
+                        ),
+                        ...ecs.classrooms.map(
+                          (c) => DropdownMenuItem<String?>(
+                            value: c.id,
+                            child: Text(c.name),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) =>
+                          setModalState(() => assignedClassroomId = v),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Subject Specialties',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: ecs.subjects.map((s) {
+                        final isSelected = selectedSubjects.contains(s.id);
+                        return Material(
+                          color: isSelected ? p.primarySoftBg : p.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(8),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () {
+                              setModalState(() {
+                                if (isSelected) {
+                                  selectedSubjects.remove(s.id);
+                                } else {
+                                  selectedSubjects.add(s.id);
+                                }
+                              });
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? p.primarySoftBorder
+                                      : p.border,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (isSelected) ...[
+                                    Icon(
+                                      Icons.check,
+                                      size: 13,
+                                      color: p.primary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Text(
+                                    s.name,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: isSelected
+                                          ? p.primary
+                                          : p.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: p.dangerSoftBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.dangerBorder),
+                        ),
+                        child: Text(
+                          error!,
+                          style: TextStyle(
+                            color: p.danger,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
-                    onChanged: (v) =>
-                        setModalState(() => assignedClassroomId = v),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Subject Specialties:',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    children: ecs.subjects.map((s) {
-                      final isSelected = selectedSubjects.contains(s.id);
-                      return FilterChip(
-                        label: Text(
-                          s.name,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        selected: isSelected,
-                        onSelected: (val) {
-                          setModalState(() {
-                            if (val) {
-                              selectedSubjects.add(s.id);
-                            } else {
-                              selectedSubjects.remove(s.id);
-                            }
-                          });
-                        },
-                      );
-                    }).toList(),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: isSubmitting
-                  ? null
-                  : () async {
-                      if (nameCtrl.text.trim().isEmpty ||
-                          emailCtrl.text.trim().isEmpty) {
-                        return;
-                      }
-                      setModalState(() => isSubmitting = true);
-                      final teacher = TeacherEntity(
-                        id:
-                            existing?.id ??
-                            'tch_${DateTime.now().millisecondsSinceEpoch}',
-                        name: nameCtrl.text.trim(),
-                        email: emailCtrl.text.trim(),
-                        subjectIds: selectedSubjects.toList(),
-                      );
-                      await notifier.upsertTeacher(teacher);
-                      if (assignedClassroomId != null) {
-                        await notifier.assignClassTeacher(
-                          classroomId: assignedClassroomId!,
-                          teacherId: teacher.id,
+            actions: [
+              TextButton(
+                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        final name = nameCtrl.text.trim();
+                        final email = emailCtrl.text.trim();
+                        if (name.isEmpty || !email.contains('@')) {
+                          setModalState(() {
+                            error =
+                                'Enter the teacher name and a valid staff email address.';
+                          });
+                          return;
+                        }
+                        setModalState(() {
+                          isSubmitting = true;
+                          error = null;
+                        });
+                        final teacher = TeacherEntity(
+                          id:
+                              existing?.id ??
+                              'tch_${DateTime.now().millisecondsSinceEpoch}',
+                          name: name,
+                          email: email,
+                          subjectIds: selectedSubjects.toList(),
                         );
-                      }
-                      if (ctx.mounted) {
-                        Navigator.pop(ctx);
-                      }
-                      if (context.mounted) {
-                        showActionSnackBar(
-                          context,
-                          kind: ActionFeedbackKind.success,
-                          message: 'Teacher "${teacher.name}" saved.',
-                        );
-                      }
-                    },
-              child: Text(isSubmitting ? 'Saving...' : 'Save Teacher'),
-            ),
-          ],
-        ),
+                        await notifier.upsertTeacher(teacher);
+                        if (assignedClassroomId != null) {
+                          await notifier.assignClassTeacher(
+                            classroomId: assignedClassroomId!,
+                            teacherId: teacher.id,
+                          );
+                        }
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                        }
+                        if (context.mounted) {
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.success,
+                            message: 'Teacher "${teacher.name}" saved.',
+                          );
+                        }
+                      },
+                child: Text(isSubmitting ? 'Saving...' : 'Save Teacher'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1408,156 +1597,184 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     final phoneCtrl = TextEditingController(
       text: existing?.guardianPhone ?? '+254 7',
     );
+    String? error;
     var isSubmitting = false;
 
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (modalCtx, setModalState) => AlertDialog(
-          title: Text(existing == null ? 'Enroll New Learner' : 'Edit Learner'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Learner Full Name *',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: admCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Admission Number *',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(('dd_53', selectedClassId)),
-                    initialValue: selectedClassId,
-                    decoration: const InputDecoration(
-                      labelText: 'Assigned Classroom',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: ecs.classrooms
-                        .map(
-                          (c) => DropdownMenuItem(
-                            value: c.id,
-                            child: Text(c.name),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setModalState(() => selectedClassId = v);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String?>(
-                    key: ValueKey(('dd_54', selectedLocationId)),
-                    initialValue: selectedLocationId,
-                    decoration: const InputDecoration(
-                      labelText: 'Catchment / Bus Zone',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('Unassigned Route'),
+        builder: (modalCtx, setModalState) {
+          final dp = modalCtx.schola;
+          return AlertDialog(
+            title: Text(
+              existing == null ? 'Enroll New Learner' : 'Edit Learner',
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Learner Full Name *',
                       ),
-                      ...ecs.locations.map(
-                        (loc) => DropdownMenuItem<String?>(
-                          value: loc.id,
-                          child: Text(loc.name),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: admCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Admission Number *',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_53', selectedClassId)),
+                      initialValue: selectedClassId,
+                      decoration: const InputDecoration(
+                        labelText: 'Assigned Classroom',
+                      ),
+                      items: ecs.classrooms
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c.id,
+                              child: Text(c.name),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setModalState(() => selectedClassId = v);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String?>(
+                      key: ValueKey(('dd_54', selectedLocationId)),
+                      initialValue: selectedLocationId,
+                      decoration: const InputDecoration(
+                        labelText: 'Catchment / Bus Zone',
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Unassigned Route'),
+                        ),
+                        ...ecs.locations.map(
+                          (loc) => DropdownMenuItem<String?>(
+                            value: loc.id,
+                            child: Text(loc.name),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) =>
+                          setModalState(() => selectedLocationId = v),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: parentCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Primary Guardian Name *',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: emailCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Guardian Email',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: phoneCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Guardian Phone',
+                      ),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: dp.dangerSoftBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: dp.dangerBorder),
+                        ),
+                        child: Text(
+                          error!,
+                          style: TextStyle(
+                            color: dp.danger,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
-                    onChanged: (v) =>
-                        setModalState(() => selectedLocationId = v),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: parentCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Primary Guardian Name *',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: emailCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Guardian Email',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: phoneCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Guardian Phone',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: isSubmitting
-                  ? null
-                  : () async {
-                      if (nameCtrl.text.trim().isEmpty ||
-                          parentCtrl.text.trim().isEmpty) {
-                        return;
-                      }
-                      setModalState(() => isSubmitting = true);
-                      final learner = LearnerEntity(
-                        id:
-                            existing?.id ??
-                            'lrn_${DateTime.now().millisecondsSinceEpoch}',
-                        name: nameCtrl.text.trim(),
-                        admissionNo: admCtrl.text.trim(),
-                        classroomId: selectedClassId,
-                        locationId: selectedLocationId,
-                        parentName: parentCtrl.text.trim(),
-                        parentEmail: emailCtrl.text.trim().isEmpty
-                            ? 'parent@school.org'
-                            : emailCtrl.text.trim(),
-                        guardianPhone: phoneCtrl.text.trim(),
-                        registeredAt: existing?.registeredAt ?? '2026-09-01',
-                        enrollmentStatus:
-                            existing?.enrollmentStatus ?? 'Active',
-                        internalHealthNote: existing?.internalHealthNote ?? '',
-                        customFields: existing?.customFields ?? const {},
-                      );
-                      await notifier.upsertLearner(learner);
-                      if (ctx.mounted) {
-                        Navigator.pop(ctx);
-                      }
-                      if (context.mounted) {
-                        showActionSnackBar(
-                          context,
-                          kind: ActionFeedbackKind.success,
-                          message: 'Learner "${learner.name}" enrolled.',
+            actions: [
+              TextButton(
+                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        final name = nameCtrl.text.trim();
+                        final adm = admCtrl.text.trim();
+                        final parent = parentCtrl.text.trim();
+                        if (name.isEmpty || adm.isEmpty || parent.isEmpty) {
+                          setModalState(() {
+                            error =
+                                'Enter learner name, admission number, and guardian name.';
+                          });
+                          return;
+                        }
+                        setModalState(() {
+                          isSubmitting = true;
+                          error = null;
+                        });
+                        final learner = LearnerEntity(
+                          id:
+                              existing?.id ??
+                              'lrn_${DateTime.now().millisecondsSinceEpoch}',
+                          name: name,
+                          admissionNo: adm,
+                          classroomId: selectedClassId,
+                          locationId: selectedLocationId,
+                          parentName: parent,
+                          parentEmail: emailCtrl.text.trim().isEmpty
+                              ? 'parent@school.org'
+                              : emailCtrl.text.trim(),
+                          guardianPhone: phoneCtrl.text.trim(),
+                          registeredAt: existing?.registeredAt ?? '2026-09-01',
+                          enrollmentStatus:
+                              existing?.enrollmentStatus ?? 'Active',
+                          internalHealthNote:
+                              existing?.internalHealthNote ?? '',
+                          customFields: existing?.customFields ?? const {},
                         );
-                      }
-                    },
-              child: Text(isSubmitting ? 'Saving...' : 'Save Learner'),
-            ),
-          ],
-        ),
+                        await notifier.upsertLearner(learner);
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                        }
+                        if (context.mounted) {
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.success,
+                            message: 'Learner "${learner.name}" saved.',
+                          );
+                        }
+                      },
+                child: Text(isSubmitting ? 'Saving...' : 'Save Learner'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1582,128 +1799,169 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           'ADM-2026-051,Brian Otieno,Peter Otieno,peter@example.com,+254 722 654321',
     );
     var targetClassId = ecs.classrooms.first.id;
+    String? error;
     var isSubmitting = false;
 
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (modalCtx, setModalState) => AlertDialog(
-          title: const Text('Bulk CSV Learner Import'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(('dd_55', targetClassId)),
-                    initialValue: targetClassId,
-                    decoration: const InputDecoration(
-                      labelText: 'Import into Classroom',
-                      border: OutlineInputBorder(),
+        builder: (modalCtx, setModalState) {
+          final p = modalCtx.schola;
+          return AlertDialog(
+            title: const Text('Bulk CSV Learner Import'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_55', targetClassId)),
+                      initialValue: targetClassId,
+                      decoration: const InputDecoration(
+                        labelText: 'Import into Classroom',
+                      ),
+                      items: ecs.classrooms
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c.id,
+                              child: Text(c.name),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isSubmitting
+                          ? null
+                          : (v) {
+                              if (v != null) {
+                                setModalState(() => targetClassId = v);
+                              }
+                            },
                     ),
-                    items: ecs.classrooms
-                        .map(
-                          (c) => DropdownMenuItem(
-                            value: c.id,
-                            child: Text(c.name),
+                    const SizedBox(height: 12),
+                    Text(
+                      'CSV Content (Header: AdmissionNo,FullName,ParentName,ParentEmail,Phone):',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: csvCtrl,
+                      maxLines: 8,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: p.dangerSoftBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.dangerBorder),
+                        ),
+                        child: Text(
+                          error!,
+                          style: TextStyle(
+                            color: p.danger,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
                           ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setModalState(() => targetClassId = v);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'CSV Content (Header: AdmissionNo,FullName,ParentName,ParentEmail,Phone):',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: csvCtrl,
-                    maxLines: 8,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                    ),
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: isSubmitting
-                  ? null
-                  : () async {
-                      setModalState(() => isSubmitting = true);
-                      final lines = csvCtrl.text.split('\n');
-                      final stamp = DateTime.now().millisecondsSinceEpoch;
-                      final parsedLearners = <LearnerEntity>[];
-                      for (var i = 1; i < lines.length; i++) {
-                        final line = lines[i].trim();
-                        if (line.isEmpty) {
-                          continue;
+            actions: [
+              TextButton(
+                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        final lines = csvCtrl.text.split('\n');
+                        final stamp = DateTime.now().millisecondsSinceEpoch;
+                        final parsedLearners = <LearnerEntity>[];
+                        for (var i = 1; i < lines.length; i++) {
+                          final line = lines[i].trim();
+                          if (line.isEmpty) {
+                            continue;
+                          }
+                          final parts = line.split(',');
+                          if (parts.length >= 2 &&
+                              parts[0].trim().isNotEmpty &&
+                              parts[1].trim().isNotEmpty) {
+                            final adm = parts[0].trim();
+                            final name = parts[1].trim();
+                            final parent =
+                                parts.length > 2 && parts[2].trim().isNotEmpty
+                                ? parts[2].trim()
+                                : 'Guardian';
+                            final email =
+                                parts.length > 3 && parts[3].trim().isNotEmpty
+                                ? parts[3].trim()
+                                : 'parent@school.org';
+                            final phone =
+                                parts.length > 4 && parts[4].trim().isNotEmpty
+                                ? parts[4].trim()
+                                : '+254 700 000000';
+                            parsedLearners.add(
+                              LearnerEntity(
+                                id: 'lrn_${stamp}_$i',
+                                name: name,
+                                admissionNo: adm,
+                                classroomId: targetClassId,
+                                parentName: parent,
+                                parentEmail: email,
+                                guardianPhone: phone,
+                                registeredAt: '2026-09-01',
+                                enrollmentStatus: 'Active',
+                                internalHealthNote: '',
+                              ),
+                            );
+                          }
                         }
-                        final parts = line.split(',');
-                        if (parts.length >= 2) {
-                          final adm = parts[0].trim();
-                          final name = parts[1].trim();
-                          final parent = parts.length > 2
-                              ? parts[2].trim()
-                              : 'Guardian';
-                          final email = parts.length > 3
-                              ? parts[3].trim()
-                              : 'parent@school.org';
-                          final phone = parts.length > 4
-                              ? parts[4].trim()
-                              : '+254 700 000000';
-                          parsedLearners.add(
-                            LearnerEntity(
-                              id: 'lrn_${stamp}_$i',
-                              name: name,
-                              admissionNo: adm,
-                              classroomId: targetClassId,
-                              parentName: parent,
-                              parentEmail: email,
-                              guardianPhone: phone,
-                              registeredAt: '2026-09-01',
-                              enrollmentStatus: 'Active',
-                              internalHealthNote: '',
-                            ),
+                        if (parsedLearners.isEmpty) {
+                          setModalState(() {
+                            error =
+                                'No valid learner rows found after the CSV header.';
+                          });
+                          return;
+                        }
+                        setModalState(() {
+                          isSubmitting = true;
+                          error = null;
+                        });
+                        final imported = await notifier.upsertLearners(
+                          parsedLearners,
+                        );
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                        }
+                        if (context.mounted) {
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.success,
+                            message:
+                                'Successfully imported $imported learners via CSV.',
                           );
                         }
-                      }
-                      final imported = await notifier.upsertLearners(
-                        parsedLearners,
-                      );
-                      if (ctx.mounted) {
-                        Navigator.pop(ctx);
-                      }
-                      if (context.mounted) {
-                        showActionSnackBar(
-                          context,
-                          kind: ActionFeedbackKind.success,
-                          message:
-                              'Successfully imported $imported learners via CSV.',
-                        );
-                      }
-                    },
-              child: Text(isSubmitting ? 'Importing...' : 'Import CSV'),
-            ),
-          ],
-        ),
+                      },
+                child: Text(isSubmitting ? 'Importing...' : 'Import CSV'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1717,29 +1975,28 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (modalCtx, setModalState) {
+          final p = modalCtx.schola;
           final canClear =
-              confirmCtrl.text.trim().toUpperCase() == 'CLEAR DEMO';
+              confirmCtrl.text.trim().toUpperCase() == 'CLEAR STARTER';
           return AlertDialog(
-            title: const Text('Clear Sample / Demo Data?'),
+            title: const Text('Clear Starter Sample Data?'),
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Sample learners will be archived to "archived_learners" (not destroyed), while sample attendance, timetable slots, and dummy diary logs will be cleared for clean real deployment.\n\nYour classrooms, subjects, teachers, and custom fields are preserved.',
-                    style: TextStyle(fontSize: 13),
+                  Text(
+                    'Starter learners will be moved to the Archive Vault (not destroyed), while sample attendance, timetable slots, and diary logs will be cleared for clean live school setup.\n\nYour classrooms, subjects, teachers, and custom fields are preserved.',
+                    style: TextStyle(fontSize: 13, color: p.textSecondary),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: confirmCtrl,
                     onChanged: (_) => setModalState(() {}),
                     decoration: const InputDecoration(
-                      labelText: 'Type CLEAR DEMO to confirm',
-                      hintText: 'CLEAR DEMO',
-                      border: OutlineInputBorder(),
-                      isDense: true,
+                      labelText: 'Type CLEAR STARTER to confirm',
+                      hintText: 'CLEAR STARTER',
                     ),
                   ),
                 ],
@@ -1751,9 +2008,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFDC2626),
-                ),
+                style: FilledButton.styleFrom(backgroundColor: p.danger),
                 onPressed: canClear
                     ? () async {
                         Navigator.pop(ctx);
@@ -1763,7 +2018,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                             context,
                             kind: ActionFeedbackKind.info,
                             message:
-                                'Sample learners archived and demo activity cleared.',
+                                'Starter learners archived and sample activity cleared.',
                           );
                         }
                       }

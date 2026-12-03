@@ -1,18 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/admin_ai_briefing_card.dart';
 import '../../../core/widgets/analytics_charts.dart';
+import '../../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
 import '../../../features/assessment_books/domain/assessment_entry.dart';
 import '../../../features/auth/data/firebase_auth_repository.dart';
 import '../../../features/auth/domain/auth_user.dart';
+import '../../../features/class_register/domain/attendance_record.dart';
 import '../../../features/learners/domain/learner.dart';
 import '../../../features/learners/domain/learner_longitudinal_system.dart';
 import '../../../features/lesson_plans/domain/lesson_plan.dart';
-import '../../../firebase_options.dart';
 import 'school_calendar_card.dart';
 
 class HomeDashboardPage extends ConsumerStatefulWidget {
@@ -25,21 +27,56 @@ class HomeDashboardPage extends ConsumerStatefulWidget {
 class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     with BusyActionMixin {
   DateTime selectedCalendarDate = DateTime.now();
+  String _teacherDayFilter = 'Wed';
+  bool _checklistExpanded = false;
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final ecsState = ref.watch(schoolEcsProvider);
     final authWarning = ref.watch(firebaseAuthSyncWarningProvider);
-    final activeDbId = ref.watch(firebaseDatabaseIdProvider);
     final effectiveSyncAlert = ecsState.syncError ?? authWarning;
+
+    final isAdmin = role == PortalRole.admin;
+    final isTeacher = role == PortalRole.teacher;
+    final isParent = role == PortalRole.parent;
 
     final totalLearners = ecsState.learners.length;
     final totalClassrooms = ecsState.classrooms.length;
     final totalTeachers = ecsState.teachers.length;
+    final totalEvents = ecsState.schoolEvents.length;
 
-    // Compute mastery distribution counts for chart
+    // Live curriculum, attendance & lesson delivery metrics
+    final coverageReports = SyllabusCoverageSystem.computeSubstrandCoverage(
+      ecsState,
+    );
+    final avgCoverage = coverageReports.isEmpty
+        ? 0
+        : (coverageReports.fold<int>(0, (sum, r) => sum + r.coveragePercent) /
+                  coverageReports.length)
+              .round();
+
+    final presentCount = ecsState.attendanceRecords
+        .where(
+          (a) =>
+              a.status == AttendanceStatus.present ||
+              a.status == AttendanceStatus.late,
+        )
+        .length;
+    final attendanceRate = ecsState.attendanceRecords.isEmpty
+        ? 100
+        : ((presentCount / ecsState.attendanceRecords.length) * 100).round();
+
+    final taughtCount = ecsState.lessonPlans
+        .where((l) => l.status == LessonStatus.taught)
+        .length;
+    final lessonCompletionRate = ecsState.lessonPlans.isEmpty
+        ? 0
+        : ((taughtCount / ecsState.lessonPlans.length) * 100).round();
+
+    // Mastery distribution
     var exceeding = 0;
     var meeting = 0;
     var approaching = 0;
@@ -61,225 +98,747 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
       }
     }
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Welcome Banner
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF1E3A8A), Color(0xFF2563EB)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+    // Parent linked children
+    final linkedChildren = isParent
+        ? ecsState.learners
+              .where(
+                (l) =>
+                    user == null ||
+                    user.linkedLearnerIds.isEmpty ||
+                    user.linkedLearnerIds.contains(l.id),
+              )
+              .toList()
+        : <LearnerEntity>[];
+
+    final width = MediaQuery.sizeOf(context).width;
+    final isWide = width >= 960;
+
+    return ScholaPageContainer(
+      children: [
+        // 1. Dark Slate Hero (matches Web HomeDashboardModule hero)
+        Container(
+          padding: EdgeInsets.all(width >= 640 ? 24 : 18),
+          decoration: BoxDecoration(
+            color: p.heroBg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: p.heroBorder),
+          ),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 16,
+            runSpacing: 14,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 740),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          isParent
+                              ? 'Family & Guardian Portal'
+                              : (isAdmin
+                                    ? 'School Administration'
+                                    : 'Teacher Workspace'),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF93C5FD),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      isParent
+                          ? 'Family Calendar & Child Updates'
+                          : 'Today at School',
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.4,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      isParent
+                          ? 'View upcoming school dates, daily attendance, and homework notes needing your signature.'
+                          : (isTeacher
+                                ? 'Your scheduled periods, registers to complete, and lesson plans ready to teach.'
+                                : 'Unresolved school tasks, daily attendance health, upcoming events, and curriculum pacing.'),
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        color: Color(0xFFCBD5E1),
+                      ),
+                    ),
+                  ],
                 ),
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.blue.withValues(alpha: 0.15),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
+              ),
+              if (isAdmin || isTeacher)
+                FilledButton.icon(
+                  onPressed: isBusy
+                      ? null
+                      : () => showDayEventsCrudDialog(
+                          context: context,
+                          ref: ref,
+                          date: selectedCalendarDate,
+                          role: role,
+                          user: user,
+                        ),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: Text(
+                    isTeacher ? 'Add Class Event' : 'Add Event / Holiday',
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: const Color(0xFF0F172A),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                  ),
+                ),
+              if (isParent && linkedChildren.isNotEmpty)
+                FilledButton.icon(
+                  onPressed: () {
+                    final first = linkedChildren.first;
+                    ref.read(selectedParentLearnerIdProvider.notifier).state =
+                        first.id;
+                    PortalNavigator.go(context, '/learners/${first.id}');
+                  },
+                  icon: const Icon(Icons.school_outlined, size: 16),
+                  label: Text("Open ${linkedChildren.first.name}'s Details"),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: const Color(0xFF0F172A),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+
+        // Sync notice banner
+        if (effectiveSyncAlert != null) ...[
+          const SizedBox(height: 14),
+          ScholaCard(
+            color: p.dangerSoftBg,
+            borderColor: p.dangerBorder,
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.error_outline, color: p.danger, size: 18),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Sync Notice: $effectiveSyncAlert',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: p.danger,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: () {
+                    ref.read(firebaseAuthSyncWarningProvider.notifier).state =
+                        null;
+                    ref.invalidate(currentUserProvider);
+                    ref.invalidate(schoolEcsProvider);
+                  },
+                  child: const Text(
+                    'Retry Sync',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        // Empty workspace starter banner
+        if (ecsState.isLiveSynced &&
+            ecsState.learners.isEmpty &&
+            ecsState.classrooms.isEmpty &&
+            ecsState.subjects.isEmpty) ...[
+          const SizedBox(height: 14),
+          ScholaCard(
+            color: p.primarySoftBg,
+            borderColor: p.primarySoftBorder,
+            padding: const EdgeInsets.all(16),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 10,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 680),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Welcome to Your School Workspace',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: p.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        isAdmin
+                            ? 'Your school records are currently empty. Add records in School Setup or load starter curriculum and class records once.'
+                            : 'This school workspace has not been populated yet. Ask an administrator to add classrooms and learners.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isAdmin)
+                  FilledButton.icon(
+                    onPressed: isBusy
+                        ? null
+                        : () => runLockedAction(() async {
+                            final count = await ref
+                                .read(schoolEcsProvider.notifier)
+                                .seedFirestoreDemoData();
+                            if (!context.mounted) return;
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.success,
+                              message: 'Loaded $count starter school records.',
+                            );
+                          }),
+                    icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                    label: const Text('Load Starter School Data'),
+                  ),
+              ],
+            ),
+          ),
+        ],
+
+        // 2. KPI Summary Strip (4 columns desktop, 2 columns tablet, 1 column mobile)
+        const SizedBox(height: 18),
+        _buildKpiStrip(
+          context: context,
+          isParent: isParent,
+          ecsState: ecsState,
+          linkedChildren: linkedChildren,
+          totalLearners: totalLearners,
+          totalClassrooms: totalClassrooms,
+          totalTeachers: totalTeachers,
+          totalEvents: totalEvents,
+          p: p,
+        ),
+
+        // 3. Core Workspace: Live Calendar Spotlight + Role-Specific Priority Panel
+        const SizedBox(height: 18),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final calendarCard = SchoolCalendarCard(
+              role: role,
+              user: user,
+              selectedDate: selectedCalendarDate,
+              onDateSelected: (dt) => setState(() => selectedCalendarDate = dt),
+              isBusy: isBusy,
+              onRunLocked: runLockedAction,
+            );
+
+            final Widget rolePriorityPanel;
+            if (isAdmin) {
+              rolePriorityPanel = _buildAdminAttentionCard(
+                context,
+                ecsState,
+                p,
+              );
+            } else if (isTeacher) {
+              rolePriorityPanel = _buildTeacherWorkspace(
+                context,
+                ecsState,
+                user,
+                false,
+                p,
+              );
+            } else {
+              rolePriorityPanel = _buildParentChildrenSection(
+                context,
+                ecsState,
+                linkedChildren,
+                false,
+                p,
+              );
+            }
+
+            if (constraints.maxWidth >= 980) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: isParent ? 6 : 7,
+                    child: isParent ? rolePriorityPanel : calendarCard,
+                  ),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    flex: isParent ? 6 : 5,
+                    child: isParent ? calendarCard : rolePriorityPanel,
+                  ),
+                ],
+              );
+            }
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                rolePriorityPanel,
+                const SizedBox(height: 18),
+                calendarCard,
+              ],
+            );
+          },
+        ),
+
+        // 4. Progressive Disclosure Sections (Admin Briefing, Mastery & Health, Grouped Tools)
+        if (isAdmin) ...[
+          const SizedBox(height: 18),
+          ScholaCollapsibleSection(
+            title: 'Daily School Briefing',
+            subtitle:
+                'Highlights across attendance, syllabus pacing, and parent sign-offs.',
+            icon: Icons.summarize_outlined,
+            badgeText: 'Admin Brief',
+            initiallyExpanded: false,
+            child: AdminAiBriefingCard(ecsState: ecsState),
+          ),
+        ],
+
+        if (!isParent) ...[
+          const SizedBox(height: 18),
+          ScholaCollapsibleSection(
+            title: 'Mastery & Curriculum Health',
+            subtitle:
+                'Learner mastery distribution, syllabus coverage, and attendance pulse.',
+            icon: Icons.insights_outlined,
+            badgeText: '$avgCoverage% Coverage · $attendanceRate% Attendance',
+            initiallyExpanded: true,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final masteryChart = MasteryBreakdownChart(
+                  exceedingCount: exceeding,
+                  meetingCount: meeting,
+                  approachingCount: approaching,
+                  developingCount: developing,
+                );
+                final healthCard = ScholaCard(
+                  padding: const EdgeInsets.all(20),
+                  color: p.surfaceSubtle,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Curriculum & Attendance Quick Health',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      ProgressBarChart(
+                        title: 'Syllabus Substrand Coverage',
+                        value: avgCoverage / 100.0,
+                        label: '$avgCoverage% Complete',
+                        color: const Color(0xFF10B981),
+                      ),
+                      const SizedBox(height: 14),
+                      ProgressBarChart(
+                        title: 'Average Daily Attendance Rate',
+                        value: attendanceRate / 100.0,
+                        label: '$attendanceRate% Present',
+                        color: p.primary,
+                      ),
+                      const SizedBox(height: 14),
+                      ProgressBarChart(
+                        title: 'Teacher Lesson Plan Delivery',
+                        value: lessonCompletionRate / 100.0,
+                        label: '$lessonCompletionRate% Taught',
+                        color: const Color(0xFF7C3AED),
+                      ),
+                    ],
+                  ),
+                );
+                if (constraints.maxWidth >= 820) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: masteryChart),
+                      const SizedBox(width: 16),
+                      Expanded(child: healthCard),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    masteryChart,
+                    const SizedBox(height: 16),
+                    healthCard,
+                  ],
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 18),
+          ScholaCollapsibleSection(
+            title: 'School Tools Directory',
+            subtitle:
+                'Organized shortcuts for daily operations, planning, and administration.',
+            icon: Icons.apps_outlined,
+            badgeText: isAdmin ? '11 Tools' : '7 Tools',
+            initiallyExpanded: false,
+            child: _buildQuickModulesGrid(context, role, width, p),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildAdminAttentionCard(
+    BuildContext context,
+    SchoolEcsState ecsState,
+    ScholaPalette p,
+  ) {
+    final unsignedCount = ecsState.diaryEntries
+        .where((d) => !d.parentAcknowledged)
+        .length;
+    final pendingPlans = ecsState.lessonPlans
+        .where((l) => l.status != LessonStatus.taught)
+        .length;
+
+    final checklistItems = [
+      (
+        label: 'Academic Subjects',
+        desc: '${ecsState.subjects.length} learning areas configured',
+        done: ecsState.subjects.isNotEmpty,
+        route: '/setup',
+      ),
+      (
+        label: 'Classrooms & Streams',
+        desc: '${ecsState.classrooms.length} streams active',
+        done: ecsState.classrooms.isNotEmpty,
+        route: '/classrooms',
+      ),
+      (
+        label: 'Teaching Staff',
+        desc: '${ecsState.teachers.length} educators linked',
+        done: ecsState.teachers.isNotEmpty,
+        route: '/setup',
+      ),
+      (
+        label: 'Enrolled Learners',
+        desc: '${ecsState.learners.length} learners registered',
+        done: ecsState.learners.isNotEmpty,
+        route: '/learners',
+      ),
+    ];
+    final completedCount = checklistItems.where((c) => c.done).length;
+
+    return ScholaCard(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'What Needs Attention Today',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Prioritized follow-ups across attendance, homework sign-offs, and syllabus pacing.',
+                    style: TextStyle(fontSize: 12.5, color: p.textMuted),
                   ),
                 ],
               ),
-              child: Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
+                  OutlinedButton.icon(
+                    onPressed: () => setState(
+                      () => _checklistExpanded = !_checklistExpanded,
+                    ),
+                    icon: Icon(
+                      _checklistExpanded
+                          ? Icons.expand_less
+                          : Icons.checklist_outlined,
+                      size: 16,
+                    ),
+                    label: Text(
+                      'Setup Checklist ($completedCount/${checklistItems.length})',
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: () => PortalNavigator.go(context, '/setup'),
+                    icon: const Icon(Icons.handyman_outlined, size: 16),
+                    label: const Text('Open School Setup'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          if (_checklistExpanded) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: p.surfaceSubtle,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.border),
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final cols = constraints.maxWidth >= 780
+                      ? 4
+                      : (constraints.maxWidth >= 480 ? 2 : 1);
+                  final itemWidth =
+                      (constraints.maxWidth - (cols - 1) * 10) / cols;
+                  return Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: checklistItems.map((item) {
+                      return SizedBox(
+                        width: itemWidth,
+                        child: ScholaCard(
+                          padding: const EdgeInsets.all(12),
+                          radius: 8,
+                          onTap: () => PortalNavigator.go(context, item.route),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                item.done
+                                    ? Icons.check_circle_outline
+                                    : Icons.radio_button_unchecked,
+                                size: 16,
+                                color: item.done ? p.success : p.textMuted,
                               ),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                role.label,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            if (ecsState.isLiveSynced)
-                              Flexible(
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Icon(
-                                      Icons.cloud_done,
-                                      color: Color(0xFF34D399),
-                                      size: 16,
+                                    Text(
+                                      item.label,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.textPrimary,
+                                      ),
                                     ),
-                                    const SizedBox(width: 4),
-                                    Flexible(
-                                      child: Text(
-                                        'Firestore Live · $activeDbId',
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 11,
-                                        ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      item.desc,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: p.textMuted,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          role == PortalRole.parent
-                              ? 'Family & School Calendar'
-                              : 'Today at School · ${user?.displayName ?? 'ScholaECS'}',
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          role == PortalRole.parent
-                              ? 'Upcoming school events, holidays, and your linked children.'
-                              : 'Daily schedule, pending diary sign-offs, and syllabus tracking.',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Colors.white70,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (role == PortalRole.admin || role == PortalRole.teacher)
-                    ElevatedButton.icon(
-                      onPressed: isBusy
-                          ? null
-                          : () => showDayEventsCrudDialog(
-                              context: context,
-                              ref: ref,
-                              date: selectedCalendarDate,
-                              role: role,
-                              user: user,
-                            ),
-                      icon: const Icon(Icons.add_circle_outline, size: 18),
-                      label: Text(
-                        role == PortalRole.teacher
-                            ? 'Add Class Event'
-                            : 'Add School Event',
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: const Color(0xFF1E3A8A),
-                        elevation: 0,
-                      ),
-                    ),
-                ],
+                      );
+                    }).toList(),
+                  );
+                },
               ),
             ),
-            if (effectiveSyncAlert != null) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEF2F2),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFFCA5A5)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.error_outline,
-                          color: Color(0xFFDC2626),
-                          size: 18,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Firestore Sync Alert ($activeDbId): $effectiveSyncAlert',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF991B1B),
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ],
+          ],
+          const SizedBox(height: 14),
+          Divider(height: 1, color: p.divider),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final twoCols = constraints.maxWidth >= 680;
+              final tileWidth = twoCols
+                  ? (constraints.maxWidth - 12) / 2
+                  : constraints.maxWidth;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  SizedBox(
+                    width: tileWidth,
+                    child: _AttentionTile(
+                      title: 'Unsigned Diary Notes ($unsignedCount)',
+                      detail: unsignedCount > 0
+                          ? '$unsignedCount homework notes awaiting parent signature.'
+                          : 'All homework notes signed off by guardians.',
+                      actionLabel: 'Review Diary',
+                      isWarning: unsignedCount > 0,
+                      onTap: () => PortalNavigator.go(context, '/diary'),
                     ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        if (activeDbId !=
-                            DefaultFirebaseOptions.defaultFirestoreDatabaseId)
-                          FilledButton.tonal(
-                            onPressed: () {
-                              ref
-                                  .read(firebaseDatabaseIdProvider.notifier)
-                                  .state = DefaultFirebaseOptions
-                                  .defaultFirestoreDatabaseId;
-                              ref
-                                      .read(
-                                        firebaseAuthSyncWarningProvider
-                                            .notifier,
-                                      )
-                                      .state =
-                                  null;
-                            },
-                            child: const Text(
-                              'Use Default Provisioned DB',
-                              style: TextStyle(fontSize: 12),
-                            ),
-                          ),
-                        OutlinedButton(
-                          onPressed: () {
-                            ref
-                                    .read(
-                                      firebaseAuthSyncWarningProvider.notifier,
-                                    )
-                                    .state =
-                                null;
-                            ref.invalidate(currentUserProvider);
-                            ref.invalidate(schoolEcsProvider);
-                          },
-                          child: const Text(
-                            'Retry Sync',
-                            style: TextStyle(fontSize: 12),
-                          ),
-                        ),
-                      ],
+                  ),
+                  SizedBox(
+                    width: tileWidth,
+                    child: _AttentionTile(
+                      title: 'Lesson Plans Pending Delivery ($pendingPlans)',
+                      detail: pendingPlans > 0
+                          ? '$pendingPlans planned lessons not yet marked taught.'
+                          : 'All scheduled lessons delivered.',
+                      actionLabel: 'View Plans',
+                      isWarning: pendingPlans > 0,
+                      onTap: () => PortalNavigator.go(context, '/lessons'),
                     ),
-                  ],
-                ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTeacherWorkspace(
+    BuildContext context,
+    SchoolEcsState ecsState,
+    AuthUser? user,
+    bool isWide,
+    ScholaPalette p,
+  ) {
+    final teacherId =
+        user?.teacherId ?? ecsState.teachers.firstOrNull?.id ?? 'tch_amara';
+    final teacher = ecsState.teachers
+        .where((t) => t.id == teacherId)
+        .firstOrNull;
+    final daySlots =
+        ecsState.timetableSlots
+            .where(
+              (s) =>
+                  s.teacherId == teacherId &&
+                  s.day.toLowerCase() == _teacherDayFilter.toLowerCase(),
+            )
+            .toList()
+          ..sort((a, b) => a.period.compareTo(b.period));
+    final pendingPlans = ecsState.lessonPlans
+        .where(
+          (lp) => lp.teacherId == teacherId && lp.status != LessonStatus.taught,
+        )
+        .toList();
+
+    final periodsCard = ScholaCard(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Scheduled Periods ($_teacherDayFilter) · ${teacher?.name ?? 'Teacher'}',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Open a period lesson plan or jump directly to that class register.',
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  ),
+                ],
+              ),
+              ScholaSegmentedSwitch<String>(
+                compact: true,
+                selected: _teacherDayFilter,
+                onChanged: (d) => setState(() => _teacherDayFilter = d),
+                options: const [
+                  ScholaSegmentOption(value: 'Mon', label: 'Mon'),
+                  ScholaSegmentOption(value: 'Tue', label: 'Tue'),
+                  ScholaSegmentOption(value: 'Wed', label: 'Wed'),
+                  ScholaSegmentOption(value: 'Thu', label: 'Thu'),
+                  ScholaSegmentOption(value: 'Fri', label: 'Fri'),
+                ],
               ),
             ],
-            if (ecsState.isLiveSynced &&
-                ecsState.learners.isEmpty &&
-                ecsState.classrooms.isEmpty &&
-                ecsState.subjects.isEmpty) ...[
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(16),
+          ),
+          const SizedBox(height: 14),
+          Divider(height: 1, color: p.divider),
+          const SizedBox(height: 12),
+          if (daySlots.isEmpty)
+            ScholaEmptyState(
+              icon: Icons.schedule_outlined,
+              title: 'No Periods on $_teacherDayFilter',
+              message:
+                  'Select another weekday above or check the full weekly timetable.',
+              action: OutlinedButton(
+                onPressed: () => PortalNavigator.go(context, '/timetable'),
+                child: const Text('Open Timetable'),
+              ),
+            )
+          else
+            ...daySlots.map((slot) {
+              final subj = ecsState.subjects
+                  .where((s) => s.id == slot.subjectId)
+                  .firstOrNull;
+              final cls = ecsState.classrooms
+                  .where((c) => c.id == slot.classroomId)
+                  .firstOrNull;
+              final plan = ecsState.lessonPlans
+                  .where(
+                    (lp) =>
+                        lp.id == slot.lessonPlanId ||
+                        lp.timetableSlotId == slot.id,
+                  )
+                  .firstOrNull;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFBFDBFE)),
+                  color: p.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: p.border),
                 ),
                 child: Wrap(
                   alignment: WrapAlignment.spaceBetween,
@@ -291,936 +850,867 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Connected to Live Database: $activeDbId',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF1E3A8A),
+                          'P${slot.period} · ${slot.timeRange} · Room ${slot.room}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: p.textMuted,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 2),
                         Text(
-                          role == PortalRole.admin
-                              ? 'This Firestore database is currently empty. Add live records in Setup or seed starter CBE data once.'
-                              : 'This live school database has not been populated yet. Ask an Administrator to set up classrooms and learners.',
-                          style: const TextStyle(
+                          '${subj?.name ?? slot.subjectId} — ${cls?.name ?? slot.classroomId}',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          plan != null
+                              ? 'Lesson: ${plan.title} (${plan.status.label})'
+                              : 'No lesson plan linked yet',
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF1D4ED8),
+                            color: p.textSecondary,
                           ),
                         ),
                       ],
                     ),
-                    if (role == PortalRole.admin)
-                      FilledButton.icon(
-                        onPressed: isBusy
-                            ? null
-                            : () => runLockedAction(() async {
-                                final count = await ref
-                                    .read(schoolEcsProvider.notifier)
-                                    .seedFirestoreDemoData();
-                                if (!context.mounted) {
-                                  return;
-                                }
-                                showActionSnackBar(
-                                  context,
-                                  kind: ActionFeedbackKind.success,
-                                  message:
-                                      'Seeded $count starter CBE records to Firestore ($activeDbId).',
-                                );
-                              }),
-                        icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                        label: const Text('Seed Starter CBE Data'),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-            if (user?.isDemoMode ?? false) ...[
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFCBD5E1)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.03),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton(
+                          onPressed: () =>
+                              PortalNavigator.go(context, '/lessons'),
+                          child: Text(
+                            plan != null ? 'Open Lesson' : 'Plan Lesson',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        FilledButton(
+                          onPressed: () =>
+                              PortalNavigator.go(context, '/register'),
+                          child: const Text(
+                            'Take Register',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.swap_horiz, color: Color(0xFF2563EB)),
-                    const SizedBox(width: 12),
-                    const Text(
-                      'Offline Demo Role:',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF0F172A),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: PortalRole.values.map((r) {
-                          final isSelected = r == role;
-                          return ChoiceChip(
-                            label: Text(r.label),
-                            selected: isSelected,
-                            onSelected: (_) {
-                              ref
-                                  .read(demoSessionProvider.notifier)
-                                  .state = AuthUser(
-                                uid: 'demo_${r.key}',
-                                email: r == PortalRole.admin
-                                    ? defaultAdminEmail
-                                    : '${r.key}@scholaecs.edu',
-                                displayName: r == PortalRole.admin
-                                    ? 'Default Admin'
-                                    : r.label,
-                                role: r,
-                                teacherId: 'tch_amara',
-                                linkedLearnerIds: r == PortalRole.parent
-                                    ? const ['lrn_01', 'lrn_02']
-                                    : const ['lrn_01'],
-                                emailVerified: true,
-                                isDemoMode: true,
-                              );
-                            },
-                            selectedColor: const Color(0xFF2563EB),
-                            labelStyle: TextStyle(
-                              color: isSelected
-                                  ? Colors.white
-                                  : const Color(0xFF1E293B),
-                              fontWeight: FontWeight.w600,
-                              fontSize: 12,
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 20),
-            if (role == PortalRole.admin) ...[
-              AdminAiBriefingCard(ecsState: ecsState),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
+              );
+            }),
+        ],
+      ),
+    );
+
+    final pendingCard = ScholaCard(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Unresolved Items & School Readiness',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        FilledButton.tonalIcon(
-                          onPressed: () =>
-                              PortalNavigator.go(context, '/setup'),
-                          icon: const Icon(Icons.handyman_outlined, size: 16),
-                          label: const Text('Setup Checklist'),
-                        ),
-                      ],
+                    Text(
+                      'Plans Not Yet Marked Taught (${pendingPlans.length})',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
                     ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 10,
-                      children: [
-                        _StatusPill(
-                          label:
-                              'Unsigned Diary Notes: ${ecsState.diaryEntries.where((d) => !d.parentAcknowledged).length}',
-                          isWarning: ecsState.diaryEntries.any(
-                            (d) => !d.parentAcknowledged,
-                          ),
-                        ),
-                        _StatusPill(
-                          label:
-                              'Classrooms: ${ecsState.classrooms.length} streams',
-                          isWarning: ecsState.classrooms.isEmpty,
-                        ),
-                        _StatusPill(
-                          label:
-                              'Faculty: ${ecsState.teachers.length} teachers',
-                          isWarning: ecsState.teachers.isEmpty,
-                        ),
-                        _StatusPill(
-                          label:
-                              'Learners: ${ecsState.learners.length} enrolled',
-                          isWarning: ecsState.learners.isEmpty,
-                        ),
-                      ],
+                    const SizedBox(height: 2),
+                    Text(
+                      'Finish delivery and mark taught in one click.',
+                      style: TextStyle(fontSize: 12, color: p.textMuted),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
+              Icon(Icons.schedule_outlined, size: 18, color: p.textMuted),
             ],
-
-            if (role == PortalRole.teacher) ...[
-              Builder(
-                builder: (context) {
-                  final teacherId =
-                      user?.teacherId ??
-                      ecsState.teachers.firstOrNull?.id ??
-                      'tch_amara';
-                  final teacher = ecsState.teachers
-                      .where((t) => t.id == teacherId)
-                      .firstOrNull;
-                  final teacherSlots = ecsState.timetableSlots
-                      .where((s) => s.teacherId == teacherId)
-                      .toList();
-                  final pendingPlans = ecsState.lessonPlans
-                      .where(
-                        (lp) =>
-                            lp.teacherId == teacherId &&
-                            lp.status != LessonStatus.taught,
-                      )
-                      .toList();
-
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 20),
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'My Teaching Schedule & Actions · ${teacher?.name ?? "Teacher"}',
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const Text(
-                                  'Quick access to your periods, roll call register, and lesson plans.',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Color(0xFF64748B),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            FilledButton.tonalIcon(
-                              onPressed: () =>
-                                  PortalNavigator.go(context, '/register'),
-                              icon: const Icon(
-                                Icons.fact_check_outlined,
-                                size: 16,
-                              ),
-                              label: const Text('Mark Class Register'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        if (teacherSlots.isEmpty)
-                          const Text(
-                            'No scheduled timetable periods assigned to you yet.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF64748B),
-                            ),
-                          )
-                        else ...[
-                          const Text(
-                            'My Timetable Periods:',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: teacherSlots.map((slot) {
-                              final subj = ecsState.subjects
-                                  .where((s) => s.id == slot.subjectId)
-                                  .firstOrNull;
-                              final cls = ecsState.classrooms
-                                  .where((c) => c.id == slot.classroomId)
-                                  .firstOrNull;
-                              return Chip(
-                                label: Text(
-                                  '${slot.day} P${slot.period} (${slot.timeRange}): ${subj?.name ?? ""} · ${cls?.name ?? slot.classroomId} (${slot.room})',
-                                  style: const TextStyle(fontSize: 11),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ],
-                        if (pendingPlans.isNotEmpty) ...[
-                          const Divider(height: 20),
+          ),
+          const SizedBox(height: 14),
+          Divider(height: 1, color: p.divider),
+          const SizedBox(height: 12),
+          if (pendingPlans.isEmpty)
+            Text(
+              'All of your registered lesson plans are marked taught.',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: p.success,
+              ),
+            )
+          else
+            ...pendingPlans.take(4).map((lp) {
+              final cls = ecsState.classrooms
+                  .where((c) => c.id == lp.classroomId)
+                  .firstOrNull;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: p.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: p.border),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            '${pendingPlans.length} Lesson Plan${pendingPlans.length == 1 ? "" : "s"} Pending Delivery:',
-                            style: const TextStyle(
-                              fontSize: 12,
+                            lp.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w700,
-                              color: Color(0xFFB45309),
+                              color: p.textPrimary,
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          ...pendingPlans
-                              .take(3)
-                              .map(
-                                (lp) => Container(
-                                  margin: const EdgeInsets.only(bottom: 6),
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFFFBEB),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: const Color(0xFFFDE68A),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              lp.title,
-                                              style: const TextStyle(
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                            Text(
-                                              '${lp.scheduledDate} · ${lp.status.label}',
-                                              style: const TextStyle(
-                                                fontSize: 11,
-                                                color: Color(0xFF92400E),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      FilledButton(
-                                        onPressed: isBusy
-                                            ? null
-                                            : () => runLockedAction(() async {
-                                                await ref
-                                                    .read(
-                                                      schoolEcsProvider
-                                                          .notifier,
-                                                    )
-                                                    .updateLessonPlanStatus(
-                                                      lp.id,
-                                                      LessonStatus.taught,
-                                                      2,
-                                                      taughtByTeacherId:
-                                                          teacherId,
-                                                    );
-                                                if (!context.mounted) {
-                                                  return;
-                                                }
-                                                showActionSnackBar(
-                                                  context,
-                                                  kind: ActionFeedbackKind
-                                                      .success,
-                                                  message:
-                                                      'Lesson "${lp.title}" marked as Taught.',
-                                                );
-                                              }),
-                                        child: const Text(
-                                          'Mark Taught',
-                                          style: TextStyle(fontSize: 12),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${cls?.name ?? lp.classroomId} · ${lp.scheduledDate}',
+                            style: TextStyle(fontSize: 11, color: p.textMuted),
+                          ),
                         ],
-                      ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: isBusy
+                          ? null
+                          : () => runLockedAction(() async {
+                              await ref
+                                  .read(schoolEcsProvider.notifier)
+                                  .updateLessonPlanStatus(
+                                    lp.id,
+                                    LessonStatus.taught,
+                                    2,
+                                    taughtByTeacherId: teacherId,
+                                  );
+                              if (!context.mounted) return;
+                              showActionSnackBar(
+                                context,
+                                kind: ActionFeedbackKind.success,
+                                message:
+                                    'Lesson "${lp.title}" marked as Taught.',
+                              );
+                            }),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.success,
+                        backgroundColor: p.successSoftBg,
+                        side: BorderSide(color: p.successBorder),
+                      ),
+                      child: const Text(
+                        'Mark Taught',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+
+    if (isWide) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(flex: 7, child: periodsCard),
+          const SizedBox(width: 16),
+          Expanded(flex: 5, child: pendingCard),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [periodsCard, const SizedBox(height: 16), pendingCard],
+    );
+  }
+
+  Widget _buildParentChildrenSection(
+    BuildContext context,
+    SchoolEcsState ecsState,
+    List<LearnerEntity> linkedChildren,
+    bool isWide,
+    ScholaPalette p,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Needs Your Attention Today',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: p.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          'Attendance, recent assessment scores, and one-tap homework sign-off for each child.',
+          style: TextStyle(fontSize: 12.5, color: p.textMuted),
+        ),
+        const SizedBox(height: 12),
+        if (linkedChildren.isEmpty)
+          const ScholaEmptyState(
+            icon: Icons.family_restroom_outlined,
+            title: 'No Linked Learners Yet',
+            message:
+                'No children are linked to your parent account yet. Contact the school office to link your child.',
+          )
+        else
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final twoCols = constraints.maxWidth >= 780;
+              final cardWidth = twoCols
+                  ? (constraints.maxWidth - 16) / 2
+                  : constraints.maxWidth;
+              return Wrap(
+                spacing: 16,
+                runSpacing: 16,
+                children: linkedChildren.map((child) {
+                  final cls = ecsState.classrooms
+                      .where((c) => c.id == child.classroomId)
+                      .firstOrNull;
+                  final loc = child.locationId == null
+                      ? null
+                      : ecsState.locations
+                            .where((z) => z.id == child.locationId)
+                            .firstOrNull;
+                  final report = LearnerLongitudinalSystem.buildReport(
+                    ecsState,
+                    child.id,
+                    PortalRole.parent,
+                    const LearnerTimeframe(
+                      preset: TimeframePreset.sinceRegistration,
                     ),
                   );
-                },
-              ),
-            ],
-
-            if (role == PortalRole.parent) ...[
-              Builder(
-                builder: (context) {
-                  final linkedChildren = ecsState.learners
+                  final pendingDiary = ecsState.diaryEntries
                       .where(
-                        (l) =>
-                            user == null ||
-                            user.linkedLearnerIds.isEmpty ||
-                            user.linkedLearnerIds.contains(l.id),
+                        (d) => d.learnerId == child.id && !d.parentAcknowledged,
                       )
                       .toList();
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text(
-                        'My Children Today',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF0F172A),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Attendance, latest scores, and diary entries awaiting your sign-off.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (linkedChildren.isEmpty)
-                        Container(
-                          padding: const EdgeInsets.all(18),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                          ),
-                          child: const Text(
-                            'No children are linked to your parent account yet. Contact the school office to link your child.',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Color(0xFF475569),
-                            ),
-                          ),
-                        )
-                      else
-                        ...linkedChildren.map((child) {
-                          final cls = ecsState.classrooms
-                              .where((c) => c.id == child.classroomId)
-                              .firstOrNull;
-                          final loc = child.locationId == null
-                              ? null
-                              : ecsState.locations
-                                    .where((z) => z.id == child.locationId)
-                                    .firstOrNull;
-                          final report = LearnerLongitudinalSystem.buildReport(
-                            ecsState,
-                            child.id,
-                            PortalRole.parent,
-                            const LearnerTimeframe(
-                              preset: TimeframePreset.sinceRegistration,
-                            ),
-                          );
-                          final pendingDiary = ecsState.diaryEntries
-                              .where(
-                                (d) =>
-                                    d.learnerId == child.id &&
-                                    !d.parentAcknowledged,
-                              )
-                              .toList();
 
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: const Color(0xFFE2E8F0),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Wrap(
-                                  alignment: WrapAlignment.spaceBetween,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  spacing: 12,
-                                  runSpacing: 8,
+                  return SizedBox(
+                    width: cardWidth,
+                    child: ScholaCard(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          child.name,
-                                          style: const TextStyle(
-                                            fontSize: 17,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        Text(
-                                          '${cls?.name ?? child.classroomId}${loc != null ? ' · ${loc.name}' : ''} · Attendance: ${report?.attendanceRate ?? '—'}% · Avg: ${report?.averageScore ?? '—'}%',
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            color: Color(0xFF64748B),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    FilledButton.tonalIcon(
-                                      onPressed: () {
-                                        ref
-                                            .read(
-                                              selectedParentLearnerIdProvider
-                                                  .notifier,
-                                            )
-                                            .state = child
-                                            .id;
-                                        PortalNavigator.go(
-                                          context,
-                                          '/learners/${child.id}',
-                                        );
-                                      },
-                                      icon: const Icon(
-                                        Icons.person_outline,
-                                        size: 16,
+                                    Text(
+                                      '${child.admissionNo} · ${cls?.name ?? child.classroomId}${loc != null ? ' · ${loc.name}' : ''}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: p.textMuted,
                                       ),
-                                      label: const Text("My Child's Details"),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      child.name,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.textPrimary,
+                                      ),
                                     ),
                                   ],
                                 ),
-                                if (pendingDiary.isNotEmpty) ...[
-                                  const Divider(height: 20),
-                                  Text(
-                                    '${pendingDiary.length} Diary Note${pendingDiary.length == 1 ? '' : 's'} Awaiting Sign-Off',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFFB45309),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  ref
+                                          .read(
+                                            selectedParentLearnerIdProvider
+                                                .notifier,
+                                          )
+                                          .state =
+                                      child.id;
+                                  PortalNavigator.go(
+                                    context,
+                                    '/learners/${child.id}',
+                                  );
+                                },
+                                icon: const Icon(Icons.arrow_forward, size: 14),
+                                label: const Text(
+                                  'Child Details',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Divider(height: 1, color: p.divider),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _ChildMetric(
+                                  label: 'Attendance',
+                                  value: '${report?.attendanceRate ?? '—'}%',
+                                ),
+                              ),
+                              Expanded(
+                                child: _ChildMetric(
+                                  label: 'Avg Score',
+                                  value: '${report?.averageScore ?? '—'}%',
+                                ),
+                              ),
+                              Expanded(
+                                child: _ChildMetric(
+                                  label: 'Needs Sign-Off',
+                                  value: '${pendingDiary.length} pending',
+                                  valueColor: pendingDiary.isNotEmpty
+                                      ? p.warning
+                                      : p.success,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          if (pendingDiary.isEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: p.successSoftBg,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: p.successBorder),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.check_circle_outline,
+                                    size: 16,
+                                    color: p.success,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'All diary notes signed for ${child.name}.',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: p.success,
+                                      ),
                                     ),
                                   ),
-                                  const SizedBox(height: 8),
-                                  ...pendingDiary
-                                      .take(2)
-                                      .map(
-                                        (entry) => Container(
-                                          margin: const EdgeInsets.only(
-                                            bottom: 6,
-                                          ),
-                                          padding: const EdgeInsets.all(10),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFFFFBEB),
-                                            borderRadius: BorderRadius.circular(
-                                              10,
-                                            ),
-                                            border: Border.all(
-                                              color: const Color(0xFFFDE68A),
-                                            ),
-                                          ),
-                                          child: Row(
+                                ],
+                              ),
+                            )
+                          else
+                            ...pendingDiary
+                                .take(2)
+                                .map(
+                                  (entry) => Container(
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    padding: const EdgeInsets.all(11),
+                                    decoration: BoxDecoration(
+                                      color: p.warningSoftBg,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: p.warningBorder,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      entry.date,
-                                                      style: const TextStyle(
-                                                        fontSize: 11,
-                                                        color: Color(
-                                                          0xFF92400E,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    Text(
-                                                      entry.homeworkSummary,
-                                                      style: const TextStyle(
-                                                        fontSize: 13,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                      ),
-                                                    ),
+                                              Text(
+                                                entry.date,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: p.warning,
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures(),
                                                   ],
                                                 ),
                                               ),
-                                              const SizedBox(width: 8),
-                                              FilledButton(
-                                                onPressed: isBusy
-                                                    ? null
-                                                    : () => runLockedAction(() async {
-                                                        await ref
-                                                            .read(
-                                                              schoolEcsProvider
-                                                                  .notifier,
-                                                            )
-                                                            .toggleDiaryAcknowledgment(
-                                                              entry.id,
-                                                            );
-                                                        if (!context.mounted) {
-                                                          return;
-                                                        }
-                                                        showActionSnackBar(
-                                                          context,
-                                                          kind:
-                                                              ActionFeedbackKind
-                                                                  .success,
-                                                          message:
-                                                              'Diary signed off.',
-                                                        );
-                                                      }),
-                                                child: Text(
-                                                  isBusy
-                                                      ? 'Saving...'
-                                                      : 'Sign Off',
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                entry.homeworkSummary,
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: p.textPrimary,
                                                 ),
                                               ),
                                             ],
                                           ),
                                         ),
-                                      ),
-                                ],
+                                        const SizedBox(width: 8),
+                                        FilledButton(
+                                          onPressed: isBusy
+                                              ? null
+                                              : () => runLockedAction(() async {
+                                                  await ref
+                                                      .read(
+                                                        schoolEcsProvider
+                                                            .notifier,
+                                                      )
+                                                      .toggleDiaryAcknowledgment(
+                                                        entry.id,
+                                                      );
+                                                  if (!context.mounted) return;
+                                                  showActionSnackBar(
+                                                    context,
+                                                    kind: ActionFeedbackKind
+                                                        .success,
+                                                    message:
+                                                        'Diary signed off.',
+                                                  );
+                                                }),
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: const Color(
+                                              0xFF047857,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            isBusy ? 'Saving...' : 'Sign Off',
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _buildKpiStrip({
+    required BuildContext context,
+    required bool isParent,
+    required SchoolEcsState ecsState,
+    required List<LearnerEntity> linkedChildren,
+    required int totalLearners,
+    required int totalClassrooms,
+    required int totalTeachers,
+    required int totalEvents,
+    required ScholaPalette p,
+  }) {
+    final childIds = linkedChildren.map((c) => c.id).toSet();
+    final pendingSignOffs = ecsState.diaryEntries
+        .where((d) => childIds.contains(d.learnerId) && !d.parentAcknowledged)
+        .length;
+    final childAttendanceRecs = ecsState.attendanceRecords
+        .where((a) => childIds.contains(a.learnerId))
+        .toList();
+    final childPresent = childAttendanceRecs
+        .where(
+          (a) =>
+              a.status == AttendanceStatus.present ||
+              a.status == AttendanceStatus.late,
+        )
+        .length;
+    final childAttRate = childAttendanceRecs.isEmpty
+        ? 100
+        : ((childPresent / childAttendanceRecs.length) * 100).round();
+
+    final cards = isParent
+        ? [
+            ScholaKpiCard(
+              label: 'Enrolled Children',
+              value:
+                  '${linkedChildren.length} ${linkedChildren.length == 1 ? 'Child' : 'Children'}',
+              subtitle: linkedChildren.map((c) => c.name).join(', '),
+              icon: Icons.people_outline,
+              accentColor: p.primary,
+              softBgColor: p.primarySoftBg,
+            ),
+            ScholaKpiCard(
+              label: 'School Events',
+              value: '$totalEvents Dates',
+              subtitle: 'School & class calendar',
+              icon: Icons.calendar_month_outlined,
+              accentColor: p.indigo,
+              softBgColor: p.indigoSoftBg,
+            ),
+            ScholaKpiCard(
+              label: 'Homework Diary',
+              value: pendingSignOffs > 0
+                  ? '$pendingSignOffs Awaiting'
+                  : 'Up to Date',
+              subtitle: pendingSignOffs > 0
+                  ? 'Tap Sign Off above'
+                  : 'All homework signed',
+              icon: Icons.menu_book_outlined,
+              accentColor: pendingSignOffs > 0 ? p.warning : p.success,
+              softBgColor: pendingSignOffs > 0
+                  ? p.warningSoftBg
+                  : p.successSoftBg,
+              onTap: linkedChildren.isNotEmpty
+                  ? () => PortalNavigator.go(
+                      context,
+                      '/learners/${linkedChildren.first.id}',
+                    )
+                  : null,
+            ),
+            ScholaKpiCard(
+              label: 'Child Attendance',
+              value: '$childAttRate% Present',
+              subtitle:
+                  '$childPresent of ${childAttendanceRecs.length} roll calls',
+              icon: Icons.fact_check_outlined,
+              accentColor: p.success,
+              softBgColor: p.successSoftBg,
+            ),
+          ]
+        : [
+            ScholaKpiCard(
+              label: 'Total Learners',
+              value: '$totalLearners Enrolled',
+              icon: Icons.people_outline,
+              accentColor: p.primary,
+              softBgColor: p.primarySoftBg,
+              onTap: () => PortalNavigator.go(context, '/learners'),
+            ),
+            ScholaKpiCard(
+              label: 'Active Classrooms',
+              value: '$totalClassrooms Streams',
+              icon: Icons.class_outlined,
+              accentColor: p.success,
+              softBgColor: p.successSoftBg,
+              onTap: () => PortalNavigator.go(context, '/classrooms'),
+            ),
+            ScholaKpiCard(
+              label: 'Faculty',
+              value: '$totalTeachers Teachers',
+              icon: Icons.school_outlined,
+              accentColor: p.warning,
+              softBgColor: p.warningSoftBg,
+            ),
+            ScholaKpiCard(
+              label: 'Calendar Dates',
+              value: '$totalEvents Events',
+              icon: Icons.event_note_outlined,
+              accentColor: p.indigo,
+              softBgColor: p.indigoSoftBg,
+            ),
+          ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = constraints.maxWidth >= 980
+            ? 4
+            : (constraints.maxWidth >= 560 ? 2 : 1);
+        final cardWidth = (constraints.maxWidth - (cols - 1) * 14) / cols;
+        return Wrap(
+          spacing: 14,
+          runSpacing: 14,
+          children: cards
+              .map((card) => SizedBox(width: cardWidth, child: card))
+              .toList(),
+        );
+      },
+    );
+  }
+
+  Widget _buildQuickModulesGrid(
+    BuildContext context,
+    PortalRole role,
+    double width,
+    ScholaPalette p,
+  ) {
+    final groups = [
+      (
+        heading: 'Daily Operations',
+        items: [
+          (
+            title: 'Learners Directory',
+            subtitle: 'Enrollment profiles & catchment zones',
+            icon: Icons.people_outline,
+            accent: p.primary,
+            bg: p.primarySoftBg,
+            route: '/learners',
+          ),
+          (
+            title: 'Class Register',
+            subtitle: 'Daily roll call & uniform checks',
+            icon: Icons.fact_check_outlined,
+            accent: p.primary,
+            bg: p.primarySoftBg,
+            route: '/register',
+          ),
+          (
+            title: 'School Diary',
+            subtitle: 'Daily homework & parent sign-offs',
+            icon: Icons.menu_book_outlined,
+            accent: p.success,
+            bg: p.successSoftBg,
+            route: '/diary',
+          ),
+          (
+            title: 'Timetable',
+            subtitle: 'Weekly schedules & room conflicts',
+            icon: Icons.schedule_outlined,
+            accent: const Color(0xFF0891B2),
+            bg: p.isDark ? const Color(0xFF083344) : const Color(0xFFECFEFF),
+            route: '/timetable',
+          ),
+        ],
+      ),
+      (
+        heading: 'Curriculum & Assessment',
+        items: [
+          (
+            title: 'Schemes of Work',
+            subtitle: 'Strands, substrands & lesson targets',
+            icon: Icons.account_tree_outlined,
+            accent: p.indigo,
+            bg: p.indigoSoftBg,
+            route: '/schemes',
+          ),
+          (
+            title: 'Lesson Plans',
+            subtitle: 'Scheduled lesson notes & delivery',
+            icon: Icons.edit_calendar_outlined,
+            accent: const Color(0xFFDB2777),
+            bg: p.isDark ? const Color(0xFF500724) : const Color(0xFFFDF2F8),
+            route: '/lessons',
+          ),
+          (
+            title: 'Assessments',
+            subtitle: 'Topic mastery & learner scores',
+            icon: Icons.grading_outlined,
+            accent: p.warning,
+            bg: p.warningSoftBg,
+            route: '/assessments',
+          ),
+        ],
+      ),
+      if (role == PortalRole.admin)
+        (
+          heading: 'School Administration',
+          items: [
+            (
+              title: 'Coverage & Audit',
+              subtitle: 'Teacher-class matrix, charts & audit log',
+              icon: Icons.analytics_outlined,
+              accent: p.indigo,
+              bg: p.indigoSoftBg,
+              route: '/coverage',
+            ),
+            (
+              title: 'Parents & Zones',
+              subtitle: 'Guardian households, zones & engagement',
+              icon: Icons.family_restroom_outlined,
+              accent: const Color(0xFF0284C7),
+              bg: p.isDark ? const Color(0xFF0C4A6E) : const Color(0xFFF0F9FF),
+              route: '/parents',
+            ),
+            (
+              title: 'Classrooms',
+              subtitle: 'Homeroom teachers, streams & analytics',
+              icon: Icons.class_outlined,
+              accent: const Color(0xFF0D9488),
+              bg: p.isDark ? const Color(0xFF134E4A) : const Color(0xFFF0FDFA),
+              route: '/classrooms',
+            ),
+            (
+              title: 'Custom Fields & Layout',
+              subtitle: 'Custom fields, learner layout & setup',
+              icon: Icons.tune_outlined,
+              accent: p.textSecondary,
+              bg: p.surfaceMuted,
+              route: '/schema',
+            ),
+          ],
+        ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = constraints.maxWidth >= 960
+            ? 3
+            : (constraints.maxWidth >= 600 ? 2 : 1);
+        final cardWidth = (constraints.maxWidth - (cols - 1) * 12) / cols;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var gIdx = 0; gIdx < groups.length; gIdx++) ...[
+              if (gIdx > 0) const SizedBox(height: 18),
+              Text(
+                groups[gIdx].heading.toUpperCase(),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.7,
+                  color: p.textMuted,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: groups[gIdx].items.map((m) {
+                  return SizedBox(
+                    width: cardWidth,
+                    child: ScholaCard(
+                      padding: const EdgeInsets.all(14),
+                      color: p.surfaceSubtle,
+                      onTap: () => PortalNavigator.go(context, m.route),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: m.bg,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(m.icon, size: 19, color: m.accent),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  m.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  m.subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.textMuted,
+                                  ),
+                                ),
                               ],
                             ),
-                          );
-                        }),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 24),
-            ] else ...[
-              // Overview KPI Cards (Staff / Admin)
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth > 800;
-                  return Wrap(
-                    spacing: 16,
-                    runSpacing: 16,
-                    children: [
-                      _KpiCard(
-                        title: 'Total Learners',
-                        value: '$totalLearners Enrolled',
-                        icon: Icons.people_outline,
-                        color: const Color(0xFF2563EB),
-                        width: isWide
-                            ? (constraints.maxWidth - 32) / 3
-                            : constraints.maxWidth,
-                      ),
-                      _KpiCard(
-                        title: 'Active Classrooms',
-                        value: '$totalClassrooms Streams',
-                        icon: Icons.class_outlined,
-                        color: const Color(0xFF10B981),
-                        width: isWide
-                            ? (constraints.maxWidth - 32) / 3
-                            : constraints.maxWidth,
-                      ),
-                      _KpiCard(
-                        title: 'Faculty Teachers',
-                        value: '$totalTeachers Educators',
-                        icon: Icons.school_outlined,
-                        color: const Color(0xFFF59E0B),
-                        width: isWide
-                            ? (constraints.maxWidth - 32) / 3
-                            : constraints.maxWidth,
-                      ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 24),
-            ],
-
-            // Middle Section: Calendar & Overview Analytics
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final isWide = constraints.maxWidth > 900;
-                final calendarCard = SchoolCalendarCard(
-                  role: role,
-                  user: user,
-                  selectedDate: selectedCalendarDate,
-                  onDateSelected: (dt) {
-                    setState(() {
-                      selectedCalendarDate = dt;
-                    });
-                  },
-                  isBusy: isBusy,
-                  onRunLocked: runLockedAction,
-                );
-
-                final analyticsColumn = Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    MasteryBreakdownChart(
-                      exceedingCount: exceeding,
-                      meetingCount: meeting,
-                      approachingCount: approaching,
-                      developingCount: developing,
-                    ),
-                    const SizedBox(height: 20),
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Text(
-                            'Curriculum & Attendance Quick Health',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF0F172A),
-                            ),
                           ),
-                          const SizedBox(height: 16),
-                          ProgressBarChart(
-                            title: 'Syllabus Strands Coverage Progress',
-                            value: ecsState.strands.isNotEmpty ? 0.78 : 0.0,
-                            label: '78% Complete',
-                            color: const Color(0xFF10B981),
-                          ),
-                          const SizedBox(height: 14),
-                          ProgressBarChart(
-                            title: 'Average Daily Attendance Rate',
-                            value: 0.94,
-                            label: '94.2% Present',
-                            color: const Color(0xFF2563EB),
-                          ),
-                          const SizedBox(height: 14),
-                          ProgressBarChart(
-                            title: 'Teacher Lesson Plan Submissions',
-                            value: 0.88,
-                            label: '88% Logged',
-                            color: const Color(0xFF8B5CF6),
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 18,
+                            color: p.textMuted,
                           ),
                         ],
                       ),
                     ),
-                  ],
-                );
-
-                if (role == PortalRole.parent) {
-                  return calendarCard;
-                }
-
-                if (isWide) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(flex: 6, child: calendarCard),
-                      const SizedBox(width: 24),
-                      Expanded(flex: 5, child: analyticsColumn),
-                    ],
                   );
-                }
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    calendarCard,
-                    const SizedBox(height: 24),
-                    analyticsColumn,
-                  ],
-                );
-              },
-            ),
-            if (role != PortalRole.parent) ...[
-              const SizedBox(height: 32),
-
-              // Quick Access Hub / Navigation Card Grid (Staff / Admin)
-              const Text(
-                'School Tools & Modules',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF0F172A),
-                ),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Quickly access daily registers, planning, and school administration.',
-                style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
-              ),
-              const SizedBox(height: 16),
-
-              GridView.count(
-                crossAxisCount: MediaQuery.sizeOf(context).width > 1000
-                    ? 3
-                    : (MediaQuery.sizeOf(context).width > 650 ? 2 : 1),
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                childAspectRatio: 2.2,
-                children: [
-                  _ModuleCard(
-                    title: 'Learners Directory',
-                    subtitle: 'Enrollment profiles & catchment zones',
-                    icon: Icons.people_outline,
-                    color: const Color(0xFF2563EB),
-                    onTap: () => PortalNavigator.go(context, '/learners'),
-                  ),
-                  _ModuleCard(
-                    title: 'School Diary',
-                    subtitle: 'Daily homework & parent sign-offs',
-                    icon: Icons.book_outlined,
-                    color: const Color(0xFF10B981),
-                    onTap: () => PortalNavigator.go(context, '/diary'),
-                  ),
-                  _ModuleCard(
-                    title: 'Schemes of Work',
-                    subtitle: 'Strands, topics & lesson targets',
-                    icon: Icons.account_tree_outlined,
-                    color: const Color(0xFF8B5CF6),
-                    onTap: () => PortalNavigator.go(context, '/schemes'),
-                  ),
-                  _ModuleCard(
-                    title: 'Assessments',
-                    subtitle: 'Topic mastery & learner scores',
-                    icon: Icons.grading_outlined,
-                    color: const Color(0xFFF59E0B),
-                    onTap: () => PortalNavigator.go(context, '/assessments'),
-                  ),
-                  _ModuleCard(
-                    title: 'Lesson Plans',
-                    subtitle: 'Scheduled lesson notes & reflections',
-                    icon: Icons.edit_calendar_outlined,
-                    color: const Color(0xFFEC4899),
-                    onTap: () => PortalNavigator.go(context, '/lessons'),
-                  ),
-                  _ModuleCard(
-                    title: 'Timetable Hub',
-                    subtitle: 'Period schedule & room conflicts',
-                    icon: Icons.schedule_outlined,
-                    color: const Color(0xFF06B6D4),
-                    onTap: () => PortalNavigator.go(context, '/timetable'),
-                  ),
-                  _ModuleCard(
-                    title: 'Class Register',
-                    subtitle: 'Attendance roll call & uniform checks',
-                    icon: Icons.fact_check_outlined,
-                    color: const Color(0xFF3B82F6),
-                    onTap: () => PortalNavigator.go(context, '/register'),
-                  ),
-                  if (role == PortalRole.admin) ...[
-                    _ModuleCard(
-                      title: 'Coverage & Audit',
-                      subtitle: 'Teacher <-> Class matrix, charts & audit log',
-                      icon: Icons.analytics_outlined,
-                      color: const Color(0xFF6366F1),
-                      onTap: () => PortalNavigator.go(context, '/coverage'),
-                    ),
-                    _ModuleCard(
-                      title: 'Parents & Zones',
-                      subtitle: 'Guardian households, zones & engagement',
-                      icon: Icons.family_restroom_outlined,
-                      color: const Color(0xFF0EA5E9),
-                      onTap: () => PortalNavigator.go(context, '/parents'),
-                    ),
-                    _ModuleCard(
-                      title: 'Classrooms',
-                      subtitle: 'Class teacher, pie/bar/candlestick charts',
-                      icon: Icons.class_outlined,
-                      color: const Color(0xFF14B8A6),
-                      onTap: () => PortalNavigator.go(context, '/classrooms'),
-                    ),
-                    _ModuleCard(
-                      title: 'Custom Fields & Layout',
-                      subtitle: 'Custom fields & learner profile sections',
-                      icon: Icons.tune_outlined,
-                      color: const Color(0xFF64748B),
-                      onTap: () => PortalNavigator.go(context, '/schema'),
-                    ),
-                  ],
-                ],
+                }).toList(),
               ),
             ],
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 }
 
-class _KpiCard extends StatelessWidget {
-  const _KpiCard({
+class _AttentionTile extends StatelessWidget {
+  const _AttentionTile({
     required this.title,
-    required this.value,
-    required this.icon,
-    required this.color,
-    required this.width,
+    required this.detail,
+    required this.actionLabel,
+    required this.isWarning,
+    required this.onTap,
   });
 
   final String title;
-  final String value;
-  final IconData icon;
-  final Color color;
-  final double width;
+  final String detail;
+  final String actionLabel;
+  final bool isWarning;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     return Container(
-      width: width,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        color: p.surfaceSubtle,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: p.border),
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 24),
+          Icon(
+            isWarning ? Icons.error_outline : Icons.check_circle_outline,
+            size: 18,
+            color: isWarning ? p.warning : p.success,
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: Color(0xFF64748B),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0F172A),
-                  ),
+                  detail,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: p.textSecondary),
                 ),
               ],
             ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(
+            onPressed: onTap,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: p.primary,
+              side: BorderSide(color: p.primarySoftBorder),
+              backgroundColor: p.surface,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            ),
+            child: Text(actionLabel, style: const TextStyle(fontSize: 12)),
           ),
         ],
       ),
@@ -1228,107 +1718,35 @@ class _KpiCard extends StatelessWidget {
   }
 }
 
-class _ModuleCard extends StatelessWidget {
-  const _ModuleCard({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.color,
-    required this.onTap,
+class _ChildMetric extends StatelessWidget {
+  const _ChildMetric({
+    required this.label,
+    required this.value,
+    this.valueColor,
   });
 
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: color, size: 22),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF0F172A),
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF64748B),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            const Icon(
-              Icons.arrow_forward_ios,
-              size: 14,
-              color: Color(0xFF94A3B8),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.label, this.isWarning = false});
   final String label;
-  final bool isWarning;
+  final String value;
+  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: isWarning ? const Color(0xFFFEF3C7) : const Color(0xFFECFDF5),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: isWarning ? const Color(0xFFFDE68A) : const Color(0xFFA7F3D0),
+    final p = context.schola;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TextStyle(fontSize: 11, color: p.textMuted)),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: valueColor ?? p.textPrimary,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: isWarning ? const Color(0xFF92400E) : const Color(0xFF047857),
-        ),
-      ),
+      ],
     );
   }
 }

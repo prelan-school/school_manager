@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
@@ -18,8 +19,15 @@ class AdminParentsPage extends ConsumerStatefulWidget {
 
 class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
     with BusyActionMixin {
+  final TextEditingController _searchCtrl = TextEditingController();
   String _search = '';
   String _selectedParentKey = 'all';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _openLocationDialog({LocationEntity? existing}) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
@@ -31,111 +39,129 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: Text(
-            existing == null ? 'Add Catchment / Bus Zone' : 'Edit Zone',
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Location Name * (e.g. Lavington)',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: zoneCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Route / Zone Label',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: notesCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Pickup / Drop-off Notes',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                if (error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    error!,
-                    style: const TextStyle(
-                      color: Color(0xFFDC2626),
-                      fontSize: 12,
+        builder: (ctx, setModalState) {
+          final dp = ctx.schola;
+          return AlertDialog(
+            title: Text(
+              existing == null ? 'Add Catchment / Bus Zone' : 'Edit Zone',
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Location Name * (e.g. Lavington)',
                     ),
                   ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: isSubmitting
-                  ? null
-                  : () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: isSubmitting
-                  ? null
-                  : () async {
-                      setModalState(() {
-                        error = null;
-                        isSubmitting = true;
-                      });
-                      final err = await ref
-                          .read(schoolEcsProvider.notifier)
-                          .upsertLocation(
-                            LocationEntity(
-                              id:
-                                  existing?.id ??
-                                  'loc_${DateTime.now().millisecondsSinceEpoch}',
-                              name: nameCtrl.text,
-                              zone: zoneCtrl.text,
-                              notes: notesCtrl.text,
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: zoneCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Route / Zone Label',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: notesCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Pickup / Drop-off Notes',
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: dp.dangerSoftBg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: dp.dangerBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.error_outline, size: 16, color: dp.danger),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              error!,
+                              style: TextStyle(color: dp.danger, fontSize: 12),
                             ),
-                          );
-                      if (err != null) {
-                        setModalState(() {
-                          isSubmitting = false;
-                          error = err;
-                        });
-                        return;
-                      }
-                      if (dialogCtx.mounted) {
-                        Navigator.of(dialogCtx).pop();
-                      }
-                      if (mounted) {
-                        showActionSnackBar(
-                          context,
-                          kind: ActionFeedbackKind.success,
-                          message: existing == null
-                              ? 'Catchment zone "${nameCtrl.text.trim()}" added.'
-                              : 'Catchment zone "${nameCtrl.text.trim()}" updated.',
-                        );
-                      }
-                    },
-              child: Text(isSubmitting ? 'Saving...' : 'Save Zone'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        if (nameCtrl.text.trim().isEmpty) {
+                          setModalState(
+                            () => error = 'Zone / location name is required.',
+                          );
+                          return;
+                        }
+                        setModalState(() {
+                          error = null;
+                          isSubmitting = true;
+                        });
+                        final err = await ref
+                            .read(schoolEcsProvider.notifier)
+                            .upsertLocation(
+                              LocationEntity(
+                                id:
+                                    existing?.id ??
+                                    'loc_${DateTime.now().millisecondsSinceEpoch}',
+                                name: nameCtrl.text,
+                                zone: zoneCtrl.text,
+                                notes: notesCtrl.text,
+                              ),
+                            );
+                        if (err != null) {
+                          setModalState(() {
+                            isSubmitting = false;
+                            error = err;
+                          });
+                          return;
+                        }
+                        if (dialogCtx.mounted) {
+                          Navigator.of(dialogCtx).pop();
+                        }
+                        if (mounted) {
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.success,
+                            message: existing == null
+                                ? 'Catchment zone "${nameCtrl.text.trim()}" added.'
+                                : 'Catchment zone "${nameCtrl.text.trim()}" updated.',
+                          );
+                        }
+                      },
+                child: Text(isSubmitting ? 'Saving...' : 'Save Zone'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     final ecs = ref.watch(schoolEcsProvider);
     final families = ref.watch(parentSummariesProvider);
 
@@ -162,177 +188,160 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
         ? 100
         : ((totalSigned / totalDiary) * 100).round();
 
-    return ListView(
-      padding: const EdgeInsets.all(20),
+    return ScholaPageContainer(
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Parents, Households & Catchment Zones',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-                ),
-                Text(
-                  'Inspect guardian accounts, transport zones, linked children, and engagement.',
-                  style: TextStyle(fontSize: 13, color: Color(0xFF475569)),
-                ),
-              ],
+        ScholaSectionHeader(
+          title: 'Parents, Households & Catchment Zones',
+          subtitle:
+              'Inspect guardian accounts, transport zones, linked children, and engagement.',
+          actions: [
+            OutlinedButton.icon(
+              onPressed: isBusy ? null : () => _openLocationDialog(),
+              icon: const Icon(Icons.add_location_alt_outlined, size: 16),
+              label: const Text('Add Zone'),
             ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.tonalIcon(
-                  onPressed: isBusy ? null : () => _openLocationDialog(),
-                  icon: const Icon(Icons.add_location_alt_outlined, size: 16),
-                  label: const Text('Add Zone'),
+            SizedBox(
+              width: 240,
+              child: TextField(
+                controller: _searchCtrl,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  hintText: 'Search parent, phone, or child...',
+                  suffixIcon: _search.isNotEmpty
+                      ? IconButton(
+                          tooltip: 'Clear search',
+                          icon: const Icon(Icons.close, size: 16),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _search = '');
+                          },
+                        )
+                      : null,
                 ),
-                SizedBox(
-                  width: 240,
-                  child: TextField(
-                    decoration: const InputDecoration(
-                      hintText: 'Search parent, phone, or child...',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    onChanged: (val) => setState(() => _search = val),
+                onChanged: (val) => setState(() => _search = val),
+              ),
+            ),
+            SizedBox(
+              width: 210,
+              child: DropdownButtonFormField<String>(
+                key: ValueKey((
+                  'dd_1',
+                  families.any((f) => f.parentKey == _selectedParentKey)
+                      ? _selectedParentKey
+                      : 'all',
+                )),
+                initialValue:
+                    families.any((f) => f.parentKey == _selectedParentKey)
+                    ? _selectedParentKey
+                    : 'all',
+                isExpanded: true,
+                items: [
+                  const DropdownMenuItem(
+                    value: 'all',
+                    child: Text('All Parents', overflow: TextOverflow.ellipsis),
                   ),
-                ),
-                SizedBox(
-                  width: 210,
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey((
-                      'dd_1',
-                      families.any((f) => f.parentKey == _selectedParentKey)
-                          ? _selectedParentKey
-                          : 'all',
-                    )),
-                    initialValue:
-                        families.any((f) => f.parentKey == _selectedParentKey)
-                        ? _selectedParentKey
-                        : 'all',
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
-                      isDense: true,
+                  ...families.map(
+                    (f) => DropdownMenuItem(
+                      value: f.parentKey,
+                      child: Text(
+                        f.parentName,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: 'all',
-                        child: Text(
-                          'All Parents',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      ...families.map(
-                        (f) => DropdownMenuItem(
-                          value: f.parentKey,
-                          child: Text(
-                            f.parentName,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        setState(() {
-                          _selectedParentKey = v;
-                        });
-                      }
-                    },
                   ),
-                ),
-              ],
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() {
+                      _selectedParentKey = v;
+                    });
+                  }
+                },
+              ),
             ),
           ],
         ),
         const SizedBox(height: 16),
         LayoutBuilder(
           builder: (ctx, constraints) {
-            final cards = [
-              _FamilyKpi(
-                label: 'Registered Guardians',
-                value: '${families.length} Parents',
-                color: const Color(0xFF2563EB),
-              ),
-              _FamilyKpi(
-                label: 'Linked Learners',
-                value: '$totalChildren Children',
-                color: const Color(0xFF10B981),
-              ),
-              _FamilyKpi(
-                label: 'Multi-Child Families',
-                value:
-                    '${families.where((f) => f.children.length > 1).length} Households',
-                color: const Color(0xFF7C3AED),
-              ),
-              _FamilyKpi(
-                label: 'Diary Sign-Off Rate',
-                value: '$overallAckRate% ($totalSigned/$totalDiary)',
-                color: const Color(0xFFF59E0B),
-              ),
-            ];
-            if (constraints.maxWidth >= 700) {
-              return Row(
-                children: [
-                  for (var i = 0; i < cards.length; i++) ...[
-                    Expanded(child: cards[i]),
-                    if (i < cards.length - 1) const SizedBox(width: 12),
-                  ],
-                ],
-              );
-            }
-            return Column(
+            final width = constraints.maxWidth;
+            final cols = width >= 920 ? 4 : (width >= 520 ? 2 : 1);
+            final tileWidth = (width - (cols - 1) * 12) / cols;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
               children: [
-                Row(
-                  children: [
-                    Expanded(child: cards[0]),
-                    const SizedBox(width: 10),
-                    Expanded(child: cards[1]),
-                  ],
+                SizedBox(
+                  width: tileWidth,
+                  child: ScholaKpiCard(
+                    label: 'Registered Guardians',
+                    value: '${families.length} Parents',
+                    icon: Icons.family_restroom_outlined,
+                    accentColor: p.primary,
+                    softBgColor: p.primarySoftBg,
+                  ),
                 ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(child: cards[2]),
-                    const SizedBox(width: 10),
-                    Expanded(child: cards[3]),
-                  ],
+                SizedBox(
+                  width: tileWidth,
+                  child: ScholaKpiCard(
+                    label: 'Linked Learners',
+                    value: '$totalChildren Children',
+                    icon: Icons.groups_outlined,
+                    accentColor: p.success,
+                    softBgColor: p.successSoftBg,
+                  ),
+                ),
+                SizedBox(
+                  width: tileWidth,
+                  child: ScholaKpiCard(
+                    label: 'Multi-Child Families',
+                    value:
+                        '${families.where((f) => f.children.length > 1).length} Households',
+                    icon: Icons.home_outlined,
+                    accentColor: p.indigo,
+                    softBgColor: p.indigoSoftBg,
+                  ),
+                ),
+                SizedBox(
+                  width: tileWidth,
+                  child: ScholaKpiCard(
+                    label: 'Diary Sign-Off Rate',
+                    value: '$overallAckRate% ($totalSigned/$totalDiary)',
+                    icon: Icons.fact_check_outlined,
+                    accentColor: p.warning,
+                    softBgColor: p.warningSoftBg,
+                  ),
                 ),
               ],
             );
           },
         ),
         const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+        ScholaCollapsibleSection(
+          icon: Icons.route_outlined,
+          title: 'Transport & Catchment Zones',
+          subtitle:
+              'Pickup and neighborhood catchment areas linked to enrolled learners.',
+          badgeText: '${ecs.locations.length} Zones',
+          initiallyExpanded: true,
+          trailing: OutlinedButton.icon(
+            onPressed: isBusy ? null : () => _openLocationDialog(),
+            icon: const Icon(Icons.add_location_alt_outlined, size: 15),
+            label: const Text('Add Zone'),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Transport & Catchment Zones',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              if (ecs.locations.isEmpty)
-                const Text(
-                  'No catchment zones configured yet. Use "Add Zone" above to create one.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          child: ecs.locations.isEmpty
+              ? ScholaEmptyState(
+                  icon: Icons.add_location_alt_outlined,
+                  title: 'No catchment zones configured',
+                  message:
+                      'Add transport or neighborhood zones to organize school pickup routes.',
+                  action: OutlinedButton.icon(
+                    onPressed: isBusy ? null : () => _openLocationDialog(),
+                    icon: const Icon(Icons.add, size: 15),
+                    label: const Text('Add First Zone'),
+                  ),
                 )
-              else
-                Wrap(
+              : Wrap(
                   spacing: 10,
                   runSpacing: 10,
                   children: ecs.locations.map((loc) {
@@ -340,12 +349,12 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                         .where((l) => l.locationId == loc.id)
                         .length;
                     return Container(
-                      width: 250,
+                      width: 255,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
+                        color: p.surfaceSubtle,
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                        border: Border.all(color: p.border),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -355,14 +364,19 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                               Expanded(
                                 child: Text(
                                   loc.name,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
                                   ),
                                 ),
                               ),
                               IconButton(
-                                icon: const Icon(Icons.edit_outlined, size: 16),
+                                icon: Icon(
+                                  Icons.edit_outlined,
+                                  size: 16,
+                                  color: p.textSecondary,
+                                ),
                                 constraints: const BoxConstraints(),
                                 padding: EdgeInsets.zero,
                                 onPressed: isBusy
@@ -371,10 +385,10 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                               ),
                               const SizedBox(width: 6),
                               IconButton(
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.archive_outlined,
                                   size: 16,
-                                  color: Color(0xFFB45309),
+                                  color: p.warning,
                                 ),
                                 tooltip: 'Archive Zone',
                                 constraints: const BoxConstraints(),
@@ -391,7 +405,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                                               archiveCollection:
                                                   'archived_locations',
                                               impactSummary:
-                                                  'Clears pickup zone link for $learnerCount learner${learnerCount == 1 ? '' : 's'} and moves "${loc.name}" to archived_locations.',
+                                                  'Clears pickup zone link for $learnerCount learner${learnerCount == 1 ? '' : 's'} and moves "${loc.name}" to the Archive Vault.',
                                             );
                                         if (reason == null ||
                                             !context.mounted) {
@@ -416,19 +430,20 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                               ),
                             ],
                           ),
+                          const SizedBox(height: 4),
                           Text(
                             '${loc.zone} · $learnerCount learner${learnerCount == 1 ? '' : 's'}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
-                              color: Color(0xFF475569),
+                              color: p.textSecondary,
                             ),
                           ),
                           if (loc.notes.isNotEmpty)
                             Text(
                               loc.notes,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
-                                color: Color(0xFF64748B),
+                                color: p.textMuted,
                               ),
                             ),
                         ],
@@ -436,263 +451,226 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                     );
                   }).toList(),
                 ),
-            ],
+        ),
+        const SizedBox(height: 16),
+        if (filtered.isEmpty)
+          ScholaEmptyState(
+            icon: Icons.family_restroom_outlined,
+            title: families.isEmpty
+                ? 'No parent households registered'
+                : 'No matching households',
+            message: families.isEmpty
+                ? 'Enroll learners with guardian contact details in School Setup.'
+                : 'Try adjusting your search query or guardian dropdown filter.',
+            action: (_search.trim().isNotEmpty || _selectedParentKey != 'all')
+                ? OutlinedButton.icon(
+                    onPressed: () {
+                      _searchCtrl.clear();
+                      setState(() {
+                        _search = '';
+                        _selectedParentKey = 'all';
+                      });
+                    },
+                    icon: const Icon(Icons.filter_alt_off_outlined, size: 15),
+                    label: const Text('Reset Filters'),
+                  )
+                : null,
+          )
+        else ...[
+          GranularBarChart(
+            title: 'Family Engagement: Avg Mastery vs Diary Ack % (Bar Chart)',
+            subtitle:
+                'Compares average learner mastery score and diary acknowledgment across guardians.',
+            primaryLabel: 'Avg Mastery %',
+            secondaryLabel: 'Diary Signed %',
+            primaryColor: const Color(0xFF2563EB),
+            secondaryColor: const Color(0xFF10B981),
+            maxY: 100,
+            unitSuffix: '%',
+            data: filtered
+                .map(
+                  (f) => MetricBarDatum(
+                    label: f.parentName.split(' ').first,
+                    primaryValue: (f.averageScore ?? 0).toDouble(),
+                    secondaryValue: f.diaryAckRate.toDouble(),
+                  ),
+                )
+                .toList(),
           ),
-        ),
-        const SizedBox(height: 16),
-        GranularBarChart(
-          title: 'Family Engagement: Avg Mastery vs Diary Ack % (Bar Chart)',
-          subtitle:
-              'Compares average learner mastery score and diary acknowledgment across guardians.',
-          primaryLabel: 'Avg Mastery %',
-          secondaryLabel: 'Diary Signed %',
-          primaryColor: const Color(0xFF2563EB),
-          secondaryColor: const Color(0xFF10B981),
-          maxY: 100,
-          unitSuffix: '%',
-          data: filtered
-              .map(
-                (f) => MetricBarDatum(
-                  label: f.parentName.split(' ').first,
-                  primaryValue: (f.averageScore ?? 0).toDouble(),
-                  secondaryValue: f.diaryAckRate.toDouble(),
-                ),
-              )
-              .toList(),
-        ),
-        const SizedBox(height: 16),
-        ...filtered.map((family) {
-          return Container(
-            margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          family.parentName,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
+          const SizedBox(height: 16),
+          ...filtered.map((family) {
+            return ScholaCard(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            family.parentName,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${family.parentEmail} · ${family.guardianPhone}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF64748B),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${family.parentEmail} · ${family.guardianPhone}',
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          ScholaBadge(
+                            label: '${family.children.length} Child(ren)',
+                            foreground: p.primary,
+                            background: p.primarySoftBg,
+                            borderColor: p.primarySoftBorder,
+                          ),
+                          ScholaBadge(
+                            label:
+                                'Mastery: ${family.averageScore != null ? '${family.averageScore}%' : '—'}',
+                            foreground: p.success,
+                            background: p.successSoftBg,
+                            borderColor: p.successBorder,
+                          ),
+                          ScholaBadge(
+                            label:
+                                'Diary Signed: ${family.diarySigned}/${family.diaryTotal}',
+                            foreground: p.warning,
+                            background: p.warningSoftBg,
+                            borderColor: p.warningBorder,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 22),
+                  Text(
+                    'Linked Children & Classroom Analytics',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
                     ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        _BadgePill(
-                          label: '${family.children.length} Child(ren)',
-                          color: const Color(0xFF2563EB),
-                        ),
-                        _BadgePill(
-                          label:
-                              'Mastery: ${family.averageScore != null ? '${family.averageScore}%' : '—'}',
-                          color: const Color(0xFF10B981),
-                        ),
-                        _BadgePill(
-                          label:
-                              'Diary Signed: ${family.diarySigned}/${family.diaryTotal}',
-                          color: const Color(0xFFF59E0B),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const Divider(height: 22),
-                const Text(
-                  'Linked Children & Classroom Analytics',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 10),
-                ...family.children.map((child) {
-                  final cls = ecs.classrooms
-                      .where((c) => c.id == child.classroomId)
-                      .firstOrNull;
-                  final loc = child.locationId == null
-                      ? null
-                      : ecs.locations
-                            .where((z) => z.id == child.locationId)
-                            .firstOrNull;
-                  final classTeacher = cls?.classTeacherId == null
-                      ? null
-                      : ecs.teachers
-                            .where((t) => t.id == cls!.classTeacherId)
-                            .firstOrNull;
-                  final report = LearnerLongitudinalSystem.buildReport(
-                    ecs,
-                    child.id,
-                    PortalRole.admin,
-                    const LearnerTimeframe(
-                      preset: TimeframePreset.sinceRegistration,
-                    ),
-                  );
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 10,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${child.name} (${child.admissionNo})',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
+                  ),
+                  const SizedBox(height: 10),
+                  ...family.children.map((child) {
+                    final cls = ecs.classrooms
+                        .where((c) => c.id == child.classroomId)
+                        .firstOrNull;
+                    final loc = child.locationId == null
+                        ? null
+                        : ecs.locations
+                              .where((z) => z.id == child.locationId)
+                              .firstOrNull;
+                    final classTeacher = cls?.classTeacherId == null
+                        ? null
+                        : ecs.teachers
+                              .where((t) => t.id == cls!.classTeacherId)
+                              .firstOrNull;
+                    final report = LearnerLongitudinalSystem.buildReport(
+                      ecs,
+                      child.id,
+                      PortalRole.admin,
+                      const LearnerTimeframe(
+                        preset: TimeframePreset.sinceRegistration,
+                      ),
+                    );
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: p.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 10,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${child.name} (${child.admissionNo})',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.textPrimary,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${cls?.name ?? child.classroomId}${loc != null ? ' · ${loc.name}' : ''} · Class Teacher: ${classTeacher?.name ?? 'Unassigned'}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Color(0xFF475569),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${cls?.name ?? child.classroomId}${loc != null ? ' · ${loc.name}' : ''} · Class Teacher: ${classTeacher?.name ?? 'Unassigned'}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: p.textSecondary,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Avg Score: ${report?.averageScore != null ? '${report!.averageScore}%' : '—'} · Attendance: ${report?.attendanceRate != null ? '${report!.attendanceRate}%' : '—'} · Assessments: ${report?.assessments.length ?? 0} · Diary: ${report?.diary.length ?? 0}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xFF64748B),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Avg Score: ${report?.averageScore != null ? '${report!.averageScore}%' : '—'} · Attendance: ${report?.attendanceRate != null ? '${report!.attendanceRate}%' : '—'} · Assessments: ${report?.assessments.length ?? 0} · Diary: ${report?.diary.length ?? 0}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: p.textMuted,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            if (cls != null)
-                              OutlinedButton.icon(
+                            ],
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              if (cls != null)
+                                OutlinedButton.icon(
+                                  onPressed: () => PortalNavigator.go(
+                                    context,
+                                    '/classrooms/${cls.id}',
+                                  ),
+                                  icon: const Icon(
+                                    Icons.analytics_outlined,
+                                    size: 15,
+                                  ),
+                                  label: const Text('Class Analytics'),
+                                ),
+                              FilledButton.icon(
                                 onPressed: () => PortalNavigator.go(
                                   context,
-                                  '/classrooms/${cls.id}',
+                                  '/learners/${child.id}',
                                 ),
-                                icon: const Icon(
-                                  Icons.analytics_outlined,
-                                  size: 15,
-                                ),
-                                label: const Text('Class Analytics'),
+                                icon: const Icon(Icons.person_search, size: 15),
+                                label: const Text('Learner Charts'),
                               ),
-                            FilledButton.icon(
-                              onPressed: () => PortalNavigator.go(
-                                context,
-                                '/learners/${child.id}',
-                              ),
-                              icon: const Icon(Icons.person_search, size: 15),
-                              label: const Text('Learner Charts'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              ],
-            ),
-          );
-        }),
-      ],
-    );
-  }
-}
-
-class _FamilyKpi extends StatelessWidget {
-  const _FamilyKpi({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final String label;
-  final String value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
-          ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            );
+          }),
         ],
-      ),
-    );
-  }
-}
-
-class _BadgePill extends StatelessWidget {
-  const _BadgePill({required this.label, required this.color});
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: color,
-        ),
-      ),
+      ],
     );
   }
 }

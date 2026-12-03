@@ -1,8 +1,10 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/app_theme.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/widgets/action_feedback.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../auth/domain/auth_user.dart';
 
@@ -34,90 +36,49 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: Text(
-            existing == null
-                ? 'Invite / Pre-Provision User & Guardians'
-                : 'Edit User & Guardian Links',
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    controller: emailCtrl,
-                    enabled: existing == null,
-                    decoration: const InputDecoration(
-                      labelText: 'Email Address *',
-                      border: OutlineInputBorder(),
-                      isDense: true,
+        builder: (ctx, setModalState) {
+          final p = ctx.schola;
+          return AlertDialog(
+            title: Text(
+              existing == null
+                  ? 'Invite / Pre-Provision User & Guardians'
+                  : 'Edit User & Guardian Links',
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: emailCtrl,
+                      enabled: existing == null,
+                      decoration: const InputDecoration(
+                        labelText: 'Email Address *',
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Display Name *',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<PortalRole>(
-                    key: ValueKey(('dd_37', role)),
-                    initialValue: role,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Portal Role',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: PortalRole.values
-                        .map(
-                          (r) => DropdownMenuItem(
-                            value: r,
-                            child: Text(
-                              r.label,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setModalState(() {
-                          role = v;
-                        });
-                      }
-                    },
-                  ),
-                  if (role != PortalRole.parent && ecs.teachers.isNotEmpty) ...[
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey((
-                        'dd_38',
-                        ecs.teachers.any((t) => t.id == teacherId)
-                            ? teacherId
-                            : ecs.teachers.first.id,
-                      )),
-                      initialValue: ecs.teachers.any((t) => t.id == teacherId)
-                          ? teacherId
-                          : ecs.teachers.first.id,
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Display Name *',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<PortalRole>(
+                      key: ValueKey(('dd_37', role)),
+                      initialValue: role,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Linked Teacher Profile',
-                        border: OutlineInputBorder(),
-                        isDense: true,
+                        labelText: 'Portal Role',
                       ),
-                      items: ecs.teachers
+                      items: PortalRole.values
                           .map(
-                            (t) => DropdownMenuItem(
-                              value: t.id,
+                            (r) => DropdownMenuItem(
+                              value: r,
                               child: Text(
-                                t.name,
+                                r.label,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -126,123 +87,162 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                       onChanged: (v) {
                         if (v != null) {
                           setModalState(() {
-                            teacherId = v;
+                            role = v;
                           });
                         }
                       },
                     ),
-                  ],
-                  if (role == PortalRole.parent) ...[
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Linked Learners (Multi-Child Guardian Access)',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    ...ecs.learners.map(
-                      (l) => CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: Text(
-                          '${l.name} (${l.admissionNo})',
-                          style: const TextStyle(fontSize: 13),
+                    if (role != PortalRole.parent &&
+                        ecs.teachers.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        key: ValueKey((
+                          'dd_38',
+                          ecs.teachers.any((t) => t.id == teacherId)
+                              ? teacherId
+                              : ecs.teachers.first.id,
+                        )),
+                        initialValue: ecs.teachers.any((t) => t.id == teacherId)
+                            ? teacherId
+                            : ecs.teachers.first.id,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Linked Teacher Profile',
                         ),
-                        value: linkedIds.contains(l.id),
-                        onChanged: (checked) {
-                          setModalState(() {
-                            if (checked ?? false) {
-                              linkedIds.add(l.id);
-                            } else {
-                              linkedIds.remove(l.id);
-                            }
-                          });
+                        items: ecs.teachers
+                            .map(
+                              (t) => DropdownMenuItem(
+                                value: t.id,
+                                child: Text(
+                                  t.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setModalState(() {
+                              teacherId = v;
+                            });
+                          }
                         },
                       ),
-                    ),
-                  ],
-                  if (!firebaseReady) ...[
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Demo preview mode: Firestore writes activate once Firebase is configured.',
-                      style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                    ),
-                  ],
-                  if (error != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      error!,
-                      style: const TextStyle(
-                        color: Color(0xFFDC2626),
-                        fontSize: 12,
+                    ],
+                    if (role == PortalRole.parent) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'Linked Learners (Multi-Child Guardian Access)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 4),
+                      ...ecs.learners.map(
+                        (l) => CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: Text(
+                            '${l.name} (${l.admissionNo})',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          value: linkedIds.contains(l.id),
+                          onChanged: (checked) {
+                            setModalState(() {
+                              if (checked ?? false) {
+                                linkedIds.add(l.id);
+                              } else {
+                                linkedIds.remove(l.id);
+                              }
+                            });
+                          },
+                        ),
+                      ),
+                    ],
+                    if (!firebaseReady) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Cloud sync is currently unavailable. Try again once connected.',
+                        style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                      ),
+                    ],
+                    if (error != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        error!,
+                        style: TextStyle(color: p.danger, fontSize: 12),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (!emailCtrl.text.contains('@') ||
-                    nameCtrl.text.trim().isEmpty) {
-                  setModalState(
-                    () => error = 'Enter a valid email and display name.',
-                  );
-                  return;
-                }
-                if (firebaseReady) {
-                  await FirebaseAuthRepository(
-                    FirebaseAuth.instance,
-                    ref.read(activeFirestoreProvider),
-                  ).createOrUpdateUserRecord(
-                    uid: existing?.uid,
-                    email: emailCtrl.text,
-                    displayName: nameCtrl.text,
-                    role: role,
-                    teacherId: role == PortalRole.parent ? null : teacherId,
-                    linkedLearnerIds: role == PortalRole.parent
-                        ? linkedIds.toList()
-                        : const [],
-                  );
-                } else {
-                  ref
-                      .read(localAuthAccountsProvider.notifier)
-                      .updateUser(
-                        uid: existing?.uid,
-                        email: emailCtrl.text,
-                        displayName: nameCtrl.text,
-                        role: role,
-                        teacherId: role == PortalRole.parent ? null : teacherId,
-                        linkedLearnerIds: role == PortalRole.parent
-                            ? linkedIds.toList()
-                            : const [],
-                      );
-                }
-                if (dialogCtx.mounted) {
-                  Navigator.of(dialogCtx).pop();
-                }
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Saved user & guardian links for ${emailCtrl.text.trim()}.',
-                      ),
-                    ),
-                  );
-                }
-              },
-              child: const Text('Save Account'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  if (!emailCtrl.text.contains('@') ||
+                      nameCtrl.text.trim().isEmpty) {
+                    setModalState(
+                      () => error = 'Enter a valid email and display name.',
+                    );
+                    return;
+                  }
+                  if (firebaseReady) {
+                    await FirebaseAuthRepository(
+                      FirebaseAuth.instance,
+                      ref.read(activeFirestoreProvider),
+                    ).createOrUpdateUserRecord(
+                      uid: existing?.uid,
+                      email: emailCtrl.text,
+                      displayName: nameCtrl.text,
+                      role: role,
+                      teacherId: role == PortalRole.parent ? null : teacherId,
+                      linkedLearnerIds: role == PortalRole.parent
+                          ? linkedIds.toList()
+                          : const [],
+                    );
+                  } else {
+                    ref
+                        .read(localAuthAccountsProvider.notifier)
+                        .updateUser(
+                          uid: existing?.uid,
+                          email: emailCtrl.text,
+                          displayName: nameCtrl.text,
+                          role: role,
+                          teacherId: role == PortalRole.parent
+                              ? null
+                              : teacherId,
+                          linkedLearnerIds: role == PortalRole.parent
+                              ? linkedIds.toList()
+                              : const [],
+                        );
+                  }
+                  if (dialogCtx.mounted) {
+                    Navigator.of(dialogCtx).pop();
+                  }
+                  if (mounted) {
+                    showActionSnackBar(
+                      context,
+                      kind: ActionFeedbackKind.success,
+                      message:
+                          'Saved user & guardian links for ${emailCtrl.text.trim()}.',
+                    );
+                  }
+                },
+                child: const Text('Save Account'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -273,241 +273,245 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: Text(
-            existing == null
-                ? 'Register New Component Field'
-                : 'Edit Component Field',
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DropdownButtonFormField<EntityType>(
-                    key: ValueKey(('dd_39', target)),
-                    initialValue: target,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Target Entity Type',
-                      border: OutlineInputBorder(),
-                      isDense: true,
+        builder: (ctx, setModalState) {
+          final p = ctx.schola;
+          return AlertDialog(
+            title: Text(
+              existing == null ? 'Register Custom Field' : 'Edit Custom Field',
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<EntityType>(
+                      key: ValueKey(('dd_39', target)),
+                      initialValue: target,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Target Record Type',
+                      ),
+                      items: EntityType.values
+                          .map(
+                            (e) => DropdownMenuItem(
+                              value: e,
+                              child: Text(
+                                e.key,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setModalState(() {
+                            target = v;
+                          });
+                        }
+                      },
                     ),
-                    items: EntityType.values
-                        .map(
-                          (e) => DropdownMenuItem(
-                            value: e,
-                            child: Text(e.key, overflow: TextOverflow.ellipsis),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setModalState(() {
-                          target = v;
-                        });
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: labelCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Field Label *',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<DynamicFieldType>(
-                    key: ValueKey(('dd_40', type)),
-                    initialValue: type,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Data Type',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: DynamicFieldType.values
-                        .map(
-                          (t) => DropdownMenuItem(
-                            value: t,
-                            child: Text(t.key, overflow: TextOverflow.ellipsis),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setModalState(() {
-                          type = v;
-                        });
-                      }
-                    },
-                  ),
-                  if (type == DynamicFieldType.select) ...[
                     const SizedBox(height: 12),
                     TextField(
-                      controller: optionsCtrl,
+                      controller: labelCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Options (comma-separated) *',
-                        border: OutlineInputBorder(),
-                        isDense: true,
+                        labelText: 'Field Label *',
                       ),
                     ),
-                  ],
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: descCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Description',
-                      border: OutlineInputBorder(),
-                      isDense: true,
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<DynamicFieldType>(
+                      key: ValueKey(('dd_40', type)),
+                      initialValue: type,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Data Type'),
+                      items: DynamicFieldType.values
+                          .map(
+                            (t) => DropdownMenuItem(
+                              value: t,
+                              child: Text(
+                                t.key,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setModalState(() {
+                            type = v;
+                          });
+                        }
+                      },
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text('Required field'),
-                    value: requiredField,
-                    onChanged: (v) =>
-                        setModalState(() => requiredField = v ?? false),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text('Visible to Teacher'),
-                    value: teacherVisible,
-                    onChanged: (v) =>
-                        setModalState(() => teacherVisible = v ?? true),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text('Visible to Parent'),
-                    value: parentVisible,
-                    onChanged: (v) =>
-                        setModalState(() => parentVisible = v ?? true),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text('Editable by Teacher'),
-                    value: teacherEditable,
-                    onChanged: (v) =>
-                        setModalState(() => teacherEditable = v ?? true),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text('Editable by Parent'),
-                    value: parentEditable,
-                    onChanged: (v) =>
-                        setModalState(() => parentEditable = v ?? false),
-                  ),
-                  if (error != null) ...[
+                    if (type == DynamicFieldType.select) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: optionsCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Options (comma-separated) *',
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: descCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Description',
+                      ),
+                    ),
                     const SizedBox(height: 8),
-                    Text(
-                      error!,
-                      style: const TextStyle(
-                        color: Color(0xFFDC2626),
-                        fontSize: 12,
-                      ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('Required field'),
+                      value: requiredField,
+                      onChanged: (v) =>
+                          setModalState(() => requiredField = v ?? false),
                     ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('Visible to Teacher'),
+                      value: teacherVisible,
+                      onChanged: (v) =>
+                          setModalState(() => teacherVisible = v ?? true),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('Visible to Parent'),
+                      value: parentVisible,
+                      onChanged: (v) =>
+                          setModalState(() => parentVisible = v ?? true),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('Editable by Teacher'),
+                      value: teacherEditable,
+                      onChanged: (v) =>
+                          setModalState(() => teacherEditable = v ?? true),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('Editable by Parent'),
+                      value: parentEditable,
+                      onChanged: (v) =>
+                          setModalState(() => parentEditable = v ?? false),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        error!,
+                        style: TextStyle(color: p.danger, fontSize: 12),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final key = slugifyFieldKey(labelCtrl.text);
-                if (key.isEmpty) {
-                  setModalState(() => error = 'Enter a valid field label.');
-                  return;
-                }
-                final parsedOptions = type == DynamicFieldType.select
-                    ? optionsCtrl.text
-                          .split(',')
-                          .map((o) => o.trim())
-                          .where((o) => o.isNotEmpty)
-                          .toList()
-                    : const <String>[];
-                if (type == DynamicFieldType.select && parsedOptions.isEmpty) {
-                  setModalState(
-                    () => error = 'Select fields require at least one option.',
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final key = slugifyFieldKey(labelCtrl.text);
+                  if (key.isEmpty) {
+                    setModalState(() => error = 'Enter a valid field label.');
+                    return;
+                  }
+                  final parsedOptions = type == DynamicFieldType.select
+                      ? optionsCtrl.text
+                            .split(',')
+                            .map((o) => o.trim())
+                            .where((o) => o.isNotEmpty)
+                            .toList()
+                      : const <String>[];
+                  if (type == DynamicFieldType.select &&
+                      parsedOptions.isEmpty) {
+                    setModalState(
+                      () =>
+                          error = 'Select fields require at least one option.',
+                    );
+                    return;
+                  }
+
+                  final ecs = ref.read(schoolEcsProvider);
+                  final duplicate = ecs.dynamicFields.any(
+                    (f) =>
+                        f.id != existing?.id &&
+                        f.targetEntityType == target &&
+                        f.key == key,
                   );
-                  return;
-                }
+                  if (duplicate) {
+                    setModalState(
+                      () => error =
+                          'Field "$key" already exists on ${target.key}.',
+                    );
+                    return;
+                  }
 
-                final ecs = ref.read(schoolEcsProvider);
-                final duplicate = ecs.dynamicFields.any(
-                  (f) =>
-                      f.id != existing?.id &&
-                      f.targetEntityType == target &&
-                      f.key == key,
-                );
-                if (duplicate) {
-                  setModalState(
-                    () =>
-                        error = 'Field "$key" already exists on ${target.key}.',
+                  final def = DynamicFieldDefinition(
+                    id:
+                        existing?.id ??
+                        'fld_${DateTime.now().millisecondsSinceEpoch}',
+                    targetEntityType: target,
+                    key: key,
+                    label: labelCtrl.text.trim(),
+                    fieldType: type,
+                    options: parsedOptions,
+                    required: requiredField,
+                    visibleTo: [
+                      PortalRole.admin,
+                      if (teacherVisible) PortalRole.teacher,
+                      if (parentVisible) PortalRole.parent,
+                    ],
+                    editableBy: [
+                      PortalRole.admin,
+                      if (teacherEditable) PortalRole.teacher,
+                      if (parentEditable) PortalRole.parent,
+                    ],
+                    description: descCtrl.text.trim().isEmpty
+                        ? 'Custom field'
+                        : descCtrl.text.trim(),
+                    archived: existing?.archived ?? false,
                   );
-                  return;
-                }
 
-                final def = DynamicFieldDefinition(
-                  id:
-                      existing?.id ??
-                      'fld_${DateTime.now().millisecondsSinceEpoch}',
-                  targetEntityType: target,
-                  key: key,
-                  label: labelCtrl.text.trim(),
-                  fieldType: type,
-                  options: parsedOptions,
-                  required: requiredField,
-                  visibleTo: [
-                    PortalRole.admin,
-                    if (teacherVisible) PortalRole.teacher,
-                    if (parentVisible) PortalRole.parent,
-                  ],
-                  editableBy: [
-                    PortalRole.admin,
-                    if (teacherEditable) PortalRole.teacher,
-                    if (parentEditable) PortalRole.parent,
-                  ],
-                  description: descCtrl.text.trim().isEmpty
-                      ? 'Custom ECS component field'
-                      : descCtrl.text.trim(),
-                  archived: existing?.archived ?? false,
-                );
-
-                final notifier = ref.read(schoolEcsProvider.notifier);
-                if (existing == null) {
-                  await notifier.registerDynamicField(def);
-                } else {
-                  await notifier.updateDynamicField(def);
-                }
-                if (dialogCtx.mounted) {
-                  Navigator.of(dialogCtx).pop();
-                }
-              },
-              child: Text(existing == null ? 'Register' : 'Save Changes'),
-            ),
-          ],
-        ),
+                  final notifier = ref.read(schoolEcsProvider.notifier);
+                  if (existing == null) {
+                    await notifier.registerDynamicField(def);
+                  } else {
+                    await notifier.updateDynamicField(def);
+                  }
+                  if (dialogCtx.mounted) {
+                    Navigator.of(dialogCtx).pop();
+                  }
+                  if (mounted) {
+                    showActionSnackBar(
+                      context,
+                      kind: ActionFeedbackKind.success,
+                      message: existing == null
+                          ? 'Registered custom field "${def.label}".'
+                          : 'Updated custom field "${def.label}".',
+                    );
+                  }
+                },
+                child: Text(existing == null ? 'Register' : 'Save Changes'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     final user = ref.watch(currentUserProvider).value;
     final firebaseReady = ref.watch(firebaseReadyProvider);
     final role = user?.role ?? PortalRole.admin;
@@ -516,6 +520,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     final notifier = ref.read(schoolEcsProvider.notifier);
     final usersAsync = ref.watch(allUsersStreamProvider);
 
+    final activeCount = ecs.dynamicFields.where((f) => !f.archived).length;
     final archivedCount = ecs.dynamicFields.where((f) => f.archived).length;
     final filteredFields = ecs.dynamicFields.where((f) {
       final matchesArchive = _showArchived ? f.archived : !f.archived;
@@ -526,53 +531,28 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     final sortedWidgets = [...ecs.pageWidgets]
       ..sort((a, b) => a.order.compareTo(b.order));
 
-    return ListView(
-      padding: const EdgeInsets.all(20),
+    return ScholaPageContainer(
       children: [
-        if (ecs.syncError != null)
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
+        if (ecs.syncError != null) ...[
+          ScholaCard(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFEF2F2),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFFECACA)),
-            ),
+            radius: 10,
+            color: p.dangerSoftBg,
+            borderColor: p.dangerBorder,
             child: Text(
-              'Firestore sync notice: ${ecs.syncError}',
-              style: const TextStyle(fontSize: 12, color: Color(0xFFB91C1C)),
+              'Sync notice: ${ecs.syncError}',
+              style: TextStyle(fontSize: 12, color: p.danger),
             ),
           ),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'ECS Component & Page Widget Studio',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  isAdmin
-                      ? 'Full Admin CRUD over component schemas, soft-archiving, and guardian linking · DB: ${ref.watch(firebaseDatabaseIdProvider)}'
-                      : 'Read-only registry of dynamic ECS fields and page widgets.',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: Color(0xFF475569),
-                  ),
-                ),
-              ],
-            ),
-            if (isAdmin)
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
+          const SizedBox(height: 12),
+        ],
+        ScholaSectionHeader(
+          title: 'Custom Fields, Layout & Users',
+          subtitle: isAdmin
+              ? 'Manage custom field schemas, archived fields, learner page widgets, and guardian account links.'
+              : 'Read-only directory of custom fields and learner page widgets.',
+          actions: isAdmin
+              ? [
                   OutlinedButton.icon(
                     onPressed: _seeding
                         ? null
@@ -584,22 +564,19 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                               if (!context.mounted) {
                                 return;
                               }
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    count > 0
-                                        ? 'Seeded $count Firestore documents.'
-                                        : 'Demo mode active: local seed reset.',
-                                  ),
-                                ),
+                              showActionSnackBar(
+                                context,
+                                kind: ActionFeedbackKind.success,
+                                message: count > 0
+                                    ? 'Loaded $count starter school records.'
+                                    : 'Starter school records refreshed.',
                               );
                             } catch (e) {
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text('Seed failed: $e'),
-                                    backgroundColor: const Color(0xFFDC2626),
-                                  ),
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.error,
+                                  message: 'Could not load starter data: $e',
                                 );
                               }
                             } finally {
@@ -611,411 +588,633 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                             }
                           },
                     icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                    label: Text(_seeding ? 'Seeding...' : 'Seed Firestore DB'),
+                    label: Text(_seeding ? 'Loading...' : 'Load Starter Data'),
                   ),
                   FilledButton.icon(
                     onPressed: () => _showFieldDialog(),
                     icon: const Icon(Icons.add, size: 16),
                     label: const Text('Register Field'),
                   ),
-                ],
-              ),
-          ],
+                ]
+              : const [],
         ),
         const SizedBox(height: 16),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 10,
-          children: [
-            Text(
-              '${_showArchived ? 'Archived' : 'Active'} Component Fields (${filteredFields.length})',
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                FilterChip(
-                  label: Text(
-                    'Archived ($archivedCount)',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  selected: _showArchived,
-                  onSelected: (v) => setState(() => _showArchived = v),
-                ),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 220),
-                  child: DropdownButtonFormField<EntityType?>(
-                    key: ValueKey(('dd_41', _filterEntityType)),
-                    initialValue: _filterEntityType,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: [
-                      const DropdownMenuItem<EntityType?>(
-                        value: null,
-                        child: Text(
-                          'All Entities',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      ...EntityType.values.map(
-                        (e) => DropdownMenuItem<EntityType?>(
-                          value: e,
-                          child: Text(e.key, overflow: TextOverflow.ellipsis),
-                        ),
-                      ),
-                    ],
-                    onChanged: (v) => setState(() => _filterEntityType = v),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        ...filteredFields.map(
-          (f) => Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${f.targetEntityType.key}.${f.key} · ${f.fieldType.key}${f.required ? ' · Required' : ''}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        f.label,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (f.description.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          f.description,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF475569),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 4),
-                      Text(
-                        'Visible: ${f.visibleTo.map((r) => r.key).join(', ')} · Editable: ${f.editableBy.map((r) => r.key).join(', ')}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (isAdmin)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Edit field ${f.label}',
-                        icon: const Icon(
-                          Icons.edit_outlined,
-                          color: Color(0xFF1D4ED8),
-                        ),
-                        onPressed: () => _showFieldDialog(existing: f),
-                      ),
-                      if (f.archived)
-                        IconButton(
-                          tooltip: 'Restore field ${f.label}',
-                          icon: const Icon(
-                            Icons.unarchive_outlined,
-                            color: Color(0xFF15803D),
-                          ),
-                          onPressed: () => notifier.restoreDynamicField(f.id),
-                        )
-                      else
-                        IconButton(
-                          tooltip: 'Archive field ${f.label}',
-                          icon: const Icon(
-                            Icons.archive_outlined,
-                            color: Color(0xFFB45309),
-                          ),
-                          onPressed: () => notifier.archiveDynamicField(f.id),
-                        ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        const Text(
-          'Learner Page Widgets',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
-        for (var i = 0; i < sortedWidgets.length; i++)
-          Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Row(
-              children: [
-                Checkbox(
-                  value: sortedWidgets[i].enabled,
-                  onChanged: isAdmin
-                      ? (_) => notifier.togglePageWidgetEnabled(
-                          sortedWidgets[i].id,
-                        )
-                      : null,
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        sortedWidgets[i].title,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                      ),
-                      Text(
-                        sortedWidgets[i].description,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      FilterChip(
-                        label: const Text(
-                          'Teacher',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                        selected: sortedWidgets[i].allowedRoles.contains(
-                          PortalRole.teacher,
-                        ),
-                        onSelected: isAdmin
-                            ? (_) => notifier.togglePageWidgetRole(
-                                sortedWidgets[i].id,
-                                PortalRole.teacher,
-                              )
-                            : null,
-                      ),
-                      FilterChip(
-                        label: const Text(
-                          'Parent',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                        selected: sortedWidgets[i].allowedRoles.contains(
-                          PortalRole.parent,
-                        ),
-                        onSelected: isAdmin
-                            ? (_) => notifier.togglePageWidgetRole(
-                                sortedWidgets[i].id,
-                                PortalRole.parent,
-                              )
-                            : null,
-                      ),
-                      if (isAdmin) ...[
-                        IconButton(
-                          icon: const Icon(Icons.arrow_upward, size: 16),
-                          onPressed: i == 0
-                              ? null
-                              : () => notifier.movePageWidget(
-                                  sortedWidgets[i].id,
-                                  -1,
-                                ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.arrow_downward, size: 16),
-                          onPressed: i == sortedWidgets.length - 1
-                              ? null
-                              : () => notifier.movePageWidget(
-                                  sortedWidgets[i].id,
-                                  1,
-                                ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (isAdmin) ...[
-          const SizedBox(height: 16),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 8,
+        ScholaCollapsibleSection(
+          icon: Icons.tune_outlined,
+          title: 'Custom Fields Schema',
+          subtitle:
+              'Configure school-specific fields across diary entries, learner profiles, assessments, and classrooms.',
+          badgeText: '${filteredFields.length} shown',
+          initiallyExpanded: true,
+          trailing: isAdmin
+              ? OutlinedButton.icon(
+                  onPressed: () => _showFieldDialog(),
+                  icon: const Icon(Icons.add, size: 15),
+                  label: const Text('Add Field'),
+                )
+              : null,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Portal Users & Guardian Linking',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  ScholaSegmentedSwitch<bool>(
+                    compact: true,
+                    selected: _showArchived,
+                    onChanged: (v) => setState(() => _showArchived = v),
+                    options: [
+                      ScholaSegmentOption(
+                        value: false,
+                        label: 'Active ($activeCount)',
+                      ),
+                      ScholaSegmentOption(
+                        value: true,
+                        label: 'Archived ($archivedCount)',
+                      ),
+                    ],
                   ),
-                  SizedBox(height: 2),
-                  Text(
-                    'Default Admin ($defaultAdminEmail) claims "admin". Assign Teacher profiles or multi-child Parent links.',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                  SizedBox(
+                    width: 220,
+                    child: DropdownButtonFormField<EntityType?>(
+                      key: ValueKey(('dd_41', _filterEntityType)),
+                      initialValue: _filterEntityType,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Filter by Record Type',
+                      ),
+                      items: [
+                        const DropdownMenuItem<EntityType?>(
+                          value: null,
+                          child: Text(
+                            'All Record Types',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        ...EntityType.values.map(
+                          (e) => DropdownMenuItem<EntityType?>(
+                            value: e,
+                            child: Text(e.key, overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) => setState(() => _filterEntityType = v),
+                    ),
                   ),
                 ],
               ),
-              FilledButton.tonalIcon(
-                onPressed: () => _openUserLinkDialog(),
-                icon: const Icon(Icons.person_add_alt_1, size: 16),
-                label: const Text('Invite / Link User'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ...usersAsync.when(
-            loading: () => const [
-              Padding(
-                padding: EdgeInsets.all(12),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            ],
-            error: (err, _) => [
-              Text(
-                'Unable to load users: $err',
-                style: const TextStyle(fontSize: 12, color: Color(0xFFDC2626)),
-              ),
-            ],
-            data: (users) => users.map((u) {
-              final childNames = u.linkedLearnerIds
-                  .map(
-                    (id) =>
-                        ecs.learners
-                            .where((l) => l.id == id)
-                            .firstOrNull
-                            ?.name ??
-                        id,
-                  )
-                  .join(', ');
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
+              const SizedBox(height: 12),
+              if (filteredFields.isEmpty)
+                ScholaEmptyState(
+                  icon: Icons.tune_outlined,
+                  title: _showArchived
+                      ? 'No archived custom fields'
+                      : 'No active custom fields match',
+                  message: _showArchived
+                      ? 'No archived custom fields match the active record type filter.'
+                      : 'Register a new custom field or reset the record type filter.',
+                  action: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      if (_filterEntityType != null || _showArchived)
+                        OutlinedButton(
+                          onPressed: () => setState(() {
+                            _filterEntityType = null;
+                            _showArchived = false;
+                          }),
+                          child: const Text('Show All Active'),
+                        ),
+                      if (isAdmin && !_showArchived)
+                        FilledButton.icon(
+                          onPressed: () => _showFieldDialog(),
+                          icon: const Icon(Icons.add, size: 16),
+                          label: const Text('Register Field'),
+                        ),
+                    ],
+                  ),
+                )
+              else
+                ...filteredFields.map(
+                  (f) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: ScholaCard(
+                      padding: const EdgeInsets.all(14),
+                      radius: 10,
+                      color: p.surfaceSubtle,
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            u.displayName,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    ScholaBadge(
+                                      label:
+                                          '${f.targetEntityType.key}.${f.key}',
+                                      foreground: p.primary,
+                                      background: p.primarySoftBg,
+                                    ),
+                                    ScholaBadge(
+                                      label: f.fieldType.key,
+                                      foreground: p.textSecondary,
+                                      background: p.surfaceMuted,
+                                    ),
+                                    if (f.required)
+                                      ScholaBadge(
+                                        label: 'Required',
+                                        foreground: p.warning,
+                                        background: p.warningSoftBg,
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  f.label,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                if (f.description.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    f.description,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Visible: ${f.visibleTo.map((r) => r.key).join(', ')} · Editable: ${f.editableBy.map((r) => r.key).join(', ')}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          Text(
-                            '${u.email} · role: "${u.role.key}"${childNames.isNotEmpty ? ' · Children: $childNames' : ''}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF64748B),
+                          if (isAdmin)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Edit field ${f.label}',
+                                  icon: Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                    color: p.primary,
+                                  ),
+                                  onPressed: () =>
+                                      _showFieldDialog(existing: f),
+                                ),
+                                if (f.archived)
+                                  IconButton(
+                                    tooltip: 'Restore field ${f.label}',
+                                    icon: Icon(
+                                      Icons.unarchive_outlined,
+                                      size: 18,
+                                      color: p.success,
+                                    ),
+                                    onPressed: () async {
+                                      await notifier.restoreDynamicField(f.id);
+                                      if (mounted) {
+                                        showActionSnackBar(
+                                          context,
+                                          kind: ActionFeedbackKind.success,
+                                          message:
+                                              'Restored custom field "${f.label}".',
+                                        );
+                                      }
+                                    },
+                                  )
+                                else
+                                  IconButton(
+                                    tooltip: 'Archive field ${f.label}',
+                                    icon: Icon(
+                                      Icons.archive_outlined,
+                                      size: 18,
+                                      color: p.warning,
+                                    ),
+                                    onPressed: () async {
+                                      await notifier.archiveDynamicField(f.id);
+                                      if (mounted) {
+                                        showActionSnackBar(
+                                          context,
+                                          kind: ActionFeedbackKind.info,
+                                          message:
+                                              'Archived custom field "${f.label}".',
+                                        );
+                                      }
+                                    },
+                                  ),
+                              ],
                             ),
-                          ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      tooltip: 'Edit guardian/staff links',
-                      icon: const Icon(
-                        Icons.link,
-                        size: 18,
-                        color: Color(0xFF1D4ED8),
-                      ),
-                      onPressed: () => _openUserLinkDialog(existing: u),
-                    ),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 150),
-                        child: DropdownButtonFormField<PortalRole>(
-                          key: ValueKey(('dd_42', u.role)),
-                          initialValue: u.role,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: PortalRole.values
-                              .map(
-                                (r) => DropdownMenuItem(
-                                  value: r,
-                                  child: Text(
-                                    r.key,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: firebaseReady
-                              ? (nextRole) async {
-                                  if (nextRole == null || nextRole == u.role) {
-                                    return;
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        ScholaCollapsibleSection(
+          icon: Icons.view_quilt_outlined,
+          title: 'Learner Page Widgets',
+          subtitle:
+              'Control section order, visibility, and Teacher/Parent access on learner profiles.',
+          badgeText: '${sortedWidgets.length} widgets',
+          initiallyExpanded: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < sortedWidgets.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: ScholaCard(
+                    padding: const EdgeInsets.all(12),
+                    radius: 10,
+                    color: p.surfaceSubtle,
+                    child: Row(
+                      children: [
+                        Checkbox(
+                          value: sortedWidgets[i].enabled,
+                          onChanged: isAdmin
+                              ? (checked) async {
+                                  await notifier.togglePageWidgetEnabled(
+                                    sortedWidgets[i].id,
+                                  );
+                                  if (mounted) {
+                                    showActionSnackBar(
+                                      context,
+                                      kind: ActionFeedbackKind.info,
+                                      message:
+                                          '${(checked ?? false) ? 'Enabled' : 'Hidden'} "${sortedWidgets[i].title}".',
+                                    );
                                   }
-                                  await FirebaseAuthRepository(
-                                    FirebaseAuth.instance,
-                                    ref.read(activeFirestoreProvider),
-                                  ).updateUserRole(uid: u.uid, role: nextRole);
                                 }
                               : null,
                         ),
-                      ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                sortedWidgets[i].title,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13.5,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                sortedWidgets[i].description,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            alignment: WrapAlignment.end,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              _RoleToggleButton(
+                                label: 'Teacher',
+                                selected: sortedWidgets[i].allowedRoles
+                                    .contains(PortalRole.teacher),
+                                onTap: isAdmin
+                                    ? () async {
+                                        await notifier.togglePageWidgetRole(
+                                          sortedWidgets[i].id,
+                                          PortalRole.teacher,
+                                        );
+                                        if (mounted) {
+                                          showActionSnackBar(
+                                            context,
+                                            kind: ActionFeedbackKind.info,
+                                            message:
+                                                'Updated Teacher visibility for "${sortedWidgets[i].title}".',
+                                          );
+                                        }
+                                      }
+                                    : null,
+                              ),
+                              _RoleToggleButton(
+                                label: 'Parent',
+                                selected: sortedWidgets[i].allowedRoles
+                                    .contains(PortalRole.parent),
+                                onTap: isAdmin
+                                    ? () async {
+                                        await notifier.togglePageWidgetRole(
+                                          sortedWidgets[i].id,
+                                          PortalRole.parent,
+                                        );
+                                        if (mounted) {
+                                          showActionSnackBar(
+                                            context,
+                                            kind: ActionFeedbackKind.info,
+                                            message:
+                                                'Updated Parent visibility for "${sortedWidgets[i].title}".',
+                                          );
+                                        }
+                                      }
+                                    : null,
+                              ),
+                              if (isAdmin) ...[
+                                IconButton(
+                                  icon: Icon(
+                                    Icons.arrow_upward,
+                                    size: 16,
+                                    color: i == 0
+                                        ? p.textMuted
+                                        : p.textSecondary,
+                                  ),
+                                  onPressed: i == 0
+                                      ? null
+                                      : () async {
+                                          await notifier.movePageWidget(
+                                            sortedWidgets[i].id,
+                                            -1,
+                                          );
+                                          if (mounted) {
+                                            showActionSnackBar(
+                                              context,
+                                              kind: ActionFeedbackKind.info,
+                                              message:
+                                                  'Moved "${sortedWidgets[i].title}" up.',
+                                            );
+                                          }
+                                        },
+                                ),
+                                IconButton(
+                                  icon: Icon(
+                                    Icons.arrow_downward,
+                                    size: 16,
+                                    color: i == sortedWidgets.length - 1
+                                        ? p.textMuted
+                                        : p.textSecondary,
+                                  ),
+                                  onPressed: i == sortedWidgets.length - 1
+                                      ? null
+                                      : () async {
+                                          await notifier.movePageWidget(
+                                            sortedWidgets[i].id,
+                                            1,
+                                          );
+                                          if (mounted) {
+                                            showActionSnackBar(
+                                              context,
+                                              kind: ActionFeedbackKind.info,
+                                              message:
+                                                  'Moved "${sortedWidgets[i].title}" down.',
+                                            );
+                                          }
+                                        },
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              );
-            }),
+            ],
+          ),
+        ),
+        if (isAdmin) ...[
+          const SizedBox(height: 16),
+          ScholaCollapsibleSection(
+            icon: Icons.manage_accounts_outlined,
+            title: 'Portal Users & Guardian Linking',
+            subtitle:
+                'Default Admin ($defaultAdminEmail) claims "admin". Assign Teacher profiles or multi-child Parent links.',
+            badgeText: usersAsync.value != null
+                ? '${usersAsync.value!.length} accounts'
+                : null,
+            initiallyExpanded: false,
+            trailing: FilledButton.icon(
+              onPressed: () => _openUserLinkDialog(),
+              icon: const Icon(Icons.person_add_alt_1, size: 15),
+              label: const Text('Invite User'),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: usersAsync.when(
+                loading: () => const [
+                  Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                ],
+                error: (err, _) => [
+                  Text(
+                    'Unable to load users: $err',
+                    style: TextStyle(fontSize: 12, color: p.danger),
+                  ),
+                ],
+                data: (users) {
+                  if (users.isEmpty) {
+                    return [
+                      ScholaEmptyState(
+                        icon: Icons.people_outline,
+                        title: 'No user accounts yet',
+                        message:
+                            'Invite staff or guardian accounts and link children to their profiles.',
+                        action: FilledButton.icon(
+                          onPressed: () => _openUserLinkDialog(),
+                          icon: const Icon(Icons.person_add_alt_1, size: 16),
+                          label: const Text('Invite / Link User'),
+                        ),
+                      ),
+                    ];
+                  }
+                  return users.map((u) {
+                    final childNames = u.linkedLearnerIds
+                        .map(
+                          (id) =>
+                              ecs.learners
+                                  .where((l) => l.id == id)
+                                  .firstOrNull
+                                  ?.name ??
+                              id,
+                        )
+                        .join(', ');
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: ScholaCard(
+                        padding: const EdgeInsets.all(12),
+                        radius: 10,
+                        color: p.surfaceSubtle,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        u.displayName,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 13.5,
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
+                                      ScholaBadge(
+                                        label: u.role.key,
+                                        foreground: p.primary,
+                                        background: p.primarySoftBg,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '${u.email}${childNames.isNotEmpty ? ' · Children: $childNames' : ''}',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: p.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton(
+                              tooltip: 'Edit guardian/staff links',
+                              icon: Icon(
+                                Icons.link,
+                                size: 18,
+                                color: p.primary,
+                              ),
+                              onPressed: () => _openUserLinkDialog(existing: u),
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 150,
+                                ),
+                                child: DropdownButtonFormField<PortalRole>(
+                                  key: ValueKey(('dd_42', u.role)),
+                                  initialValue: u.role,
+                                  isExpanded: true,
+                                  items: PortalRole.values
+                                      .map(
+                                        (r) => DropdownMenuItem(
+                                          value: r,
+                                          child: Text(
+                                            r.key,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
+                                  onChanged: firebaseReady
+                                      ? (nextRole) async {
+                                          if (nextRole == null ||
+                                              nextRole == u.role) {
+                                            return;
+                                          }
+                                          await FirebaseAuthRepository(
+                                            FirebaseAuth.instance,
+                                            ref.read(activeFirestoreProvider),
+                                          ).updateUserRole(
+                                            uid: u.uid,
+                                            role: nextRole,
+                                          );
+                                          if (mounted) {
+                                            showActionSnackBar(
+                                              context,
+                                              kind: ActionFeedbackKind.success,
+                                              message:
+                                                  'Updated ${u.displayName} role to ${nextRole.label}.',
+                                            );
+                                          }
+                                        }
+                                      : null,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList();
+                },
+              ),
+            ),
           ),
         ],
       ],
+    );
+  }
+}
+
+class _RoleToggleButton extends StatelessWidget {
+  const _RoleToggleButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.schola;
+    return Material(
+      color: selected ? p.primarySoftBg : p.surfaceSubtle,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: selected ? p.primarySoftBorder : p.border,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: selected ? p.primary : p.textSecondary,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

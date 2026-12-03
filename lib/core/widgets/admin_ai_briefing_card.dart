@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
+import 'package:schola_ecs/features/assessment_books/domain/assessment_entry.dart';
+import '../../app/app_theme.dart';
 import '../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
-import '../../features/assessment_books/domain/assessment_entry.dart';
 import '../../features/class_register/domain/attendance_record.dart';
 import '../../features/lesson_plans/domain/lesson_plan.dart';
 import '../ecs/ecs_seed_data.dart';
@@ -24,8 +25,8 @@ class AdminAiBriefingCard extends StatefulWidget {
 
 class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
   bool _loading = false;
-  String? _error;
-  Map<String, dynamic>? _summary;
+  bool _fromAiApi = false;
+  Map<String, dynamic>? _apiSummary;
   String? _generatedAt;
 
   Map<String, dynamic> _buildSnapshot(SchoolEcsState state) {
@@ -193,12 +194,117 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
     };
   }
 
-  Future<void> _generateBriefing() async {
+  Map<String, dynamic> _buildLocalFallbackBriefing(SchoolEcsState state) {
+    final substrands = SyllabusCoverageSystem.computeSubstrandCoverage(state);
+    final pendingDiaryCount = state.diaryEntries
+        .where((d) => !d.parentAcknowledged)
+        .length;
+    final taughtCount = state.lessonPlans
+        .where((lp) => lp.status == LessonStatus.taught)
+        .length;
+    final totalPlans = state.lessonPlans.length;
+    final lowCoverage = substrands
+        .where((c) => c.coveragePercent < 50)
+        .toList();
+    final attendanceIssues = state.attendanceRecords
+        .where(
+          (r) =>
+              r.status != AttendanceStatus.present ||
+              r.customFields['uniform_compliant'] == false,
+        )
+        .toList();
+
+    final urgentAlerts = <Map<String, dynamic>>[];
+    if (pendingDiaryCount > 0) {
+      urgentAlerts.add({
+        'area': 'Parent Diary Sign-Offs',
+        'severity': 'medium',
+        'summary':
+            '$pendingDiaryCount diary entr${pendingDiaryCount == 1 ? 'y' : 'ies'} await parent confirmation.',
+        'recommendedAction':
+            'Review unsigned entries in School Diary or notify families.',
+      });
+    }
+    if (lowCoverage.isNotEmpty) {
+      urgentAlerts.add({
+        'area': 'Curriculum Pacing',
+        'severity': 'medium',
+        'summary':
+            '${lowCoverage.length} scheme topic${lowCoverage.length == 1 ? '' : 's'} are currently below 50% target coverage.',
+        'recommendedAction':
+            'Check unassigned lesson plans in Schemes of Work.',
+      });
+    }
+    if (attendanceIssues.isNotEmpty) {
+      urgentAlerts.add({
+        'area': 'Daily Attendance',
+        'severity': 'high',
+        'summary':
+            '${attendanceIssues.length} recent attendance or uniform flag recorded.',
+        'recommendedAction': 'Confirm guardian follow-up on flagged learners.',
+      });
+    }
+    if (urgentAlerts.isEmpty) {
+      urgentAlerts.add({
+        'area': 'Daily Operations',
+        'severity': 'low',
+        'summary':
+            'No critical unresolved operational gaps flagged across classes.',
+        'recommendedAction':
+            'Continue routine daily register and homework logging.',
+      });
+    }
+
+    final positiveHighlights = <Map<String, dynamic>>[];
+    final strongAssessments = state.assessments
+        .where(
+          (a) =>
+              a.mastery == MasteryLevel.exceeding ||
+              a.mastery == MasteryLevel.meeting,
+        )
+        .toList();
+    if (strongAssessments.isNotEmpty) {
+      final top = strongAssessments.first;
+      final topName =
+          state.learners
+              .where((l) => l.id == top.learnerId)
+              .firstOrNull
+              ?.name ??
+          top.learnerId;
+      positiveHighlights.add({
+        'area': 'Learner Mastery',
+        'comment':
+            '${strongAssessments.length} high-performing assessments recorded (top: $topName at ${top.scorePercent}%).',
+      });
+    }
+    if (state.schoolEvents.isNotEmpty) {
+      final nextEvt = state.schoolEvents.first;
+      positiveHighlights.add({
+        'area': 'Upcoming School Calendar',
+        'comment':
+            'Next scheduled milestone: ${nextEvt.title} on ${nextEvt.date}.',
+      });
+    }
+    if (positiveHighlights.isEmpty) {
+      positiveHighlights.add({
+        'area': 'Classroom Readiness',
+        'comment':
+            '${state.classrooms.length} classrooms and ${state.teachers.length} teachers active.',
+      });
+    }
+
+    return {
+      'executiveOverview':
+          '${state.learners.length} enrolled learners across ${state.classrooms.length} classrooms. $taughtCount of $totalPlans lesson plans are marked taught, and $pendingDiaryCount diary note${pendingDiaryCount == 1 ? '' : 's'} await parent sign-off.',
+      'urgentAlerts': urgentAlerts,
+      'positiveHighlights': positiveHighlights,
+    };
+  }
+
+  Future<void> _refreshBriefing() async {
     setState(() {
       _loading = true;
-      _error = null;
     });
-
     try {
       final uri = Uri.parse('${widget.apiBaseUrl}/api/admin/ai-summary');
       final response = await http.post(
@@ -209,50 +315,48 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
           'snapshot': _buildSnapshot(widget.ecsState),
         }),
       );
-
-      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        setState(() {
-          _error =
-              (decoded['error'] as String?) ??
-              'Request failed (${response.statusCode}).';
-          _loading = false;
-        });
-        return;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        final summary = decoded['summary'] as Map<String, dynamic>?;
+        if (summary != null && mounted) {
+          setState(() {
+            _apiSummary = summary;
+            _generatedAt = decoded['generatedAt'] as String?;
+            _fromAiApi = true;
+            _loading = false;
+          });
+          return;
+        }
       }
-      setState(() {
-        _summary = decoded['summary'] as Map<String, dynamic>?;
-        _generatedAt = decoded['generatedAt'] as String?;
-        _loading = false;
-      });
-    } catch (err) {
-      setState(() {
-        _error = 'Failed to fetch AI briefing: $err';
-        _loading = false;
-      });
+    } catch (_) {
+      // Fall back to live snapshot digest silently.
     }
+    if (!mounted) return;
+    setState(() {
+      _apiSummary = _buildLocalFallbackBriefing(widget.ecsState);
+      _generatedAt = DateTime.now().toIso8601String();
+      _fromAiApi = false;
+      _loading = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
+    final activeSummary =
+        _apiSummary ?? _buildLocalFallbackBriefing(widget.ecsState);
     final alerts =
-        (_summary?['urgentAlerts'] as List<dynamic>? ?? const <dynamic>[])
+        (activeSummary['urgentAlerts'] as List<dynamic>? ?? const <dynamic>[])
             .cast<Map<String, dynamic>>();
     final highlights =
-        (_summary?['positiveHighlights'] as List<dynamic>? ?? const <dynamic>[])
-            .cast<Map<String, dynamic>>();
-    final workflows =
-        (_summary?['workflowStatuses'] as List<dynamic>? ?? const <dynamic>[])
+        (activeSummary['positiveHighlights'] as List<dynamic>? ??
+                const <dynamic>[])
             .cast<Map<String, dynamic>>();
 
-    return Container(
+    final nowTime = TimeOfDay.now().format(context);
+
+    return ScholaCard(
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF5F7FF),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFC7D2FE)),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -266,276 +370,319 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    width: 40,
+                    height: 40,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF4F46E5),
-                      borderRadius: BorderRadius.circular(12),
+                      color: p.primarySoftBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: p.primarySoftBorder),
                     ),
-                    child: const Icon(
-                      Icons.auto_awesome,
-                      color: Colors.white,
+                    child: Icon(
+                      Icons.auto_awesome_outlined,
+                      color: p.primary,
                       size: 20,
                     ),
                   ),
                   const SizedBox(width: 12),
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'AI Admin Operations Briefing',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF0F172A),
-                        ),
-                      ),
-                      Text(
-                        'gemini-4-hydrogen · Summarizes alerts, positive highlights & workflow health',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF475569),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              FilledButton.icon(
-                onPressed: _loading ? null : _generateBriefing,
-                icon: _loading
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Icon(
-                        _summary == null ? Icons.auto_awesome : Icons.refresh,
-                        size: 16,
-                      ),
-                label: Text(
-                  _loading
-                      ? 'Summarizing...'
-                      : (_summary == null
-                            ? 'Generate AI Briefing'
-                            : 'Refresh Summary'),
-                ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF4F46E5),
-                ),
-              ),
-            ],
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEF2F2),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFFECACA)),
-              ),
-              child: Text(
-                _error!,
-                style: const TextStyle(fontSize: 12, color: Color(0xFF991B1B)),
-              ),
-            ),
-          ],
-          if (_summary == null && _error == null && !_loading) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE0E7FF)),
-              ),
-              child: const Text(
-                'Generate an executive AI summary of pending parent sign-offs, learner mastery alerts, well-going events, and workflow progress.',
-                style: TextStyle(fontSize: 12, color: Color(0xFF475569)),
-              ),
-            ),
-          ],
-          if (_summary != null) ...[
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'EXECUTIVE OVERVIEW',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                      if (_generatedAt != null)
-                        Text(
-                          _generatedAt!,
-                          style: const TextStyle(
-                            fontSize: 10,
-                            color: Color(0xFF94A3B8),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    (_summary!['executiveOverview'] as String?) ?? '',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: Color(0xFF1E293B),
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (alerts.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFFDE68A)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'ALERTS & ATTENTION (${alerts.length})',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF92400E),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    ...alerts.map(
-                      (a) => Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
-                              '[${(a['severity'] ?? 'medium').toString().toUpperCase()}] ${a['area'] ?? ''}',
-                              style: const TextStyle(
-                                fontSize: 12,
+                              'Daily School Briefing',
+                              style: TextStyle(
+                                fontSize: 14.5,
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xFF0F172A),
+                                color: p.textPrimary,
                               ),
                             ),
                             Text(
-                              '${a['summary'] ?? ''}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Color(0xFF475569),
-                              ),
-                            ),
-                            Text(
-                              'Next: ${a['recommendedAction'] ?? ''}',
-                              style: const TextStyle(
-                                fontSize: 11,
+                              _fromAiApi
+                                  ? 'AI Summary Cached'
+                                  : 'Live Snapshot Digest',
+                              style: TextStyle(
+                                fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
-                                color: Color(0xFF4338CA),
+                                color: p.textMuted,
                               ),
                             ),
                           ],
                         ),
-                      ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Automatically tracks alerts, pending parent sign-offs, and syllabus progress.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
+              OutlinedButton.icon(
+                onPressed: _loading ? null : _refreshBriefing,
+                icon: _loading
+                    ? SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: p.primary,
+                        ),
+                      )
+                    : const Icon(Icons.refresh, size: 15),
+                label: Text(_loading ? 'Refreshing...' : 'Refresh Briefing'),
               ),
             ],
-            if (highlights.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFA7F3D0)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+          const SizedBox(height: 16),
+          Divider(height: 1, color: p.divider),
+          const SizedBox(height: 16),
+
+          // Executive Overview box
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: p.surfaceSubtle,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: p.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'WELL-GOING EVENTS & HIGHLIGHTS (${highlights.length})',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF065F46),
+                      'Overview',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.textMuted,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    ...highlights.map(
-                      (h) => Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text(
-                          '• ${h['area'] ?? ''}: ${h['comment'] ?? ''}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF1E293B),
-                          ),
-                        ),
+                    Text(
+                      _generatedAt != null && _generatedAt!.length >= 16
+                          ? _generatedAt!.substring(11, 16)
+                          : nowTime,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        color: p.textMuted,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-            if (workflows.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Container(
+                const SizedBox(height: 6),
+                Text(
+                  (activeSummary['executiveOverview'] as String?) ?? '',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: p.textPrimary,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final twoCols = constraints.maxWidth >= 720;
+              final alertsPane = Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: p.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'WORKFLOW STATUSES',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF64748B),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    ...workflows.map(
-                      (w) => Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text(
-                          '• ${w['workflow'] ?? ''} (${(w['status'] ?? 'smooth').toString().toUpperCase()}): ${w['summary'] ?? ''}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF334155),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          size: 16,
+                          color: p.warning,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Attention Items (${alerts.length})',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
                           ),
                         ),
-                      ),
+                      ],
                     ),
+                    const SizedBox(height: 10),
+                    Divider(height: 1, color: p.divider),
+                    const SizedBox(height: 10),
+                    ...alerts.map((a) {
+                      final sev = (a['severity'] ?? 'medium').toString();
+                      final sevColor = sev == 'high'
+                          ? p.danger
+                          : sev == 'medium'
+                          ? p.warning
+                          : p.textSecondary;
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: p.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.divider),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${a['area'] ?? ''}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  sev[0].toUpperCase() + sev.substring(1),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: sevColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${a['summary'] ?? ''}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Next step: ${a['recommendedAction'] ?? ''}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: p.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
                   ],
                 ),
-              ),
-            ],
-          ],
+              );
+
+              final highlightsPane = Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: p.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.check_circle_outline,
+                          size: 16,
+                          color: p.success,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Highlights (${highlights.length})',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Divider(height: 1, color: p.divider),
+                    const SizedBox(height: 10),
+                    ...highlights.map((h) {
+                      return Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: p.successSoftBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.successBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${h['area'] ?? ''}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: p.success,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${h['comment'] ?? ''}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              );
+
+              if (twoCols) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: alertsPane),
+                    const SizedBox(width: 14),
+                    Expanded(child: highlightsPane),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  alertsPane,
+                  const SizedBox(height: 12),
+                  highlightsPane,
+                ],
+              );
+            },
+          ),
         ],
       ),
     );

@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:schola_ecs/features/lesson_plans/domain/lesson_plan.dart';
+import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/analytics_charts.dart';
 import '../../learners/domain/learner.dart';
 import '../../learners/domain/learner_longitudinal_system.dart';
@@ -38,12 +41,33 @@ class _ClassroomAnalyticsPageState
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     final ecs = ref.watch(schoolEcsProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
     final matrix = ref.watch(classroomMatrixProvider);
 
     if (matrix.isEmpty) {
-      return const Center(child: Text('No classrooms configured yet.'));
+      return ScholaPageContainer(
+        children: [
+          const ScholaSectionHeader(
+            title: 'Classroom Analytics',
+            subtitle:
+                'Instructional delivery, mastery spread, and learner outcomes by classroom.',
+          ),
+          const SizedBox(height: 16),
+          ScholaEmptyState(
+            icon: Icons.class_outlined,
+            title: 'No classrooms configured',
+            message:
+                'Add classrooms in School Setup before viewing stream analytics.',
+            action: FilledButton.icon(
+              onPressed: () => PortalNavigator.go(context, '/setup'),
+              icon: const Icon(Icons.settings_outlined, size: 16),
+              label: const Text('Open School Setup'),
+            ),
+          ),
+        ],
+      );
     }
 
     final activeId = matrix.any((m) => m.classroom.id == _selectedId)
@@ -53,116 +77,100 @@ class _ClassroomAnalyticsPageState
     final classAuditLogs = ecs.auditLogs
         .where((a) => a.classroomId == selected.classroom.id)
         .toList();
+    final classReports = ref
+        .watch(substrandCoverageProvider)
+        .where((r) => r.strand?.classroomId == selected.classroom.id)
+        .toList();
 
-    return ListView(
-      padding: const EdgeInsets.all(20),
+    return ScholaPageContainer(
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Classroom Granular Analytics · ${selected.classroom.name}',
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                  ),
+        ScholaSectionHeader(
+          title: 'Classroom Analytics · ${selected.classroom.name}',
+          subtitle:
+              'Room ${selected.classroom.roomCode} · Class Teacher: ${selected.classTeacher?.name ?? 'Unassigned'}',
+          actions: [
+            SizedBox(
+              width: 220,
+              child: DropdownButtonFormField<String>(
+                key: ValueKey(('dd_2', activeId)),
+                initialValue: activeId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Select Classroom',
                 ),
-                Text(
-                  'Room ${selected.classroom.roomCode} · Class Teacher: ${selected.classTeacher?.name ?? 'Unassigned'}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: Color(0xFF475569),
-                  ),
-                ),
-              ],
+                items: matrix
+                    .map(
+                      (m) => DropdownMenuItem<String>(
+                        value: m.classroom.id,
+                        child: Text(
+                          m.classroom.name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() {
+                      _selectedId = v;
+                    });
+                  }
+                },
+              ),
             ),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                SizedBox(
-                  width: 220,
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey(('dd_2', activeId)),
-                    initialValue: activeId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Select Classroom',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: matrix
-                        .map(
-                          (m) => DropdownMenuItem<String>(
-                            value: m.classroom.id,
-                            child: Text(
-                              m.classroom.name,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setState(() {
-                          _selectedId = v;
-                        });
-                      }
-                    },
-                  ),
+            SizedBox(
+              width: 210,
+              child: DropdownButtonFormField<String>(
+                key: ValueKey((
+                  'dd_3',
+                  ecs.teachers.any(
+                        (t) => t.id == selected.classroom.classTeacherId,
+                      )
+                      ? selected.classroom.classTeacherId
+                      : null,
+                )),
+                initialValue:
+                    ecs.teachers.any(
+                      (t) => t.id == selected.classroom.classTeacherId,
+                    )
+                    ? selected.classroom.classTeacherId
+                    : null,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Assign Class Teacher',
                 ),
-                SizedBox(
-                  width: 210,
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey((
-                      'dd_3',
-                      ecs.teachers.any(
-                            (t) => t.id == selected.classroom.classTeacherId,
-                          )
-                          ? selected.classroom.classTeacherId
-                          : null,
-                    )),
-                    initialValue:
-                        ecs.teachers.any(
-                          (t) => t.id == selected.classroom.classTeacherId,
-                        )
-                        ? selected.classroom.classTeacherId
-                        : null,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Assign Class Teacher',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: ecs.teachers
-                        .map(
-                          (t) => DropdownMenuItem<String>(
-                            value: t.id,
-                            child: Text(
-                              t.name,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (tid) {
-                      if (tid != null) {
-                        notifier.assignClassTeacher(
-                          classroomId: selected.classroom.id,
-                          teacherId: tid,
-                        );
-                      }
-                    },
-                  ),
-                ),
-              ],
+                items: ecs.teachers
+                    .map(
+                      (t) => DropdownMenuItem<String>(
+                        value: t.id,
+                        child: Text(t.name, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (tid) async {
+                  if (tid != null) {
+                    await notifier.assignClassTeacher(
+                      classroomId: selected.classroom.id,
+                      teacherId: tid,
+                    );
+                    if (!context.mounted) {
+                      return;
+                    }
+                    final tName =
+                        ecs.teachers
+                            .where((t) => t.id == tid)
+                            .firstOrNull
+                            ?.name ??
+                        'Teacher';
+                    showActionSnackBar(
+                      context,
+                      kind: ActionFeedbackKind.success,
+                      message:
+                          'Assigned $tName as Class Teacher for ${selected.classroom.name}.',
+                    );
+                  }
+                },
+              ),
             ),
           ],
         ),
@@ -170,25 +178,45 @@ class _ClassroomAnalyticsPageState
         LayoutBuilder(
           builder: (ctx, constraints) {
             final cards = [
-              _ClassKpi('Enrolled Learners', '${selected.learners.length}'),
-              _ClassKpi(
-                'Avg Class Score',
-                selected.averageScore != null
+              ScholaKpiCard(
+                label: 'Enrolled Learners',
+                value: '${selected.learners.length}',
+                subtitle: selected.classroom.gradeLevel,
+                icon: Icons.groups_outlined,
+                accentColor: p.primary,
+                softBgColor: p.primarySoftBg,
+              ),
+              ScholaKpiCard(
+                label: 'Avg Class Score',
+                value: selected.averageScore != null
                     ? '${selected.averageScore}%'
                     : '—',
+                subtitle: 'Formative & summative avg',
+                icon: Icons.analytics_outlined,
+                accentColor: p.indigo,
+                softBgColor: p.indigoSoftBg,
               ),
-              _ClassKpi(
-                'Attendance Rate',
-                selected.attendanceRate != null
+              ScholaKpiCard(
+                label: 'Attendance Rate',
+                value: selected.attendanceRate != null
                     ? '${selected.attendanceRate}%'
                     : '—',
+                subtitle: 'Class roll-call rate',
+                icon: Icons.fact_check_outlined,
+                accentColor: p.success,
+                softBgColor: p.successSoftBg,
               ),
-              _ClassKpi(
-                'Lessons Delivered',
-                '${selected.totalLessonsDelivered} (${selected.taughtPlans}/${selected.totalPlans} plans)',
+              ScholaKpiCard(
+                label: 'Lessons Delivered',
+                value: '${selected.totalLessonsDelivered}',
+                subtitle:
+                    '${selected.taughtPlans}/${selected.totalPlans} plans taught',
+                icon: Icons.menu_book_outlined,
+                accentColor: p.warning,
+                softBgColor: p.warningSoftBg,
               ),
             ];
-            if (constraints.maxWidth >= 680) {
+            if (constraints.maxWidth >= 760) {
               return Row(
                 children: [
                   for (var i = 0; i < cards.length; i++) ...[
@@ -203,15 +231,15 @@ class _ClassroomAnalyticsPageState
                 Row(
                   children: [
                     Expanded(child: cards[0]),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 12),
                     Expanded(child: cards[1]),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(child: cards[2]),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 12),
                     Expanded(child: cards[3]),
                   ],
                 ),
@@ -225,13 +253,13 @@ class _ClassroomAnalyticsPageState
             final isWide = constraints.maxWidth >= 820;
             final teacherBars = GranularBarChart(
               title:
-                  'Teacher Instructional Load in ${selected.classroom.gradeLevel} (Bar)',
+                  'Teacher Instructional Load in ${selected.classroom.gradeLevel}',
               subtitle:
                   'Lessons delivered vs assessments logged by each teacher.',
               primaryLabel: 'Lessons Delivered',
               secondaryLabel: 'Assessments Logged',
-              primaryColor: const Color(0xFF2563EB),
-              secondaryColor: const Color(0xFF10B981),
+              primaryColor: p.primary,
+              secondaryColor: p.success,
               data: selected.teacherSlices
                   .map(
                     (s) => MetricBarDatum(
@@ -243,7 +271,7 @@ class _ClassroomAnalyticsPageState
                   .toList(),
             );
             final masteryPie = MasteryBreakdownChart(
-              title: '${selected.classroom.gradeLevel} Mastery Breakdown (Pie)',
+              title: '${selected.classroom.gradeLevel} Mastery Breakdown',
               exceedingCount: selected.masteryExceeding,
               meetingCount: selected.masteryMeeting,
               approachingCount: selected.masteryApproaching,
@@ -266,212 +294,242 @@ class _ClassroomAnalyticsPageState
         ),
         const SizedBox(height: 16),
         ScoreCandlestickChart(
-          title:
-              '${selected.classroom.name} Subject Score Spread (Candlestick)',
+          title: '${selected.classroom.name} Subject Score Spread',
           subtitle:
               'Min–Max score range and earliest-to-latest progression per subject.',
           candles: selected.subjectCandles,
         ),
         const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+        ScholaCollapsibleSection(
+          key: ValueKey(('cls_schemes', selected.classroom.id)),
+          icon: Icons.account_tree_outlined,
+          title: 'Connected Schemes of Work',
+          subtitle:
+              'Substrand pacing linked directly to ${selected.classroom.name}.',
+          badgeText: '${classReports.length} substrands',
+          initiallyExpanded: true,
+          trailing: TextButton.icon(
+            onPressed: () => PortalNavigator.go(context, '/schemes'),
+            icon: const Icon(Icons.open_in_new, size: 15),
+            label: const Text('Manage'),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  Text(
-                    'Connected Schemes of Work for ${selected.classroom.name}',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  TextButton.icon(
+          child: classReports.isEmpty
+              ? ScholaEmptyState(
+                  icon: Icons.library_books_outlined,
+                  title: 'No schemes linked yet',
+                  message:
+                      'Register curriculum strands for ${selected.classroom.name} in Schemes of Work.',
+                  action: OutlinedButton.icon(
                     onPressed: () => PortalNavigator.go(context, '/schemes'),
-                    icon: const Icon(Icons.account_tree_outlined, size: 15),
-                    label: const Text('Manage Class Schemes'),
+                    icon: const Icon(Icons.add, size: 15),
+                    label: const Text('Open Schemes'),
                   ),
-                ],
-              ),
-              const Divider(height: 18),
-              ...(() {
-                final classReports = ref
-                    .watch(substrandCoverageProvider)
-                    .where(
-                      (r) => r.strand?.classroomId == selected.classroom.id,
-                    )
-                    .toList();
-                if (classReports.isEmpty) {
-                  return const [
-                    Text(
-                      'No scheme strands registered for this classroom yet.',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                    ),
-                  ];
-                }
-                return classReports
-                    .map(
-                      (r) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: ProgressBarChart(
-                          title:
-                              '${r.strand?.code ?? ''} · ${r.substrand.code}: ${r.substrand.title}',
-                          value: (r.coveragePercent / 100).clamp(0.0, 1.0),
-                          label:
-                              '${r.coveragePercent}% (${r.deliveredLessons}/${r.targetLessons} lessons)',
-                          color: r.coveragePercent >= 100
-                              ? const Color(0xFF10B981)
-                              : const Color(0xFF2563EB),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: classReports
+                      .map(
+                        (r) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: ProgressBarChart(
+                            title:
+                                '${r.strand?.code ?? ''} · ${r.substrand.code}: ${r.substrand.title}',
+                            value: (r.coveragePercent / 100).clamp(0.0, 1.0),
+                            label:
+                                '${r.coveragePercent}% (${r.deliveredLessons}/${r.targetLessons} lessons)',
+                            color: r.coveragePercent >= 100
+                                ? p.success
+                                : p.primary,
+                          ),
                         ),
-                      ),
-                    )
-                    .toList();
-              })(),
-            ],
-          ),
+                      )
+                      .toList(),
+                ),
         ),
         const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
+        ScholaCollapsibleSection(
+          key: ValueKey(('cls_learners', selected.classroom.id)),
+          icon: Icons.groups_outlined,
+          title: 'Enrolled Learners in ${selected.classroom.name}',
+          subtitle: 'Individual learner scores and attendance summaries.',
+          badgeText: '${selected.learners.length} learners',
+          initiallyExpanded: true,
+          child: selected.learners.isEmpty
+              ? ScholaEmptyState(
+                  icon: Icons.person_add_outlined,
+                  title: 'No learners enrolled',
+                  message:
+                      'Enroll learners into ${selected.classroom.name} from School Setup.',
+                  action: OutlinedButton.icon(
+                    onPressed: () => PortalNavigator.go(context, '/setup'),
+                    icon: const Icon(Icons.settings_outlined, size: 15),
+                    label: const Text('Open Setup'),
+                  ),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: selected.learners.map((learner) {
+                    final report = LearnerLongitudinalSystem.buildReport(
+                      ecs,
+                      learner.id,
+                      PortalRole.admin,
+                      const LearnerTimeframe(
+                        preset: TimeframePreset.sinceRegistration,
+                      ),
+                    );
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: ScholaCard(
+                        padding: const EdgeInsets.all(14),
+                        radius: 10,
+                        color: p.surfaceSubtle,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 12,
+                          runSpacing: 8,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      learner.name,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                    ScholaBadge(
+                                      label: learner.admissionNo,
+                                      foreground: p.textSecondary,
+                                      background: p.surfaceMuted,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Guardian: ${learner.parentName} · Avg: ${report?.averageScore != null ? '${report!.averageScore}%' : '—'} · Attendance: ${report?.attendanceRate != null ? '${report!.attendanceRate}%' : '—'}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: p.textMuted,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            FilledButton.icon(
+                              onPressed: () => PortalNavigator.go(
+                                context,
+                                '/learners/${learner.id}',
+                              ),
+                              icon: const Icon(Icons.bar_chart, size: 15),
+                              label: const Text('Inspect Learner'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+        ),
+        const SizedBox(height: 16),
+        ScholaCollapsibleSection(
+          key: ValueKey(('cls_lessons_audit', selected.classroom.id)),
+          icon: Icons.history_edu_outlined,
+          title: 'Lesson Plans & Classroom Audit Feed',
+          subtitle:
+              'Who taught each registered lesson and recent stream events.',
+          badgeText: '${selected.lessons.length} plans',
+          initiallyExpanded: false,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Enrolled Learners in ${selected.classroom.name} (${selected.learners.length})',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const Divider(height: 20),
-              if (selected.learners.isEmpty)
-                const Text(
-                  'No learners enrolled in this classroom yet.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              if (selected.lessons.isEmpty)
+                const ScholaEmptyState(
+                  icon: Icons.menu_book_outlined,
+                  title: 'No lesson plans logged',
+                  message:
+                      'Lesson plans registered for this classroom will appear here.',
                 )
               else
-                ...selected.learners.map((learner) {
-                  final report = LearnerLongitudinalSystem.buildReport(
-                    ecs,
-                    learner.id,
-                    PortalRole.admin,
-                    const LearnerTimeframe(
-                      preset: TimeframePreset.sinceRegistration,
-                    ),
-                  );
+                ...selected.lessons.map((lp) {
+                  final teacher = ecs.teachers
+                      .where((t) => t.id == lp.effectiveTeacherId)
+                      .firstOrNull;
+                  final subj = ecs.subjects
+                      .where((s) => s.id == lp.subjectId)
+                      .firstOrNull;
+                  final when = lp.taughtAt ?? lp.updatedAt ?? lp.scheduledDate;
+                  final statusColor = lp.status == LessonStatus.taught
+                      ? p.success
+                      : p.warning;
+                  final statusBg = lp.status == LessonStatus.taught
+                      ? p.successSoftBg
+                      : p.warningSoftBg;
                   return Container(
+                    padding: const EdgeInsets.only(bottom: 10),
                     margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                      border: Border(bottom: BorderSide(color: p.divider)),
                     ),
                     child: Wrap(
                       alignment: WrapAlignment.spaceBetween,
                       crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 8,
+                      spacing: 10,
+                      runSpacing: 6,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              '${learner.name} (${learner.admissionNo})',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
+                            ScholaBadge(
+                              label: subj?.code ?? lp.subjectId,
+                              foreground: p.primary,
+                              background: p.primarySoftBg,
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                '${lp.title} · ${lp.lessonsDelivered} lessons',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.textPrimary,
+                                ),
                               ),
                             ),
-                            Text(
-                              'Guardian: ${learner.parentName} · Avg: ${report?.averageScore != null ? '${report!.averageScore}%' : '—'} · Attendance: ${report?.attendanceRate != null ? '${report!.attendanceRate}%' : '—'}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Color(0xFF64748B),
-                              ),
+                            const SizedBox(width: 8),
+                            ScholaBadge(
+                              label: lp.status.label,
+                              foreground: statusColor,
+                              background: statusBg,
                             ),
                           ],
                         ),
-                        FilledButton.icon(
-                          onPressed: () => PortalNavigator.go(
-                            context,
-                            '/learners/${learner.id}',
-                          ),
-                          icon: const Icon(Icons.bar_chart, size: 15),
-                          label: const Text('Inspect Learner'),
+                        AuditAttributionPill(
+                          who: teacher?.name ?? lp.effectiveTeacherId,
+                          when: when.replaceFirst('T', ' '),
                         ),
                       ],
                     ),
                   );
                 }),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Lesson Plans & Who Taught Them',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
-              const Divider(height: 20),
-              ...selected.lessons.map((lp) {
-                final teacher = ecs.teachers
-                    .where((t) => t.id == lp.effectiveTeacherId)
-                    .firstOrNull;
-                final subj = ecs.subjects
-                    .where((s) => s.id == lp.subjectId)
-                    .firstOrNull;
-                final when = lp.taughtAt ?? lp.updatedAt ?? lp.scheduledDate;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${lp.title} (${subj?.code ?? lp.subjectId}) · ${lp.status.label} (${lp.lessonsDelivered} lessons)',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      AuditAttributionPill(
-                        who: teacher?.name ?? lp.effectiveTeacherId,
-                        when: when.replaceFirst('T', ' '),
-                      ),
-                    ],
-                  ),
-                );
-              }),
               if (classAuditLogs.isNotEmpty) ...[
-                const Divider(height: 22),
-                const Text(
+                Divider(height: 22, color: p.border),
+                Text(
                   'Classroom Who & When Activity Feed',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 ...classAuditLogs
@@ -481,9 +539,9 @@ class _ClassroomAnalyticsPageState
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Text(
                           '${log.timestamp.replaceFirst('T', ' ')} · ${log.actorName} (${log.actorRole}): ${log.targetLabel} — ${log.detail}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF475569),
+                            color: p.textSecondary,
                           ),
                         ),
                       ),
@@ -493,38 +551,6 @@ class _ClassroomAnalyticsPageState
           ),
         ),
       ],
-    );
-  }
-}
-
-class _ClassKpi extends StatelessWidget {
-  const _ClassKpi(this.label, this.value);
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-          ),
-        ],
-      ),
     );
   }
 }

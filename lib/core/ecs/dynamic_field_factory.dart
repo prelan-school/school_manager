@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../app/app_theme.dart';
 import 'school_entity.dart';
 
 class DynamicFieldInputs extends StatelessWidget {
@@ -17,6 +18,7 @@ class DynamicFieldInputs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     final visibleFields = fields
         .where((f) => !f.archived && f.isVisibleTo(role))
         .toList();
@@ -27,19 +29,19 @@ class DynamicFieldInputs extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
+        color: p.surfaceSubtle,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: p.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Dynamic ECS Fields',
+          Text(
+            'Custom Fields',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: Color(0xFF475569),
+              color: p.textSecondary,
             ),
           ),
           const SizedBox(height: 10),
@@ -59,10 +61,7 @@ class DynamicFieldInputs extends StatelessWidget {
                   ),
                   subtitle: Text(
                     field.description,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF64748B),
-                    ),
+                    style: TextStyle(fontSize: 11, color: p.textMuted),
                   ),
                   value: current == true,
                   onChanged: editable ? (v) => onChanged(field.key, v) : null,
@@ -141,6 +140,7 @@ class DynamicFieldReadout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     final populated = fields.where((f) {
       if (!f.isVisibleTo(role)) {
         return false;
@@ -156,8 +156,8 @@ class DynamicFieldReadout extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.only(top: 8),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: Color(0xFFF1F5F9))),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: p.divider)),
       ),
       child: Wrap(
         spacing: 16,
@@ -172,17 +172,17 @@ class DynamicFieldReadout extends StatelessWidget {
               children: [
                 TextSpan(
                   text: '${f.label}: ',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: Color(0xFF64748B),
+                    color: p.textMuted,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
                 TextSpan(
                   text: formatted,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: Color(0xFF0F172A),
+                    color: p.textPrimary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),

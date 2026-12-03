@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'app/app_theme.dart';
 import 'app/router.dart';
 import 'features/auth/data/firebase_auth_repository.dart';
 import 'firebase_options.dart';
@@ -117,14 +118,13 @@ class ScholaEcsApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final routerDelegate = ref.watch(appRouterProvider);
+    final themeMode = ref.watch(themeModeProvider);
     return MaterialApp.router(
-      title: 'ScholaECS — School Platform',
+      title: 'Schola — School Platform',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF1D4ED8),
-        scaffoldBackgroundColor: const Color(0xFFF8FAFC),
-      ),
+      theme: ScholaTheme.light(),
+      darkTheme: ScholaTheme.dark(),
+      themeMode: themeMode,
       routerDelegate: routerDelegate,
       routeInformationParser: const PortalRouteInformationParser(),
       backButtonDispatcher: RootBackButtonDispatcher(),

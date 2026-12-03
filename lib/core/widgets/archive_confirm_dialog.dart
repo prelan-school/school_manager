@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../app/app_theme.dart';
 
 const List<String> defaultArchiveReasons = [
   'Graduated / Completed Cohort',
@@ -26,6 +27,7 @@ Future<String?> showProtectedArchiveDialog({
     barrierDismissible: false,
     builder: (dialogCtx) => StatefulBuilder(
       builder: (ctx, setModalState) {
+        final p = ctx.schola;
         final typedReason = reasonCtrl.text.trim();
         final typedConfirm = confirmCtrl.text.trim();
         final matchesToken =
@@ -36,11 +38,7 @@ Future<String?> showProtectedArchiveDialog({
         return AlertDialog(
           title: Row(
             children: [
-              const Icon(
-                Icons.inventory_2_outlined,
-                color: Color(0xFFB45309),
-                size: 22,
-              ),
+              Icon(Icons.inventory_2_outlined, color: p.warning, size: 22),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -60,27 +58,27 @@ Future<String?> showProtectedArchiveDialog({
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFFFBEB),
+                      color: p.warningSoftBg,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFFFDE68A)),
+                      border: Border.all(color: p.warningBorder),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'Protected Institutional Record: $recordName',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFF92400E),
+                            color: p.warning,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Sensitive records cannot be permanently deleted with one click (even by Admins). Archiving moves this record to "$archiveCollection" and preserves linked CBE assessments, diary logs, and audit history.',
-                          style: const TextStyle(
+                          'Sensitive records cannot be permanently deleted with one click (even by Admins). Archiving moves this record to the Archive Vault and preserves linked CBE assessments, diary logs, and history.',
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF78350F),
+                            color: p.textSecondary,
                             height: 1.35,
                           ),
                         ),
@@ -88,10 +86,10 @@ Future<String?> showProtectedArchiveDialog({
                           const SizedBox(height: 6),
                           Text(
                             'Impact: $impactSummary',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
-                              color: Color(0xFF92400E),
+                              color: p.warning,
                             ),
                           ),
                         ],
@@ -99,9 +97,13 @@ Future<String?> showProtectedArchiveDialog({
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
+                  Text(
                     'Select or Enter Archive Reason *',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Wrap(
@@ -138,18 +140,15 @@ Future<String?> showProtectedArchiveDialog({
                   const SizedBox(height: 12),
                   RichText(
                     text: TextSpan(
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF334155),
-                      ),
+                      style: TextStyle(fontSize: 12, color: p.textSecondary),
                       children: [
                         const TextSpan(text: 'Type '),
                         TextSpan(
                           text: confirmationToken,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontFamily: 'monospace',
-                            color: Color(0xFFB45309),
+                            color: p.warning,
                           ),
                         ),
                         const TextSpan(text: ' to confirm archiving:'),
@@ -170,10 +169,7 @@ Future<String?> showProtectedArchiveDialog({
                     const SizedBox(height: 8),
                     Text(
                       error!,
-                      style: const TextStyle(
-                        color: Color(0xFFDC2626),
-                        fontSize: 12,
-                      ),
+                      style: TextStyle(color: p.danger, fontSize: 12),
                     ),
                   ],
                 ],

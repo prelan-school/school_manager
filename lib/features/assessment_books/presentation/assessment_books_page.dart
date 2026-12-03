@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/dynamic_field_factory.dart';
 import '../../../core/ecs/ecs_providers.dart';
@@ -31,34 +32,54 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
 
   String _selectedStudentId = '';
 
+  final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   String _logClassFilter = 'all';
   String _logSubjectFilter = 'all';
   String _logMasteryFilter = 'all';
 
-  Color _masteryBg(MasteryLevel m) {
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Color _masteryBg(ScholaPalette p, MasteryLevel m) {
     switch (m) {
       case MasteryLevel.exceeding:
-        return const Color(0xFFD1FAE5);
+        return p.successSoftBg;
       case MasteryLevel.meeting:
-        return const Color(0xFFDBEAFE);
+        return p.primarySoftBg;
       case MasteryLevel.approaching:
-        return const Color(0xFFFEF3C7);
+        return p.warningSoftBg;
       case MasteryLevel.developing:
-        return const Color(0xFFFFE4E6);
+        return p.dangerSoftBg;
     }
   }
 
-  Color _masteryFg(MasteryLevel m) {
+  Color _masteryFg(ScholaPalette p, MasteryLevel m) {
     switch (m) {
       case MasteryLevel.exceeding:
-        return const Color(0xFF065F46);
+        return p.success;
       case MasteryLevel.meeting:
-        return const Color(0xFF1E40AF);
+        return p.primary;
       case MasteryLevel.approaching:
-        return const Color(0xFF92400E);
+        return p.warning;
       case MasteryLevel.developing:
-        return const Color(0xFF9F1239);
+        return p.danger;
+    }
+  }
+
+  Color _masteryBorder(ScholaPalette p, MasteryLevel m) {
+    switch (m) {
+      case MasteryLevel.exceeding:
+        return p.successBorder;
+      case MasteryLevel.meeting:
+        return p.primarySoftBorder;
+      case MasteryLevel.approaching:
+        return p.warningBorder;
+      case MasteryLevel.developing:
+        return p.dangerBorder;
     }
   }
 
@@ -77,6 +98,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final isParent = role == PortalRole.parent;
@@ -88,7 +110,6 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
       _activeTab = isParent ? 1 : 0;
     }
 
-    // Resolve matrix defaults safely
     if (_selectedClassroomId.isEmpty ||
         !ecs.classrooms.any((c) => c.id == _selectedClassroomId)) {
       _selectedClassroomId = ecs.classrooms.firstOrNull?.id ?? '';
@@ -125,7 +146,6 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     final teacherIdToUse =
         user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default';
 
-    // Parent-scoped learners
     final parentLearners = isParent
         ? ecs.learners
               .where((l) => user?.linkedLearnerIds.contains(l.id) ?? false)
@@ -138,51 +158,51 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
 
     final visibleTabs = isParent
         ? const [
-            (
-              index: 1,
+            ScholaSegmentOption<int>(
+              value: 1,
               label: 'Student CBE Book',
               icon: Icons.menu_book_outlined,
             ),
-            (index: 3, label: 'Evaluations Log', icon: Icons.search),
+            ScholaSegmentOption<int>(
+              value: 3,
+              label: 'Evaluations Log',
+              icon: Icons.search,
+            ),
           ]
         : const [
-            (index: 0, label: 'Class Matrix', icon: Icons.grid_view_outlined),
-            (
-              index: 1,
+            ScholaSegmentOption<int>(
+              value: 0,
+              label: 'Class Matrix',
+              icon: Icons.grid_view_outlined,
+            ),
+            ScholaSegmentOption<int>(
+              value: 1,
               label: 'Student CBE Book',
               icon: Icons.menu_book_outlined,
             ),
-            (index: 2, label: 'Scheme Audit', icon: Icons.verified_outlined),
-            (index: 3, label: 'Evaluations Log', icon: Icons.search),
+            ScholaSegmentOption<int>(
+              value: 2,
+              label: 'Scheme Audit',
+              icon: Icons.verified_outlined,
+            ),
+            ScholaSegmentOption<int>(
+              value: 3,
+              label: 'Evaluations Log',
+              icon: Icons.search,
+            ),
           ];
 
-    if (!visibleTabs.any((t) => t.index == _activeTab)) {
-      _activeTab = visibleTabs.first.index;
+    if (!visibleTabs.any((t) => t.value == _activeTab)) {
+      _activeTab = visibleTabs.first.value;
     }
 
-    return ListView(
-      padding: const EdgeInsets.all(20),
+    return ScholaPageContainer(
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'CBE Student Assessment Book',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'Competency-based evaluations aligned directly with Scheme Strands & Substrands.',
-                  style: TextStyle(fontSize: 13, color: Color(0xFF475569)),
-                ),
-              ],
-            ),
+        ScholaSectionHeader(
+          title: 'CBE Student Assessment Book',
+          subtitle:
+              'Competency-based evaluations aligned directly with Scheme Strands & Substrands.',
+          actions: [
             if (!isParent)
               FilledButton.icon(
                 onPressed: isBusy
@@ -197,43 +217,27 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                         initialSubstrandId: _selectedSubstrandId,
                       ),
                 icon: const Icon(Icons.add, size: 16),
-                label: const Text('Custom Entry Modal'),
+                label: const Text('Record Assessment'),
               ),
           ],
         ),
         const SizedBox(height: 16),
-        // Sub-navigation pill row
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: visibleTabs.map((t) {
-              final selected = _activeTab == t.index;
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  avatar: Icon(
-                    t.icon,
-                    size: 16,
-                    color: selected
-                        ? const Color(0xFF1D4ED8)
-                        : const Color(0xFF64748B),
-                  ),
-                  label: Text(t.label),
-                  selected: selected,
-                  onSelected: (_) {
-                    setState(() {
-                      _activeTab = t.index;
-                    });
-                  },
-                ),
-              );
-            }).toList(),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: ScholaSegmentedSwitch<int>(
+              options: visibleTabs,
+              selected: _activeTab,
+              onChanged: (idx) => setState(() => _activeTab = idx),
+            ),
           ),
         ),
         const SizedBox(height: 16),
         if (_activeTab == 0 && !isParent)
           _buildClassMatrixTab(
             context: context,
+            p: p,
             ecs: ecs,
             notifier: notifier,
             role: role,
@@ -245,15 +249,17 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         if (_activeTab == 1)
           _buildStudentBookTab(
             context: context,
+            p: p,
             ecs: ecs,
             isParent: isParent,
             parentLearners: parentLearners,
           ),
         if (_activeTab == 2 && !isParent)
-          _buildSchemeAuditTab(context: context, ecs: ecs),
+          _buildSchemeAuditTab(context: context, p: p, ecs: ecs),
         if (_activeTab == 3)
           _buildEvaluationsLogTab(
             context: context,
+            p: p,
             ecs: ecs,
             role: role,
             isParent: isParent,
@@ -265,6 +271,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
 
   Widget _buildClassMatrixTab({
     required BuildContext context,
+    required ScholaPalette p,
     required SchoolEcsState ecs,
     required dynamic notifier,
     required PortalRole role,
@@ -320,14 +327,8 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Cascading Selectors Card
-        Container(
+        ScholaCard(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
           child: Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -343,11 +344,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       ? null
                       : _selectedClassroomId,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Classroom',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                  decoration: const InputDecoration(labelText: 'Classroom'),
                   items: ecs.classrooms
                       .map(
                         (c) => DropdownMenuItem(
@@ -381,8 +378,6 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Learning Area / Subject',
-                    border: OutlineInputBorder(),
-                    isDense: true,
                   ),
                   items: ecs.subjects
                       .map(
@@ -415,11 +410,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       ? null
                       : _selectedStrandId,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Strand',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                  decoration: const InputDecoration(labelText: 'Strand'),
                   items: availableStrands
                       .map(
                         (st) => DropdownMenuItem<String>(
@@ -451,11 +442,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       ? null
                       : _selectedSubstrandId,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Substrand',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                  decoration: const InputDecoration(labelText: 'Substrand'),
                   items: availableSubstrands
                       .map(
                         (sub) => DropdownMenuItem<String>(
@@ -481,13 +468,8 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         ),
         const SizedBox(height: 16),
         if (activeSubstrand != null) ...[
-          Container(
+          ScholaCard(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -503,30 +485,21 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFDBEAFE),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                activeSubstrand.code as String,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF1E40AF),
-                                ),
-                              ),
+                            ScholaBadge(
+                              label: activeSubstrand.code as String,
+                              foreground: p.primary,
+                              background: p.primarySoftBg,
+                              borderColor: p.primarySoftBorder,
                             ),
                             const SizedBox(width: 8),
-                            Text(
-                              activeSubstrand.title as String,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
+                            Flexible(
+                              child: Text(
+                                activeSubstrand.title as String,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.textPrimary,
+                                ),
                               ),
                             ),
                           ],
@@ -534,9 +507,9 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                         const SizedBox(height: 6),
                         Text(
                           'Outcome: ${activeSubstrand.learningOutcome}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF475569),
+                            color: p.textSecondary,
                           ),
                         ),
                       ],
@@ -546,29 +519,20 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       runSpacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        SegmentedButton<AssessmentType>(
-                          segments: const [
-                            ButtonSegment(
+                        ScholaSegmentedSwitch<AssessmentType>(
+                          compact: true,
+                          selected: _selectedType,
+                          onChanged: (v) => setState(() => _selectedType = v),
+                          options: const [
+                            ScholaSegmentOption(
                               value: AssessmentType.formative,
-                              label: Text(
-                                'Formative',
-                                style: TextStyle(fontSize: 11),
-                              ),
+                              label: 'Formative',
                             ),
-                            ButtonSegment(
+                            ScholaSegmentOption(
                               value: AssessmentType.summative,
-                              label: Text(
-                                'Summative',
-                                style: TextStyle(fontSize: 11),
-                              ),
+                              label: 'Summative',
                             ),
                           ],
-                          selected: {_selectedType},
-                          onSelectionChanged: (sel) {
-                            setState(() {
-                              _selectedType = sel.first;
-                            });
-                          },
                         ),
                         OutlinedButton.icon(
                           onPressed: isBusy
@@ -593,10 +557,10 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                         'Baselined all $count learners as Meeting (ME).',
                                   );
                                 }),
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.done_all,
                             size: 16,
-                            color: Color(0xFF047857),
+                            color: p.success,
                           ),
                           label: const Text('Mark All Meeting (ME)'),
                         ),
@@ -610,27 +574,30 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   children: [
                     Text(
                       'Class Mastery: $assessedCount/$totalCount assessed ($proficientRate% Meeting or Exceeding)',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                     Text(
                       'Avg: $avgScore%',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFF1D4ED8),
+                        color: p.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(4),
                   child: Container(
                     height: 8,
-                    color: const Color(0xFFF1F5F9),
+                    color: p.surfaceMuted,
                     child: totalCount == 0
                         ? const SizedBox.shrink()
                         : Row(
@@ -679,16 +646,39 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   children: [
                     Text(
                       'EE: $exceeding',
-                      style: const TextStyle(fontSize: 11),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: p.success,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                    Text('ME: $meeting', style: const TextStyle(fontSize: 11)),
+                    Text(
+                      'ME: $meeting',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: p.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
                     Text(
                       'AE: $approaching',
-                      style: const TextStyle(fontSize: 11),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: p.warning,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                     Text(
                       'BE: $developing',
-                      style: const TextStyle(fontSize: 11),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: p.danger,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ],
                 ),
@@ -697,33 +687,31 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
           ),
           const SizedBox(height: 16),
           if (matrixLearners.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(
-                  child: Text('No active learners enrolled in this classroom.'),
-                ),
-              ),
+            const ScholaEmptyState(
+              icon: Icons.groups_outlined,
+              title: 'No active learners in this classroom',
+              message:
+                  'Enroll learners into this classroom in School Setup to begin recording assessments.',
             )
           else
             ...matrixLearners.map((learner) {
               final entry = currentAssessments
                   .where((a) => a.learnerId == learner.id)
                   .firstOrNull;
-              return Container(
+              return ScholaCard(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 10,
+                      runSpacing: 10,
                       children: [
-                        Expanded(
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minWidth: 180),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -736,118 +724,132 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                 },
                                 child: Text(
                                   learner.name,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w700,
-                                    color: Color(0xFF0F172A),
+                                    color: p.textPrimary,
                                   ),
                                 ),
                               ),
                               Text(
                                 '${learner.admissionNo}${entry != null ? ' · ${entry.scorePercent}% (${entry.assessmentType.key})' : ' · Not assessed yet'}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
-                                  color: Color(0xFF64748B),
+                                  color: p.textMuted,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        // 1-Tap EE | ME | AE | BE buttons
-                        Wrap(
-                          spacing: 4,
-                          children: MasteryLevel.values.map((m) {
-                            final isSelected = entry?.mastery == m;
-                            return InkWell(
-                              borderRadius: BorderRadius.circular(6),
-                              onTap: isBusy
-                                  ? null
-                                  : () => runLockedAction(() async {
-                                      await notifier.quickRateAssessment(
-                                        learnerId: learner.id,
-                                        substrandId:
-                                            activeSubstrand.id as String,
-                                        teacherId: teacherId,
-                                        mastery: m,
-                                        assessmentType: _selectedType,
-                                      );
-                                      if (!context.mounted) {
-                                        return;
-                                      }
-                                      showActionSnackBar(
-                                        context,
-                                        kind: ActionFeedbackKind.success,
-                                        message:
-                                            '${learner.name} rated ${m.label} (${m.defaultScore}%).',
-                                      );
-                                    }),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? _masterySolid(m)
-                                      : const Color(0xFFF1F5F9),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Wrap(
+                              spacing: 4,
+                              children: MasteryLevel.values.map((m) {
+                                final isSelected = entry?.mastery == m;
+                                return InkWell(
                                   borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  m.shortCode,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: isSelected
-                                        ? Colors.white
-                                        : const Color(0xFF475569),
+                                  onTap: isBusy
+                                      ? null
+                                      : () => runLockedAction(() async {
+                                          await notifier.quickRateAssessment(
+                                            learnerId: learner.id,
+                                            substrandId:
+                                                activeSubstrand.id as String,
+                                            teacherId: teacherId,
+                                            mastery: m,
+                                            assessmentType: _selectedType,
+                                          );
+                                          if (!context.mounted) {
+                                            return;
+                                          }
+                                          showActionSnackBar(
+                                            context,
+                                            kind: ActionFeedbackKind.success,
+                                            message:
+                                                '${learner.name} rated ${m.label} (${m.defaultScore}%).',
+                                          );
+                                        }),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isSelected
+                                          ? _masterySolid(m)
+                                          : p.surfaceMuted,
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: isSelected
+                                          ? null
+                                          : Border.all(color: p.border),
+                                    ),
+                                    child: Text(
+                                      m.shortCode,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: isSelected
+                                            ? Colors.white
+                                            : p.textSecondary,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                        const SizedBox(width: 6),
-                        IconButton(
-                          tooltip: 'Edit score & teacher observation',
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          onPressed: isBusy
-                              ? null
-                              : () => showAssessmentEntryDialog(
-                                  context: context,
-                                  ref: ref,
-                                  role: role,
-                                  teacherId: teacherId,
-                                  initialLearnerId: learner.id,
-                                  initialSubjectId: _selectedSubjectId,
-                                  initialStrandId: _selectedStrandId,
-                                  initialSubstrandId: _selectedSubstrandId,
-                                  existingEntry: entry,
-                                ),
-                        ),
-                        if (entry != null)
-                          IconButton(
-                            tooltip: 'Delete assessment record',
-                            icon: const Icon(
-                              Icons.delete_outline,
-                              size: 18,
-                              color: Color(0xFFDC2626),
+                                );
+                              }).toList(),
                             ),
-                            onPressed: isBusy
-                                ? null
-                                : () => runLockedAction(() async {
-                                    await notifier.deleteAssessmentEntry(
-                                      entry.id,
-                                    );
-                                    if (!context.mounted) {
-                                      return;
-                                    }
-                                    showActionSnackBar(
-                                      context,
-                                      kind: ActionFeedbackKind.info,
-                                      message: 'Assessment record removed.',
-                                    );
-                                  }),
-                          ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              tooltip: 'Edit score & teacher observation',
+                              icon: Icon(
+                                Icons.edit_outlined,
+                                size: 18,
+                                color: p.textSecondary,
+                              ),
+                              onPressed: isBusy
+                                  ? null
+                                  : () => showAssessmentEntryDialog(
+                                      context: context,
+                                      ref: ref,
+                                      role: role,
+                                      teacherId: teacherId,
+                                      initialLearnerId: learner.id,
+                                      initialSubjectId: _selectedSubjectId,
+                                      initialStrandId: _selectedStrandId,
+                                      initialSubstrandId: _selectedSubstrandId,
+                                      existingEntry: entry,
+                                    ),
+                            ),
+                            if (entry != null)
+                              IconButton(
+                                tooltip: 'Delete assessment record',
+                                icon: Icon(
+                                  Icons.delete_outline,
+                                  size: 18,
+                                  color: p.danger,
+                                ),
+                                onPressed: isBusy
+                                    ? null
+                                    : () => runLockedAction(() async {
+                                        await notifier.deleteAssessmentEntry(
+                                          entry.id,
+                                        );
+                                        if (!context.mounted) {
+                                          return;
+                                        }
+                                        showActionSnackBar(
+                                          context,
+                                          kind: ActionFeedbackKind.info,
+                                          message: 'Assessment record removed.',
+                                        );
+                                      }),
+                              ),
+                          ],
+                        ),
                       ],
                     ),
                     if (entry != null &&
@@ -855,10 +857,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       const SizedBox(height: 6),
                       Text(
                         entry.performanceComment,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF475569),
-                        ),
+                        style: TextStyle(fontSize: 12, color: p.textSecondary),
                       ),
                     ],
                   ],
@@ -866,14 +865,15 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
               );
             }),
         ] else
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(
-                child: Text(
-                  'No substrands registered for this scheme yet. Add Strands & Substrands in Schemes of Work.',
-                ),
-              ),
+          ScholaEmptyState(
+            icon: Icons.account_tree_outlined,
+            title: 'No substrands registered for this scheme',
+            message:
+                'Add Strands and Substrands for this learning area in Schemes of Work first.',
+            action: OutlinedButton.icon(
+              onPressed: () => PortalNavigator.go(context, '/schemes'),
+              icon: const Icon(Icons.menu_book_outlined, size: 15),
+              label: const Text('Open Schemes of Work'),
             ),
           ),
       ],
@@ -882,6 +882,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
 
   Widget _buildStudentBookTab({
     required BuildContext context,
+    required ScholaPalette p,
     required SchoolEcsState ecs,
     required bool isParent,
     required List<dynamic> parentLearners,
@@ -893,13 +894,8 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
+        ScholaCard(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
           child: Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -911,9 +907,10 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                 child: isParent && parentLearners.length <= 1
                     ? Text(
                         parentLearners.firstOrNull?.name ?? 'No linked learner',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
                         ),
                       )
                     : DropdownButtonFormField<String>(
@@ -929,8 +926,6 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Learner Portfolio',
-                          border: OutlineInputBorder(),
-                          isDense: true,
                         ),
                         items: parentLearners.map((l) {
                           final cls = ecs.classrooms
@@ -965,24 +960,16 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         ),
         const SizedBox(height: 16),
         if (report == null)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(
-                child: Text(
-                  'Select a learner to view their CBE Portfolio Book.',
-                ),
-              ),
-            ),
+          ScholaEmptyState(
+            icon: Icons.menu_book_outlined,
+            title: 'No learner selected',
+            message: isParent
+                ? 'No children are linked to this guardian account yet.'
+                : 'Select a learner above to view their CBE Portfolio Book.',
           )
         else ...[
-          Container(
+          ScholaCard(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -994,17 +981,15 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       children: [
                         Text(
                           report.learnerName,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
                           ),
                         ),
                         Text(
                           'Adm: ${report.admissionNo} · ${report.classroomName}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF64748B),
-                          ),
+                          style: TextStyle(fontSize: 12, color: p.textMuted),
                         ),
                       ],
                     ),
@@ -1013,18 +998,20 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       children: [
                         Text(
                           '${report.proficientRate}% Proficient',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFF047857),
+                            color: p.success,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                         Text(
                           'Avg Score: ${report.overallAverageScore}%',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFF1D4ED8),
+                            color: p.primary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ],
@@ -1036,29 +1023,29 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    _kpiChip(
-                      'EE (Exceeding)',
-                      report.exceedingCount,
-                      const Color(0xFF065F46),
-                      const Color(0xFFD1FAE5),
+                    ScholaBadge(
+                      label: 'EE (Exceeding): ${report.exceedingCount}',
+                      foreground: p.success,
+                      background: p.successSoftBg,
+                      borderColor: p.successBorder,
                     ),
-                    _kpiChip(
-                      'ME (Meeting)',
-                      report.meetingCount,
-                      const Color(0xFF1E40AF),
-                      const Color(0xFFDBEAFE),
+                    ScholaBadge(
+                      label: 'ME (Meeting): ${report.meetingCount}',
+                      foreground: p.primary,
+                      background: p.primarySoftBg,
+                      borderColor: p.primarySoftBorder,
                     ),
-                    _kpiChip(
-                      'AE (Approaching)',
-                      report.approachingCount,
-                      const Color(0xFF92400E),
-                      const Color(0xFFFEF3C7),
+                    ScholaBadge(
+                      label: 'AE (Approaching): ${report.approachingCount}',
+                      foreground: p.warning,
+                      background: p.warningSoftBg,
+                      borderColor: p.warningBorder,
                     ),
-                    _kpiChip(
-                      'BE (Developing)',
-                      report.developingCount,
-                      const Color(0xFF9F1239),
-                      const Color(0xFFFFE4E6),
+                    ScholaBadge(
+                      label: 'BE (Developing): ${report.developingCount}',
+                      foreground: p.danger,
+                      background: p.dangerSoftBg,
+                      borderColor: p.dangerBorder,
                     ),
                   ],
                 ),
@@ -1067,13 +1054,9 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
           ),
           const SizedBox(height: 16),
           ...report.subjects.map((subj) {
-            return Container(
+            return ScholaCard(
               margin: const EdgeInsets.only(bottom: 14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
+              padding: EdgeInsets.zero,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1082,28 +1065,31 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       horizontal: 16,
                       vertical: 12,
                     ),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.vertical(
+                    decoration: BoxDecoration(
+                      color: p.surfaceSubtle,
+                      borderRadius: const BorderRadius.vertical(
                         top: Radius.circular(12),
                       ),
+                      border: Border(bottom: BorderSide(color: p.border)),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
                           '${subj.subjectName} (${subj.subjectCode})',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
                           ),
                         ),
                         Text(
                           '${subj.assessedCount}/${subj.totalSubstrands} assessed${subj.assessedCount > 0 ? ' · Avg ${subj.averageScore}%' : ''}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFF1D4ED8),
+                            color: p.primary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ],
@@ -1112,12 +1098,9 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   Padding(
                     padding: const EdgeInsets.all(14),
                     child: subj.strands.isEmpty
-                        ? const Text(
+                        ? Text(
                             'No strands configured in Scheme of Work.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF64748B),
-                            ),
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
                           )
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1129,10 +1112,10 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                   children: [
                                     Text(
                                       '${st.strandCode}: ${st.strandTitle} (${st.term})',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w700,
-                                        color: Color(0xFF1E293B),
+                                        color: p.textPrimary,
                                       ),
                                     ),
                                     const SizedBox(height: 6),
@@ -1144,13 +1127,11 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                         ),
                                         padding: const EdgeInsets.all(10),
                                         decoration: BoxDecoration(
-                                          color: const Color(0xFFF8FAFC),
+                                          color: p.surfaceSubtle,
                                           borderRadius: BorderRadius.circular(
                                             8,
                                           ),
-                                          border: Border.all(
-                                            color: const Color(0xFFE2E8F0),
-                                          ),
+                                          border: Border.all(color: p.border),
                                         ),
                                         child: Row(
                                           crossAxisAlignment:
@@ -1163,17 +1144,18 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                                 children: [
                                                   Text(
                                                     '${sub.substrandCode} ${sub.substrandTitle}',
-                                                    style: const TextStyle(
+                                                    style: TextStyle(
                                                       fontSize: 12,
                                                       fontWeight:
                                                           FontWeight.w600,
+                                                      color: p.textPrimary,
                                                     ),
                                                   ),
                                                   Text(
                                                     sub.learningOutcome,
-                                                    style: const TextStyle(
+                                                    style: TextStyle(
                                                       fontSize: 11,
-                                                      color: Color(0xFF64748B),
+                                                      color: p.textMuted,
                                                     ),
                                                   ),
                                                   if (asm != null &&
@@ -1183,13 +1165,11 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                                     const SizedBox(height: 4),
                                                     Text(
                                                       '"${asm.performanceComment}"',
-                                                      style: const TextStyle(
+                                                      style: TextStyle(
                                                         fontSize: 11,
                                                         fontStyle:
                                                             FontStyle.italic,
-                                                        color: Color(
-                                                          0xFF334155,
-                                                        ),
+                                                        color: p.textSecondary,
                                                       ),
                                                     ),
                                                   ],
@@ -1202,49 +1182,38 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                                 crossAxisAlignment:
                                                     CrossAxisAlignment.end,
                                                 children: [
-                                                  Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 8,
-                                                          vertical: 2,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color: _masteryBg(
-                                                        asm.mastery,
-                                                      ),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            999,
-                                                          ),
+                                                  ScholaBadge(
+                                                    label:
+                                                        '${asm.mastery.label} · ${asm.scorePercent}%',
+                                                    foreground: _masteryFg(
+                                                      p,
+                                                      asm.mastery,
                                                     ),
-                                                    child: Text(
-                                                      '${asm.mastery.label} · ${asm.scorePercent}%',
-                                                      style: TextStyle(
-                                                        fontSize: 10,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        color: _masteryFg(
-                                                          asm.mastery,
-                                                        ),
-                                                      ),
+                                                    background: _masteryBg(
+                                                      p,
+                                                      asm.mastery,
+                                                    ),
+                                                    borderColor: _masteryBorder(
+                                                      p,
+                                                      asm.mastery,
                                                     ),
                                                   ),
-                                                  const SizedBox(height: 2),
+                                                  const SizedBox(height: 3),
                                                   Text(
                                                     '${asm.assessmentType.key.toUpperCase()} · ${asm.date}',
-                                                    style: const TextStyle(
+                                                    style: TextStyle(
                                                       fontSize: 10,
-                                                      color: Color(0xFF94A3B8),
+                                                      color: p.textMuted,
                                                     ),
                                                   ),
                                                 ],
                                               )
                                             else
-                                              const Text(
+                                              Text(
                                                 'Pending',
                                                 style: TextStyle(
                                                   fontSize: 11,
-                                                  color: Color(0xFF94A3B8),
+                                                  color: p.textMuted,
                                                   fontStyle: FontStyle.italic,
                                                 ),
                                               ),
@@ -1267,22 +1236,9 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     );
   }
 
-  Widget _kpiChip(String label, int count, Color fg, Color bg) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        '$label: $count',
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg),
-      ),
-    );
-  }
-
   Widget _buildSchemeAuditTab({
     required BuildContext context,
+    required ScholaPalette p,
     required SchoolEcsState ecs,
   }) {
     final auditItems = buildSchemeAssessmentAudit(
@@ -1294,13 +1250,8 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
+        ScholaCard(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
           child: Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -1316,11 +1267,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       ? null
                       : _selectedClassroomId,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Classroom',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                  decoration: const InputDecoration(labelText: 'Classroom'),
                   items: ecs.classrooms
                       .map(
                         (c) => DropdownMenuItem(
@@ -1349,11 +1296,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       ? null
                       : _selectedSubjectId,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Subject',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                  decoration: const InputDecoration(labelText: 'Subject'),
                   items: ecs.subjects
                       .map(
                         (s) => DropdownMenuItem(
@@ -1376,99 +1319,107 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         ),
         const SizedBox(height: 16),
         if (auditItems.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(
-                child: Text(
-                  'No substrands found for this classroom & subject.',
-                ),
-              ),
+          ScholaEmptyState(
+            icon: Icons.verified_outlined,
+            title: 'No substrands found for this audit',
+            message:
+                'No scheme substrands match this classroom and subject yet.',
+            action: OutlinedButton.icon(
+              onPressed: () => PortalNavigator.go(context, '/schemes'),
+              icon: const Icon(Icons.menu_book_outlined, size: 15),
+              label: const Text('Open Schemes of Work'),
             ),
           )
         else
           ...auditItems.map((item) {
-            final (String label, Color bg, Color fg) = switch (item.status) {
+            final (
+              String label,
+              Color bg,
+              Color fg,
+              Color bd,
+            ) = switch (item.status) {
               SubstrandAuditStatus.fullyAssessed => (
                 'Fully Assessed',
-                const Color(0xFFD1FAE5),
-                const Color(0xFF065F46),
+                p.successSoftBg,
+                p.success,
+                p.successBorder,
               ),
               SubstrandAuditStatus.partiallyAssessed => (
                 'Partially Assessed',
-                const Color(0xFFDBEAFE),
-                const Color(0xFF1E40AF),
+                p.primarySoftBg,
+                p.primary,
+                p.primarySoftBorder,
               ),
               SubstrandAuditStatus.needsAssessment => (
                 'Needs Assessment',
-                const Color(0xFFFEF3C7),
-                const Color(0xFF92400E),
+                p.warningSoftBg,
+                p.warning,
+                p.warningBorder,
               ),
               SubstrandAuditStatus.notTaught => (
                 'Upcoming',
-                const Color(0xFFF1F5F9),
-                const Color(0xFF475569),
+                p.surfaceMuted,
+                p.textSecondary,
+                p.border,
               ),
             };
-            return Container(
+            return ScholaCard(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Row(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
                 children: [
-                  Expanded(
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 220,
+                      maxWidth: 680,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           '${item.substrandCode} · ${item.substrandTitle}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
                           ),
                         ),
                         Text(
                           '${item.strandCode} ${item.strandTitle} · ${item.taughtLessons} lessons taught · ${item.assessedLearnersCount}/${item.totalClassLearners} learners assessed',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF64748B),
+                            color: p.textMuted,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ],
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: bg,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: fg,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ScholaBadge(
+                        label: label,
+                        foreground: fg,
+                        background: bg,
+                        borderColor: bd,
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () {
-                      setState(() {
-                        _selectedStrandId = item.strandId;
-                        _selectedSubstrandId = item.substrandId;
-                        _activeTab = 0;
-                      });
-                    },
-                    child: const Text('Assess Now'),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: () {
+                          setState(() {
+                            _selectedStrandId = item.strandId;
+                            _selectedSubstrandId = item.substrandId;
+                            _activeTab = 0;
+                          });
+                        },
+                        child: const Text('Assess Now'),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1480,6 +1431,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
 
   Widget _buildEvaluationsLogTab({
     required BuildContext context,
+    required ScholaPalette p,
     required SchoolEcsState ecs,
     required PortalRole role,
     required bool isParent,
@@ -1533,13 +1485,8 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
+        ScholaCard(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
           child: Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -1547,11 +1494,20 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
               SizedBox(
                 width: 240,
                 child: TextField(
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search, size: 18),
+                  controller: _searchCtrl,
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search, size: 18),
                     hintText: 'Search learner, substrand...',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Clear search',
+                            icon: const Icon(Icons.close, size: 16),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : null,
                   ),
                   onChanged: (v) {
                     setState(() {
@@ -1567,11 +1523,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                     key: ValueKey(('dd_11', _logClassFilter)),
                     initialValue: _logClassFilter,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Classroom',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
+                    decoration: const InputDecoration(labelText: 'Classroom'),
                     items: [
                       const DropdownMenuItem(
                         value: 'all',
@@ -1599,11 +1551,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   key: ValueKey(('dd_12', _logSubjectFilter)),
                   initialValue: _logSubjectFilter,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Subject',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                  decoration: const InputDecoration(labelText: 'Subject'),
                   items: [
                     const DropdownMenuItem(
                       value: 'all',
@@ -1631,11 +1579,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   key: ValueKey(('dd_13', _logMasteryFilter)),
                   initialValue: _logMasteryFilter,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Mastery',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                  decoration: const InputDecoration(labelText: 'Mastery'),
                   items: [
                     const DropdownMenuItem(
                       value: 'all',
@@ -1662,11 +1606,33 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         ),
         const SizedBox(height: 16),
         if (entries.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: Text('No assessment records found.')),
-            ),
+          ScholaEmptyState(
+            icon: Icons.fact_check_outlined,
+            title: ecs.assessments.isEmpty
+                ? 'No assessments recorded yet'
+                : 'No assessment records match filters',
+            message: ecs.assessments.isEmpty
+                ? 'Record evaluations from Class Matrix or click Record Assessment above.'
+                : 'Adjust your search query or filter selections to view recorded evaluations.',
+            action:
+                (_searchQuery.trim().isNotEmpty ||
+                    _logClassFilter != 'all' ||
+                    _logSubjectFilter != 'all' ||
+                    _logMasteryFilter != 'all')
+                ? OutlinedButton.icon(
+                    onPressed: () {
+                      _searchCtrl.clear();
+                      setState(() {
+                        _searchQuery = '';
+                        _logClassFilter = 'all';
+                        _logSubjectFilter = 'all';
+                        _logMasteryFilter = 'all';
+                      });
+                    },
+                    icon: const Icon(Icons.filter_alt_off_outlined, size: 15),
+                    label: const Text('Clear Filters'),
+                  )
+                : null,
           )
         else
           ...entries.map((entry) {
@@ -1683,14 +1649,9 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                 .where((sb) => sb.id == entry.substrandId)
                 .firstOrNull;
 
-            return Container(
+            return ScholaCard(
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1703,9 +1664,9 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                           children: [
                             Text(
                               '${entry.date} · ${subject?.name ?? ''} · ${strand?.code ?? ''} ${strand?.title ?? ''} · ${entry.assessmentType.key.toUpperCase()}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
-                                color: Color(0xFF64748B),
+                                color: p.textMuted,
                               ),
                             ),
                             const SizedBox(height: 2),
@@ -1718,10 +1679,10 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                     ),
                               child: Text(
                                 '${learner?.name ?? entry.learnerId} — ${substrand?.code ?? ''} ${substrand?.title ?? ''}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
-                                  color: Color(0xFF0F172A),
+                                  color: p.primary,
                                 ),
                               ),
                             ),
@@ -1732,19 +1693,22 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text(
-                            entry.mastery.label,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: _masteryFg(entry.mastery),
-                            ),
+                          ScholaBadge(
+                            label: entry.mastery.label,
+                            foreground: _masteryFg(p, entry.mastery),
+                            background: _masteryBg(p, entry.mastery),
+                            borderColor: _masteryBorder(p, entry.mastery),
                           ),
+                          const SizedBox(height: 4),
                           Text(
                             '${entry.scorePercent}%',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 15,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w800,
+                              color: p.textPrimary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                         ],
@@ -1754,10 +1718,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   const SizedBox(height: 8),
                   Text(
                     entry.performanceComment,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: Color(0xFF334155),
-                    ),
+                    style: TextStyle(fontSize: 13, color: p.textSecondary),
                   ),
                   DynamicFieldReadout(
                     fields: fields,
@@ -1779,6 +1740,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) {
+        final dp = dialogCtx.schola;
         return AlertDialog(
           title: Text('CBE Progress Report Card · ${report.learnerName}'),
           content: ConstrainedBox(
@@ -1789,17 +1751,15 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                 children: [
                   Text(
                     'Admission No: ${report.admissionNo} · Class: ${report.classroomName}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF475569),
-                    ),
+                    style: TextStyle(fontSize: 12, color: dp.textSecondary),
                   ),
                   Text(
                     'Overall Mastery: ${report.proficientRate}% Proficient · Average: ${report.overallAverageScore}%',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF1D4ED8),
+                      color: dp.primary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                   const Divider(height: 20),
@@ -1812,29 +1772,37 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                           contentPadding: EdgeInsets.zero,
                           title: Text(
                             '${subj.subjectName} — ${sub.substrandCode} ${sub.substrandTitle}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
+                              color: dp.textPrimary,
                             ),
                           ),
                           subtitle: Text(
                             asm != null
                                 ? '${asm.performanceComment} (${asm.assessmentType.key})'
                                 : 'Outcome: ${sub.learningOutcome}',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          trailing: Text(
-                            asm != null
-                                ? '${asm.mastery.shortCode} (${asm.scorePercent}%)'
-                                : 'Pending',
                             style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: asm != null
-                                  ? _masteryFg(asm.mastery)
-                                  : const Color(0xFF94A3B8),
+                              fontSize: 11,
+                              color: dp.textSecondary,
                             ),
                           ),
+                          trailing: asm != null
+                              ? ScholaBadge(
+                                  label:
+                                      '${asm.mastery.shortCode} (${asm.scorePercent}%)',
+                                  foreground: _masteryFg(dp, asm.mastery),
+                                  background: _masteryBg(dp, asm.mastery),
+                                  borderColor: _masteryBorder(dp, asm.mastery),
+                                )
+                              : Text(
+                                  'Pending',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: dp.textMuted,
+                                  ),
+                                ),
                         );
                       }),
                     ),

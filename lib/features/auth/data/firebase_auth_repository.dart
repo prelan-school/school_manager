@@ -305,15 +305,15 @@ class FirebaseAuthRepository implements AuthRepository {
       if (err.code == 'not-found' ||
           msg.contains('does not exist') ||
           (msg.contains('database') && msg.contains('not found'))) {
-        return 'Firestore database "$databaseId" does not exist in Firebase project "$projectId". Switch back to "${DefaultFirebaseOptions.defaultFirestoreDatabaseId}" or create "$databaseId" in Firebase Console.';
+        return 'School database "$databaseId" could not be found. Please contact your administrator.';
       }
       if (err.code == 'permission-denied') {
-        return 'Firestore permission denied on "$databaseId". Ensure your email is verified and security rules are deployed.';
+        return 'Account access is restricted right now. Please verify your email or ask your school administrator to confirm your role.';
       }
       if (err.code == 'unavailable' || msg.contains('offline')) {
-        return 'Firestore database "$databaseId" is currently unreachable (offline or network blocked).';
+        return 'School cloud service is currently unreachable. Check your internet connection and try again.';
       }
-      return err.message ?? 'Firestore error (${err.code}).';
+      return err.message ?? 'Service error (${err.code}).';
     }
     return err.toString();
   }
@@ -338,7 +338,6 @@ class FirebaseAuthRepository implements AuthRepository {
       email: email.trim(),
       password: password,
     );
-    await _ensureUserDocExistsSafe(cred.user!);
     return _resolveUserProfile(cred.user!);
   }
 
@@ -370,16 +369,18 @@ class FirebaseAuthRepository implements AuthRepository {
       email: normalizedEmail,
       emailVerified: cred.user!.emailVerified,
     );
+    final resolvedName = trimmedName.isEmpty
+        ? _safeDisplayName(cred.user!, assignedRole)
+        : trimmedName;
+    final cleanTeacherId =
+        (teacherId != null && teacherId.trim().isNotEmpty) ? teacherId.trim() : null;
     try {
       await _db.collection('users').doc(cred.user!.uid).set({
         'email': normalizedEmail,
-        'displayName': trimmedName.isEmpty
-            ? _safeDisplayName(cred.user!, assignedRole)
-            : trimmedName,
+        'displayName': resolvedName,
         'role': assignedRole.key,
         'requestedRole': requestedRole.key,
-        if (teacherId != null && teacherId.trim().isNotEmpty)
-          'teacherId': teacherId.trim(),
+        if (cleanTeacherId != null) 'teacherId': cleanTeacherId,
         'linkedLearnerIds': <String>[],
         'createdAt': FieldValue.serverTimestamp(),
       });
@@ -393,10 +394,15 @@ class FirebaseAuthRepository implements AuthRepository {
         ),
       );
     }
-    return _resolveUserProfile(
-      cred.user!,
-      fallbackRequestedRole: requestedRole,
-      fallbackTeacherId: teacherId,
+    return AuthUser(
+      uid: cred.user!.uid,
+      email: normalizedEmail,
+      displayName: resolvedName,
+      role: assignedRole,
+      requestedRole: requestedRole,
+      teacherId: cleanTeacherId,
+      linkedLearnerIds: const [],
+      emailVerified: cred.user!.emailVerified,
     );
   }
 
@@ -409,7 +415,6 @@ class FirebaseAuthRepository implements AuthRepository {
         ..addScope('email')
         ..addScope('profile');
       final cred = await _auth.signInWithPopup(provider);
-      await _ensureUserDocExistsSafe(cred.user!);
       return _resolveUserProfile(cred.user!);
     }
     if (!_googleSignInInitialized) {
@@ -421,7 +426,6 @@ class FirebaseAuthRepository implements AuthRepository {
         ..addScope('email')
         ..addScope('profile');
       final cred = await _auth.signInWithProvider(provider);
-      await _ensureUserDocExistsSafe(cred.user!);
       return _resolveUserProfile(cred.user!);
     }
     final GoogleSignInAccount googleUser;
@@ -449,7 +453,6 @@ class FirebaseAuthRepository implements AuthRepository {
       idToken: googleAuth.idToken,
     );
     final cred = await _auth.signInWithCredential(credential);
-    await _ensureUserDocExistsSafe(cred.user!);
     return _resolveUserProfile(cred.user!);
   }
 
@@ -544,46 +547,6 @@ class FirebaseAuthRepository implements AuthRepository {
     );
   }
 
-  Future<void> _ensureUserDocExistsSafe(User user) async {
-    try {
-      final ref = _db.collection('users').doc(user.uid);
-      final snap = await ref.get();
-      final initialRole = resolveBootstrapRole(
-        email: user.email,
-        emailVerified: user.emailVerified,
-      );
-      if (!snap.exists) {
-        await ref.set({
-          'email': (user.email ?? '').trim(),
-          'displayName': _safeDisplayName(user, initialRole),
-          'role': initialRole.key,
-          'linkedLearnerIds': <String>[],
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-      } else {
-        final data = snap.data() ?? <String, dynamic>{};
-        final existingRole = PortalRole.fromKey(data['role'] as String?);
-        if (isDefaultAdminEmail(user.email) &&
-            user.emailVerified &&
-            existingRole != PortalRole.admin) {
-          await ref.update({
-            'role': PortalRole.admin.key,
-            'updatedAt': FieldValue.serverTimestamp(),
-          });
-        }
-      }
-      _emitWarning(null);
-    } catch (e) {
-      _emitWarning(
-        describeFirestoreException(
-          e,
-          projectId: _db.app.options.projectId,
-          databaseId: _db.databaseId,
-        ),
-      );
-    }
-  }
-
   Future<AuthUser> _resolveUserProfile(
     User user, {
     PortalRole? fallbackRequestedRole,
@@ -593,17 +556,33 @@ class FirebaseAuthRepository implements AuthRepository {
       final ref = _db.collection('users').doc(user.uid);
       final doc = await ref.get();
       if (!doc.exists) {
-        await _ensureUserDocExistsSafe(user);
-        final created = await ref.get();
-        if (created.exists) {
-          final createdData = created.data() ?? <String, dynamic>{};
-          _emitWarning(null);
-          return AuthUser.fromMap(
-            user.uid,
-            createdData,
-            emailVerified: user.emailVerified,
-          );
-        }
+        final initialRole = resolveBootstrapRole(
+          email: user.email,
+          emailVerified: user.emailVerified,
+        );
+        final resolvedName = _safeDisplayName(user, initialRole);
+        await ref.set({
+          'email': (user.email ?? '').trim(),
+          'displayName': resolvedName,
+          'role': initialRole.key,
+          if (fallbackRequestedRole != null)
+            'requestedRole': fallbackRequestedRole.key,
+          if (fallbackTeacherId != null && fallbackTeacherId.trim().isNotEmpty)
+            'teacherId': fallbackTeacherId.trim(),
+          'linkedLearnerIds': <String>[],
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        _emitWarning(null);
+        return AuthUser(
+          uid: user.uid,
+          email: (user.email ?? '').trim(),
+          displayName: resolvedName,
+          role: initialRole,
+          requestedRole: fallbackRequestedRole,
+          teacherId: fallbackTeacherId,
+          linkedLearnerIds: const [],
+          emailVerified: user.emailVerified,
+        );
       } else {
         final data = doc.data() ?? <String, dynamic>{};
         final existingRole = PortalRole.fromKey(data['role'] as String?);
@@ -668,7 +647,7 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 }
 
-/// Verifies whether the selected named Firestore database actually exists and is reachable.
+/// Verifies whether the selected cloud database actually exists and is reachable.
 Future<({bool ok, String? reason, String? error})>
     testFirestoreDatabaseConnection(
   FirebaseFirestore db, {
@@ -689,8 +668,7 @@ Future<({bool ok, String? reason, String? error})>
       return (
         ok: false,
         reason: 'not-found',
-        error:
-            'Firestore database "$databaseId" was not found in project "$projectId". Use "${DefaultFirebaseOptions.defaultFirestoreDatabaseId}" or create "$databaseId" in that project.',
+        error: 'School database "$databaseId" was not found.',
       );
     }
     if (e.code == 'unavailable' || msg.contains('offline')) {
@@ -698,7 +676,7 @@ Future<({bool ok, String? reason, String? error})>
         ok: false,
         reason: 'unavailable',
         error:
-            'Unable to reach Firestore database "$databaseId". Check network connectivity and Firebase configuration.',
+            'Unable to reach the school database right now. Check your network connection.',
       );
     }
     // permission-denied on an unauthenticated / missing healthcheck doc confirms the DB exists and server responded.
@@ -709,8 +687,7 @@ Future<({bool ok, String? reason, String? error})>
       return (
         ok: false,
         reason: 'not-found',
-        error:
-            'Firestore database "$databaseId" was not found in project "$projectId". Use "${DefaultFirebaseOptions.defaultFirestoreDatabaseId}" or create "$databaseId" in that project.',
+        error: 'School database "$databaseId" was not found.',
       );
     }
     return (ok: true, reason: null, error: null);

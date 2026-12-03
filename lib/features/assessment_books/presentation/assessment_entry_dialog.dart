@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/app_theme.dart';
 import '../../../core/ecs/dynamic_field_factory.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
@@ -268,15 +269,17 @@ Future<void> showAssessmentEntryDialog({
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
+                          color: ctx.schola.primarySoftBg,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFBFDBFE)),
+                          border: Border.all(
+                            color: ctx.schola.primarySoftBorder,
+                          ),
                         ),
                         child: Text(
                           'Outcome: ${activeSubstrand.learningOutcome}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF1E3A8A),
+                            color: ctx.schola.primary,
                           ),
                         ),
                       ),
@@ -386,8 +389,8 @@ Future<void> showAssessmentEntryDialog({
                       const SizedBox(height: 8),
                       Text(
                         error!,
-                        style: const TextStyle(
-                          color: Color(0xFFDC2626),
+                        style: TextStyle(
+                          color: ctx.schola.danger,
                           fontSize: 12,
                         ),
                       ),

@@ -310,7 +310,7 @@ class LearnerReportFormatter {
     );
 
     final buf = StringBuffer()
-      ..writeln('# ScholaECS Longitudinal Progress Report')
+      ..writeln('# Schola Longitudinal Progress Report')
       ..writeln()
       ..writeln('**Learner:** ${report.learner.name} (${report.learner.admissionNo})')
       ..writeln('**Classroom:** ${classroom?.name ?? report.learner.classroomId}')
