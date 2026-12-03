@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -494,6 +493,31 @@ class FirebaseAuthRepository implements AuthRepository {
     await _auth.signOut();
   }
 
+  Future<void> changeCurrentUserPassword(String newPassword) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw const FormatException(
+        'Sign in first before changing your password.',
+      );
+    }
+    final cleaned = newPassword.trim();
+    if (cleaned.length < 6) {
+      throw const FormatException('Password must be at least 6 characters.');
+    }
+    await user.updatePassword(cleaned);
+    try {
+      await _db.collection('users').doc(user.uid).set(
+        {
+          'inviteStatus': 'active',
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    } catch (_) {
+      // Non-fatal if user doc already updated or offline
+    }
+  }
+
   Stream<List<AuthUser>> watchAllUsers() {
     return _db.collection('users').snapshots().map(
           (snap) => snap.docs
@@ -530,29 +554,31 @@ class FirebaseAuthRepository implements AuthRepository {
     return cleaned.length > 128 ? cleaned.substring(0, 128) : cleaned;
   }
 
-  static String _generateTempInvitePassword() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#%';
-    final rng = Random.secure();
-    final buf = StringBuffer('Sch!');
-    for (var i = 0; i < 20; i++) {
-      buf.write(chars[rng.nextInt(chars.length)]);
-    }
-    return buf.toString();
-  }
-
   /// Registers a teacher or parent using an isolated secondary FirebaseApp
-  /// so the signed-in Administrator stays logged in, sends a Firebase link to
-  /// their email to create a password & confirm their email, and stores their role/links.
-  Future<({String? uid, bool alreadyExistsInAuth})> registerInvitedUserByAdmin({
+  /// so the signed-in Administrator stays logged in. Assigns the Admin's
+  /// starter password directly, and optionally attempts a password reset email
+  /// without failing registration if email delivery is unavailable.
+  Future<
+      ({
+        String? uid,
+        bool alreadyExistsInAuth,
+        bool linkSent,
+        String? linkError,
+      })> registerInvitedUserByAdmin({
     required String email,
     required String displayName,
     required PortalRole role,
     String? teacherId,
     required List<String> linkedLearnerIds,
     String? invitedBy,
+    String starterPassword = defaultSeedPassword,
+    bool sendResetLink = false,
   }) async {
     final normalizedEmail = email.trim().toLowerCase();
     final trimmedName = displayName.trim();
+    final resolvedPassword = starterPassword.trim().length >= 6
+        ? starterPassword.trim()
+        : defaultSeedPassword;
     final workerName =
         'adminInviteWorker_${DateTime.now().millisecondsSinceEpoch}';
     final workerApp = await Firebase.initializeApp(
@@ -562,6 +588,8 @@ class FirebaseAuthRepository implements AuthRepository {
     final workerAuth = FirebaseAuth.instanceFor(app: workerApp);
     String? createdUid;
     var alreadyExists = false;
+    var linkSent = false;
+    String? linkError;
 
     try {
       if (kIsWeb) {
@@ -572,7 +600,7 @@ class FirebaseAuthRepository implements AuthRepository {
       try {
         final cred = await workerAuth.createUserWithEmailAndPassword(
           email: normalizedEmail,
-          password: _generateTempInvitePassword(),
+          password: resolvedPassword,
         );
         createdUid = cred.user?.uid;
         if (trimmedName.isNotEmpty) {
@@ -580,11 +608,25 @@ class FirebaseAuthRepository implements AuthRepository {
             await cred.user?.updateDisplayName(trimmedName);
           } catch (_) {}
         }
-        await workerAuth.sendPasswordResetEmail(email: normalizedEmail);
+        if (sendResetLink) {
+          try {
+            await workerAuth.sendPasswordResetEmail(email: normalizedEmail);
+            linkSent = true;
+          } catch (mailErr) {
+            linkError = mailErr.toString();
+          }
+        }
       } on FirebaseAuthException catch (e) {
         if (e.code == 'email-already-in-use') {
           alreadyExists = true;
-          await workerAuth.sendPasswordResetEmail(email: normalizedEmail);
+          if (sendResetLink) {
+            try {
+              await workerAuth.sendPasswordResetEmail(email: normalizedEmail);
+              linkSent = true;
+            } catch (mailErr) {
+              linkError = mailErr.toString();
+            }
+          }
         } else {
           rethrow;
         }
@@ -635,7 +677,12 @@ class FirebaseAuthRepository implements AuthRepository {
       });
     }
 
-    return (uid: createdUid, alreadyExistsInAuth: alreadyExists);
+    return (
+      uid: createdUid,
+      alreadyExistsInAuth: alreadyExists,
+      linkSent: linkSent,
+      linkError: linkError,
+    );
   }
 
   /// Admin utility to update an existing staff/guardian record in `/users/{uid}`.
@@ -809,8 +856,9 @@ class FirebaseAuthRepository implements AuthRepository {
             data['linkedLearnerIds'] as List<dynamic>? ?? const [],
           ),
           emailVerified: user.emailVerified,
-          inviteStatus:
-              user.emailVerified ? 'active' : data['inviteStatus'] as String?,
+          inviteStatus: (user.emailVerified || isBootstrapAdmin)
+              ? 'active'
+              : data['inviteStatus'] as String?,
         );
       }
     } on FormatException {

@@ -28,13 +28,14 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       return;
     }
 
-    var classroomId = initialClassroomId != null &&
+    var classroomId =
+        initialClassroomId != null &&
             state.classrooms.any((c) => c.id == initialClassroomId)
         ? initialClassroomId
         : (_selectedClassroomId != 'ALL' &&
-                state.classrooms.any((c) => c.id == _selectedClassroomId)
-            ? _selectedClassroomId
-            : state.classrooms.first.id);
+                  state.classrooms.any((c) => c.id == _selectedClassroomId)
+              ? _selectedClassroomId
+              : state.classrooms.first.id);
     var subjectId = state.subjects.first.id;
     var term = 'Term 1';
     final codeCtrl = TextEditingController();
@@ -60,7 +61,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                       key: ValueKey(('dd_43', classroomId)),
                       initialValue: classroomId,
                       isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Classroom *'),
+                      decoration: const InputDecoration(
+                        labelText: 'Classroom *',
+                      ),
                       items: state.classrooms
                           .map(
                             (c) => DropdownMenuItem(
@@ -92,7 +95,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                           .map(
                             (s) => DropdownMenuItem(
                               value: s.id,
-                              child: Text(s.name, overflow: TextOverflow.ellipsis),
+                              child: Text(
+                                s.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           )
                           .toList(),
@@ -169,7 +175,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             ),
             actions: [
               TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
+                onPressed: isSubmitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
@@ -180,7 +188,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                         final title = titleCtrl.text.trim();
                         if (code.isEmpty || title.isEmpty) {
                           setDialogState(() {
-                            error = 'Enter both a strand code and strand title.';
+                            error =
+                                'Enter both a strand code and strand title.';
                           });
                           return;
                         }
@@ -188,7 +197,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                           isSubmitting = true;
                           error = null;
                         });
-                        await ref.read(schoolEcsProvider.notifier).addSchemeStrand(
+                        await ref
+                            .read(schoolEcsProvider.notifier)
+                            .addSchemeStrand(
                               SchemeStrandEntity(
                                 id: 'str_${DateTime.now().millisecondsSinceEpoch}',
                                 classroomId: classroomId,
@@ -232,12 +243,14 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     final seedStrand = initialStrandId != null
         ? state.strands.where((s) => s.id == initialStrandId).firstOrNull
         : null;
-    var classroomFilterId = seedStrand?.classroomId ??
+    var classroomFilterId =
+        seedStrand?.classroomId ??
         initialClassroomId ??
         (_selectedClassroomId != 'ALL'
             ? _selectedClassroomId
             : state.classrooms.first.id);
-    var strandId = seedStrand?.id ??
+    var strandId =
+        seedStrand?.id ??
         state.strands
             .where((s) => s.classroomId == classroomFilterId)
             .firstOrNull
@@ -280,7 +293,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                           .map(
                             (c) => DropdownMenuItem(
                               value: c.id,
-                              child: Text(c.name, overflow: TextOverflow.ellipsis),
+                              child: Text(
+                                c.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           )
                           .toList(),
@@ -290,7 +306,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                               if (v != null) {
                                 setDialogState(() {
                                   classroomFilterId = v;
-                                  strandId = state.strands
+                                  strandId =
+                                      state.strands
                                           .where((s) => s.classroomId == v)
                                           .firstOrNull
                                           ?.id ??
@@ -302,7 +319,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
-                      key: ValueKey(('dd_47', strandId.isEmpty ? null : strandId)),
+                      key: ValueKey((
+                        'dd_47',
+                        strandId.isEmpty ? null : strandId,
+                      )),
                       initialValue: strandId.isEmpty ? null : strandId,
                       isExpanded: true,
                       decoration: const InputDecoration(
@@ -340,23 +360,31 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: codeCtrl,
-                      decoration: const InputDecoration(labelText: 'Substrand Code *'),
+                      decoration: const InputDecoration(
+                        labelText: 'Substrand Code *',
+                      ),
                     ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: titleCtrl,
-                      decoration: const InputDecoration(labelText: 'Substrand Title *'),
+                      decoration: const InputDecoration(
+                        labelText: 'Substrand Title *',
+                      ),
                     ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: outcomeCtrl,
-                      decoration: const InputDecoration(labelText: 'Learning Outcome'),
+                      decoration: const InputDecoration(
+                        labelText: 'Learning Outcome',
+                      ),
                     ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: lessonsCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Target Lessons *'),
+                      decoration: const InputDecoration(
+                        labelText: 'Target Lessons *',
+                      ),
                     ),
                     if (error != null) ...[
                       const SizedBox(height: 10),
@@ -383,7 +411,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             ),
             actions: [
               TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
+                onPressed: isSubmitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
@@ -392,7 +422,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                     : () async {
                         final code = codeCtrl.text.trim();
                         final title = titleCtrl.text.trim();
-                        final parsedLessons = int.tryParse(lessonsCtrl.text.trim());
+                        final parsedLessons = int.tryParse(
+                          lessonsCtrl.text.trim(),
+                        );
                         if (code.isEmpty || title.isEmpty) {
                           setDialogState(() {
                             error = 'Enter both a substrand code and title.';
@@ -409,8 +441,12 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                           isSubmitting = true;
                           error = null;
                         });
-                        final strand = state.strands.firstWhere((s) => s.id == strandId);
-                        await ref.read(schoolEcsProvider.notifier).addSchemeSubstrand(
+                        final strand = state.strands.firstWhere(
+                          (s) => s.id == strandId,
+                        );
+                        await ref
+                            .read(schoolEcsProvider.notifier)
+                            .addSchemeSubstrand(
                               SchemeSubstrandEntity(
                                 id: 'sub_${DateTime.now().millisecondsSinceEpoch}',
                                 strandId: strand.id,
@@ -448,7 +484,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     final role = user?.role ?? PortalRole.admin;
     final ecs = ref.watch(schoolEcsProvider);
     final canEdit = role == PortalRole.admin || role == PortalRole.teacher;
-    final teacherId = user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara';
+    final teacherId =
+        user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara';
 
     final visibleClassrooms = _selectedClassroomId == 'ALL'
         ? ecs.classrooms
@@ -471,11 +508,11 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 onPressed: ecs.strands.isEmpty
                     ? null
                     : () => _showSubstrandDialog(
-                          context,
-                          initialClassroomId: _selectedClassroomId == 'ALL'
-                              ? null
-                              : _selectedClassroomId,
-                        ),
+                        context,
+                        initialClassroomId: _selectedClassroomId == 'ALL'
+                            ? null
+                            : _selectedClassroomId,
+                      ),
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('Add Substrand'),
               ),
@@ -499,8 +536,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                     label: 'All Classes (${ecs.strands.length})',
                   ),
                   ...ecs.classrooms.map((cls) {
-                    final count =
-                        ecs.strands.where((st) => st.classroomId == cls.id).length;
+                    final count = ecs.strands
+                        .where((st) => st.classroomId == cls.id)
+                        .length;
                     return ScholaSegmentOption(
                       value: cls.id,
                       label: '${cls.name} ($count)',
@@ -514,11 +552,16 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                   key: ValueKey(('dd_48', _selectedSubjectId)),
                   initialValue: _selectedSubjectId,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Subject Filter'),
+                  decoration: const InputDecoration(
+                    labelText: 'Subject Filter',
+                  ),
                   items: [
                     const DropdownMenuItem(
                       value: 'ALL',
-                      child: Text('All Subjects', overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        'All Subjects',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     ...ecs.subjects.map(
                       (s) => DropdownMenuItem(
@@ -557,14 +600,19 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             final classStrands = ecs.strands.where((st) {
               final matchesClass = st.classroomId == classroom.id;
               final matchesSubj =
-                  _selectedSubjectId == 'ALL' || st.subjectId == _selectedSubjectId;
+                  _selectedSubjectId == 'ALL' ||
+                  st.subjectId == _selectedSubjectId;
               return matchesClass && matchesSubj;
             }).toList();
 
             return Padding(
               padding: const EdgeInsets.only(bottom: 14),
               child: ScholaCollapsibleSection(
-                key: ValueKey(('scheme_cls', classroom.id, _selectedClassroomId)),
+                key: ValueKey((
+                  'scheme_cls',
+                  classroom.id,
+                  _selectedClassroomId,
+                )),
                 icon: Icons.menu_book_outlined,
                 title:
                     '${classroom.name} (${classroom.gradeLevel} · Room ${classroom.roomCode})',
@@ -644,13 +692,15 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                                 label: strand.term,
                                                 foreground: p.primary,
                                                 background: p.primarySoftBg,
-                                                borderColor: p.primarySoftBorder,
+                                                borderColor:
+                                                    p.primarySoftBorder,
                                               ),
                                               const SizedBox(width: 8),
                                               Flexible(
                                                 child: Text(
                                                   '${classroom.gradeLevel} · ${subj?.name ?? ''}',
-                                                  overflow: TextOverflow.ellipsis,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                   style: TextStyle(
                                                     fontSize: 12,
                                                     color: p.textMuted,
@@ -689,14 +739,18 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                   Text(
                                     'No substrands added under this strand yet.',
                                     style: TextStyle(
-                                        fontSize: 12, color: p.textMuted),
+                                      fontSize: 12,
+                                      color: p.textMuted,
+                                    ),
                                   )
                                 else
                                   ...children.map((sub) {
                                     final planCount = ecs.lessonPlans
-                                        .where((lp) =>
-                                            lp.substrandId == sub.id &&
-                                            lp.classroomId == classroom.id)
+                                        .where(
+                                          (lp) =>
+                                              lp.substrandId == sub.id &&
+                                              lp.classroomId == classroom.id,
+                                        )
                                         .length;
                                     final assessCount = ecs.assessments
                                         .where((a) => a.substrandId == sub.id)

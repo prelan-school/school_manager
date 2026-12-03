@@ -42,7 +42,9 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
         builder: (ctx, setModalState) {
           final dp = ctx.schola;
           return AlertDialog(
-            title: Text(existing == null ? 'Add Catchment / Bus Zone' : 'Edit Zone'),
+            title: Text(
+              existing == null ? 'Add Catchment / Bus Zone' : 'Edit Zone',
+            ),
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Column(
@@ -97,7 +99,9 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
             ),
             actions: [
               TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
+                onPressed: isSubmitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
@@ -118,7 +122,8 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                             .read(schoolEcsProvider.notifier)
                             .upsertLocation(
                               LocationEntity(
-                                id: existing?.id ??
+                                id:
+                                    existing?.id ??
                                     'loc_${DateTime.now().millisecondsSinceEpoch}',
                                 name: nameCtrl.text,
                                 zone: zoneCtrl.text,
@@ -162,7 +167,8 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
 
     final filtered = families.where((f) {
       final q = _search.trim().toLowerCase();
-      final matchesSearch = q.isEmpty ||
+      final matchesSearch =
+          q.isEmpty ||
           f.parentName.toLowerCase().contains(q) ||
           f.parentEmail.toLowerCase().contains(q) ||
           f.guardianPhone.toLowerCase().contains(q) ||
@@ -172,12 +178,15 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
       return matchesSearch && matchesSelected;
     }).toList();
 
-    final totalChildren =
-        families.fold<int>(0, (s, f) => s + f.children.length);
+    final totalChildren = families.fold<int>(
+      0,
+      (s, f) => s + f.children.length,
+    );
     final totalSigned = families.fold<int>(0, (s, f) => s + f.diarySigned);
     final totalDiary = families.fold<int>(0, (s, f) => s + f.diaryTotal);
-    final overallAckRate =
-        totalDiary == 0 ? 100 : ((totalSigned / totalDiary) * 100).round();
+    final overallAckRate = totalDiary == 0
+        ? 100
+        : ((totalSigned / totalDiary) * 100).round();
 
     return ScholaPageContainer(
       children: [
@@ -215,10 +224,14 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
             SizedBox(
               width: 210,
               child: DropdownButtonFormField<String>(
-                key: ValueKey(('dd_1', families.any((f) => f.parentKey == _selectedParentKey)
-                    ? _selectedParentKey
-                    : 'all')),
-                initialValue: families.any((f) => f.parentKey == _selectedParentKey)
+                key: ValueKey((
+                  'dd_1',
+                  families.any((f) => f.parentKey == _selectedParentKey)
+                      ? _selectedParentKey
+                      : 'all',
+                )),
+                initialValue:
+                    families.any((f) => f.parentKey == _selectedParentKey)
                     ? _selectedParentKey
                     : 'all',
                 isExpanded: true,
@@ -230,7 +243,10 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                   ...families.map(
                     (f) => DropdownMenuItem(
                       value: f.parentKey,
-                      child: Text(f.parentName, overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        f.parentName,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ],
@@ -329,8 +345,9 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                   spacing: 10,
                   runSpacing: 10,
                   children: ecs.locations.map((loc) {
-                    final learnerCount =
-                        ecs.learners.where((l) => l.locationId == loc.id).length;
+                    final learnerCount = ecs.learners
+                        .where((l) => l.locationId == loc.id)
+                        .length;
                     return Container(
                       width: 255,
                       padding: const EdgeInsets.all(12),
@@ -379,37 +396,37 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                                 onPressed: isBusy
                                     ? null
                                     : () => runLockedAction(() async {
-                                          final reason =
-                                              await showProtectedArchiveDialog(
-                                            context: context,
-                                            entityLabel: 'Catchment Zone',
-                                            recordName: loc.name,
-                                            confirmationToken: loc.name,
-                                            archiveCollection:
-                                                'archived_locations',
-                                            impactSummary:
-                                                'Clears pickup zone link for $learnerCount learner${learnerCount == 1 ? '' : 's'} and moves "${loc.name}" to the Archive Vault.',
-                                          );
-                                          if (reason == null ||
-                                              !context.mounted) {
-                                            return;
-                                          }
-                                          await ref
-                                              .read(schoolEcsProvider.notifier)
-                                              .archiveLocation(
-                                                loc.id,
-                                                reason: reason,
-                                              );
-                                          if (!context.mounted) {
-                                            return;
-                                          }
-                                          showActionSnackBar(
-                                            context,
-                                            kind: ActionFeedbackKind.info,
-                                            message:
-                                                'Catchment zone "${loc.name}" moved to Archive Vault.',
-                                          );
-                                        }),
+                                        final reason =
+                                            await showProtectedArchiveDialog(
+                                              context: context,
+                                              entityLabel: 'Catchment Zone',
+                                              recordName: loc.name,
+                                              confirmationToken: loc.name,
+                                              archiveCollection:
+                                                  'archived_locations',
+                                              impactSummary:
+                                                  'Clears pickup zone link for $learnerCount learner${learnerCount == 1 ? '' : 's'} and moves "${loc.name}" to the Archive Vault.',
+                                            );
+                                        if (reason == null ||
+                                            !context.mounted) {
+                                          return;
+                                        }
+                                        await ref
+                                            .read(schoolEcsProvider.notifier)
+                                            .archiveLocation(
+                                              loc.id,
+                                              reason: reason,
+                                            );
+                                        if (!context.mounted) {
+                                          return;
+                                        }
+                                        showActionSnackBar(
+                                          context,
+                                          kind: ActionFeedbackKind.info,
+                                          message:
+                                              'Catchment zone "${loc.name}" moved to Archive Vault.',
+                                        );
+                                      }),
                               ),
                             ],
                           ),
@@ -482,174 +499,176 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
           ),
           const SizedBox(height: 16),
           ...filtered.map((family) {
-          return ScholaCard(
-            margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          family.parentName,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
+            return ScholaCard(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            family.parentName,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${family.parentEmail} · ${family.guardianPhone}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: p.textMuted,
+                          const SizedBox(height: 2),
+                          Text(
+                            '${family.parentEmail} · ${family.guardianPhone}',
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
                           ),
-                        ),
-                      ],
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        ScholaBadge(
-                          label: '${family.children.length} Child(ren)',
-                          foreground: p.primary,
-                          background: p.primarySoftBg,
-                          borderColor: p.primarySoftBorder,
-                        ),
-                        ScholaBadge(
-                          label:
-                              'Mastery: ${family.averageScore != null ? '${family.averageScore}%' : '—'}',
-                          foreground: p.success,
-                          background: p.successSoftBg,
-                          borderColor: p.successBorder,
-                        ),
-                        ScholaBadge(
-                          label:
-                              'Diary Signed: ${family.diarySigned}/${family.diaryTotal}',
-                          foreground: p.warning,
-                          background: p.warningSoftBg,
-                          borderColor: p.warningBorder,
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const Divider(height: 22),
-                Text(
-                  'Linked Children & Classroom Analytics',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
+                        ],
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          ScholaBadge(
+                            label: '${family.children.length} Child(ren)',
+                            foreground: p.primary,
+                            background: p.primarySoftBg,
+                            borderColor: p.primarySoftBorder,
+                          ),
+                          ScholaBadge(
+                            label:
+                                'Mastery: ${family.averageScore != null ? '${family.averageScore}%' : '—'}',
+                            foreground: p.success,
+                            background: p.successSoftBg,
+                            borderColor: p.successBorder,
+                          ),
+                          ScholaBadge(
+                            label:
+                                'Diary Signed: ${family.diarySigned}/${family.diaryTotal}',
+                            foreground: p.warning,
+                            background: p.warningSoftBg,
+                            borderColor: p.warningBorder,
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 10),
-                ...family.children.map((child) {
-                  final cls = ecs.classrooms
-                      .where((c) => c.id == child.classroomId)
-                      .firstOrNull;
-                  final loc = child.locationId == null
-                      ? null
-                      : ecs.locations
-                          .where((z) => z.id == child.locationId)
-                          .firstOrNull;
-                  final classTeacher = cls?.classTeacherId == null
-                      ? null
-                      : ecs.teachers
-                          .where((t) => t.id == cls!.classTeacherId)
-                          .firstOrNull;
-                  final report = LearnerLongitudinalSystem.buildReport(
-                    ecs,
-                    child.id,
-                    PortalRole.admin,
-                    const LearnerTimeframe(
-                      preset: TimeframePreset.sinceRegistration,
+                  const Divider(height: 22),
+                  Text(
+                    'Linked Children & Classroom Analytics',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
                     ),
-                  );
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: p.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 10,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${child.name} (${child.admissionNo})',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: p.textPrimary,
+                  ),
+                  const SizedBox(height: 10),
+                  ...family.children.map((child) {
+                    final cls = ecs.classrooms
+                        .where((c) => c.id == child.classroomId)
+                        .firstOrNull;
+                    final loc = child.locationId == null
+                        ? null
+                        : ecs.locations
+                              .where((z) => z.id == child.locationId)
+                              .firstOrNull;
+                    final classTeacher = cls?.classTeacherId == null
+                        ? null
+                        : ecs.teachers
+                              .where((t) => t.id == cls!.classTeacherId)
+                              .firstOrNull;
+                    final report = LearnerLongitudinalSystem.buildReport(
+                      ecs,
+                      child.id,
+                      PortalRole.admin,
+                      const LearnerTimeframe(
+                        preset: TimeframePreset.sinceRegistration,
+                      ),
+                    );
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: p.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 10,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${child.name} (${child.admissionNo})',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.textPrimary,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${cls?.name ?? child.classroomId}${loc != null ? ' · ${loc.name}' : ''} · Class Teacher: ${classTeacher?.name ?? 'Unassigned'}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: p.textSecondary,
+                              const SizedBox(height: 2),
+                              Text(
+                                '${cls?.name ?? child.classroomId}${loc != null ? ' · ${loc.name}' : ''} · Class Teacher: ${classTeacher?.name ?? 'Unassigned'}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: p.textSecondary,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Avg Score: ${report?.averageScore != null ? '${report!.averageScore}%' : '—'} · Attendance: ${report?.attendanceRate != null ? '${report!.attendanceRate}%' : '—'} · Assessments: ${report?.assessments.length ?? 0} · Diary: ${report?.diary.length ?? 0}',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: p.textMuted,
-                                fontFeatures: const [FontFeature.tabularFigures()],
+                              const SizedBox(height: 4),
+                              Text(
+                                'Avg Score: ${report?.averageScore != null ? '${report!.averageScore}%' : '—'} · Attendance: ${report?.attendanceRate != null ? '${report!.attendanceRate}%' : '—'} · Assessments: ${report?.assessments.length ?? 0} · Diary: ${report?.diary.length ?? 0}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: p.textMuted,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            if (cls != null)
-                              OutlinedButton.icon(
+                            ],
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              if (cls != null)
+                                OutlinedButton.icon(
+                                  onPressed: () => PortalNavigator.go(
+                                    context,
+                                    '/classrooms/${cls.id}',
+                                  ),
+                                  icon: const Icon(
+                                    Icons.analytics_outlined,
+                                    size: 15,
+                                  ),
+                                  label: const Text('Class Analytics'),
+                                ),
+                              FilledButton.icon(
                                 onPressed: () => PortalNavigator.go(
                                   context,
-                                  '/classrooms/${cls.id}',
+                                  '/learners/${child.id}',
                                 ),
-                                icon: const Icon(Icons.analytics_outlined, size: 15),
-                                label: const Text('Class Analytics'),
+                                icon: const Icon(Icons.person_search, size: 15),
+                                label: const Text('Learner Charts'),
                               ),
-                            FilledButton.icon(
-                              onPressed: () => PortalNavigator.go(
-                                context,
-                                '/learners/${child.id}',
-                              ),
-                              icon: const Icon(Icons.person_search, size: 15),
-                              label: const Text('Learner Charts'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              ],
-            ),
-          );
-        }),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            );
+          }),
         ],
       ],
     );

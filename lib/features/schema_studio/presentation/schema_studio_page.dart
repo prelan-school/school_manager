@@ -24,11 +24,15 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     final firebaseReady = ref.read(firebaseReadyProvider);
     final emailCtrl = TextEditingController(text: existing?.email ?? '');
     final nameCtrl = TextEditingController(text: existing?.displayName ?? '');
+    final starterPassCtrl = TextEditingController(text: defaultSeedPassword);
+    var obscureStarterPass = false;
+    var sendResetLink = false;
     var role = existing?.role ?? PortalRole.parent;
     var teacherId =
         existing?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara';
-    final linkedIds =
-        Set<String>.from(existing?.linkedLearnerIds ?? const <String>[]);
+    final linkedIds = Set<String>.from(
+      existing?.linkedLearnerIds ?? const <String>[],
+    );
     String? error;
 
     await showDialog<void>(
@@ -63,6 +67,49 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                         labelText: 'Display Name *',
                       ),
                     ),
+                    if (existing == null) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: starterPassCtrl,
+                        obscureText: obscureStarterPass,
+                        decoration: InputDecoration(
+                          labelText: 'Starter Password *',
+                          helperText:
+                              'Share this password for immediate sign-in; user can change it inside the app.',
+                          helperMaxLines: 2,
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              obscureStarterPass
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 18,
+                            ),
+                            onPressed: () => setModalState(
+                              () => obscureStarterPass = !obscureStarterPass,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (firebaseReady) ...[
+                        const SizedBox(height: 4),
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: sendResetLink,
+                          onChanged: (checked) => setModalState(
+                            () => sendResetLink = checked ?? false,
+                          ),
+                          title: Text(
+                            'Also attempt to email a password reset link (optional)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                     const SizedBox(height: 12),
                     DropdownButtonFormField<PortalRole>(
                       key: ValueKey(('dd_37', role)),
@@ -194,42 +241,82 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                     );
                     return;
                   }
+                  final starterPassword = starterPassCtrl.text.trim();
+                  if (existing == null && starterPassword.length < 6) {
+                    setModalState(
+                      () => error =
+                          'Starter password must be at least 6 characters.',
+                    );
+                    return;
+                  }
                   try {
+                    String feedbackMessage =
+                        'Saved user & guardian links for ${emailCtrl.text.trim()}.';
+                    ActionFeedbackKind feedbackKind =
+                        ActionFeedbackKind.success;
+
                     if (firebaseReady) {
                       final repo = FirebaseAuthRepository(
                         ref.read(activeFirebaseAuthProvider),
                         ref.read(activeFirestoreProvider),
                       );
                       if (existing == null) {
-                        await repo.registerInvitedUserByAdmin(
+                        final res = await repo.registerInvitedUserByAdmin(
                           email: emailCtrl.text,
                           displayName: nameCtrl.text,
                           role: role,
-                          teacherId: role == PortalRole.parent ? null : teacherId,
+                          teacherId: role == PortalRole.parent
+                              ? null
+                              : teacherId,
                           linkedLearnerIds: role == PortalRole.parent
                               ? linkedIds.toList()
                               : const [],
+                          starterPassword: starterPassword,
+                          sendResetLink: sendResetLink,
                         );
+                        if (res.alreadyExistsInAuth) {
+                          feedbackMessage = res.linkError != null
+                              ? 'Updated invite for ${emailCtrl.text.trim()} (existing login); reset email failed (${res.linkError}).'
+                              : 'Registered role invite for ${emailCtrl.text.trim()}. They can sign in with their existing password.';
+                          if (res.linkError != null) {
+                            feedbackKind = ActionFeedbackKind.warning;
+                          }
+                        } else if (res.linkError != null) {
+                          feedbackMessage =
+                              'Registered ${emailCtrl.text.trim()} with starter password $starterPassword. Optional reset email failed.';
+                          feedbackKind = ActionFeedbackKind.warning;
+                        } else if (res.linkSent) {
+                          feedbackMessage =
+                              'Registered ${emailCtrl.text.trim()} with starter password $starterPassword and requested a reset link.';
+                        } else {
+                          feedbackMessage =
+                              'Registered ${emailCtrl.text.trim()} with starter password $starterPassword.';
+                        }
                       } else {
                         await repo.createOrUpdateUserRecord(
                           uid: existing.uid,
                           email: emailCtrl.text,
                           displayName: nameCtrl.text,
                           role: role,
-                          teacherId: role == PortalRole.parent ? null : teacherId,
+                          teacherId: role == PortalRole.parent
+                              ? null
+                              : teacherId,
                           linkedLearnerIds: role == PortalRole.parent
                               ? linkedIds.toList()
                               : const [],
                         );
                       }
                     } else {
-                      ref.read(localAuthAccountsProvider.notifier).updateUser(
+                      ref
+                          .read(localAuthAccountsProvider.notifier)
+                          .updateUser(
                             uid: existing?.uid,
                             email: emailCtrl.text,
                             displayName: nameCtrl.text,
                             role: role,
-                            teacherId:
-                                role == PortalRole.parent ? null : teacherId,
+                            teacherId: role == PortalRole.parent
+                                ? null
+                                : teacherId,
                             linkedLearnerIds: role == PortalRole.parent
                                 ? linkedIds.toList()
                                 : const [],
@@ -241,33 +328,39 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                     if (mounted) {
                       showActionSnackBar(
                         context,
-                        kind: ActionFeedbackKind.success,
-                        message: existing == null && firebaseReady
-                            ? 'Registered ${emailCtrl.text.trim()} and sent setup link to email.'
-                            : 'Saved user & guardian links for ${emailCtrl.text.trim()}.',
+                        kind: feedbackKind,
+                        duration: const Duration(seconds: 6),
+                        message: feedbackMessage,
                       );
                     }
                   } catch (e) {
                     setModalState(() => error = e.toString());
                   }
                 },
-                child: Text(existing == null ? 'Register & Send Link' : 'Save Account'),
+                child: Text(
+                  existing == null ? 'Register Account' : 'Save Account',
+                ),
               ),
             ],
           );
         },
       ),
     );
+    emailCtrl.dispose();
+    nameCtrl.dispose();
+    starterPassCtrl.dispose();
   }
 
   Future<void> _showFieldDialog({DynamicFieldDefinition? existing}) async {
     var target = existing?.targetEntityType ?? EntityType.diaryEntry;
     var type = existing?.fieldType ?? DynamicFieldType.text;
     var requiredField = existing?.required ?? false;
-    var teacherVisible =
-        existing == null ? true : existing.visibleTo.contains(PortalRole.teacher);
-    var parentVisible =
-        existing == null ? true : existing.visibleTo.contains(PortalRole.parent);
+    var teacherVisible = existing == null
+        ? true
+        : existing.visibleTo.contains(PortalRole.teacher);
+    var parentVisible = existing == null
+        ? true
+        : existing.visibleTo.contains(PortalRole.parent);
     var teacherEditable = existing == null
         ? true
         : existing.editableBy.contains(PortalRole.teacher);
@@ -335,9 +428,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                       key: ValueKey(('dd_40', type)),
                       initialValue: type,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Data Type',
-                      ),
+                      decoration: const InputDecoration(labelText: 'Data Type'),
                       items: DynamicFieldType.values
                           .map(
                             (t) => DropdownMenuItem(
@@ -439,10 +530,10 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   }
                   final parsedOptions = type == DynamicFieldType.select
                       ? optionsCtrl.text
-                          .split(',')
-                          .map((o) => o.trim())
-                          .where((o) => o.isNotEmpty)
-                          .toList()
+                            .split(',')
+                            .map((o) => o.trim())
+                            .where((o) => o.isNotEmpty)
+                            .toList()
                       : const <String>[];
                   if (type == DynamicFieldType.select &&
                       parsedOptions.isEmpty) {
@@ -469,7 +560,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   }
 
                   final def = DynamicFieldDefinition(
-                    id: existing?.id ??
+                    id:
+                        existing?.id ??
                         'fld_${DateTime.now().millisecondsSinceEpoch}',
                     targetEntityType: target,
                     key: key,
@@ -571,8 +663,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                         : () async {
                             setState(() => _seeding = true);
                             try {
-                              final count =
-                                  await notifier.seedFirestoreDemoData();
+                              final count = await notifier
+                                  .seedFirestoreDemoData();
                               if (!context.mounted) {
                                 return;
                               }
@@ -731,7 +823,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     ScholaBadge(
-                                      label: '${f.targetEntityType.key}.${f.key}',
+                                      label:
+                                          '${f.targetEntityType.key}.${f.key}',
                                       foreground: p.primary,
                                       background: p.primarySoftBg,
                                     ),
@@ -771,7 +864,9 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                 Text(
                                   'Visible: ${f.visibleTo.map((r) => r.key).join(', ')} · Editable: ${f.editableBy.map((r) => r.key).join(', ')}',
                                   style: TextStyle(
-                                      fontSize: 11, color: p.textMuted),
+                                    fontSize: 11,
+                                    color: p.textMuted,
+                                  ),
                                 ),
                               ],
                             ),
@@ -893,7 +988,9 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                               Text(
                                 sortedWidgets[i].description,
                                 style: TextStyle(
-                                    fontSize: 11.5, color: p.textMuted),
+                                  fontSize: 11.5,
+                                  color: p.textMuted,
+                                ),
                               ),
                             ],
                           ),
@@ -908,8 +1005,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                             children: [
                               _RoleToggleButton(
                                 label: 'Teacher',
-                                selected: sortedWidgets[i]
-                                    .allowedRoles
+                                selected: sortedWidgets[i].allowedRoles
                                     .contains(PortalRole.teacher),
                                 onTap: isAdmin
                                     ? () async {
@@ -930,8 +1026,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                               ),
                               _RoleToggleButton(
                                 label: 'Parent',
-                                selected: sortedWidgets[i]
-                                    .allowedRoles
+                                selected: sortedWidgets[i].allowedRoles
                                     .contains(PortalRole.parent),
                                 onTap: isAdmin
                                     ? () async {
@@ -955,7 +1050,9 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                   icon: Icon(
                                     Icons.arrow_upward,
                                     size: 16,
-                                    color: i == 0 ? p.textMuted : p.textSecondary,
+                                    color: i == 0
+                                        ? p.textMuted
+                                        : p.textSecondary,
                                   ),
                                   onPressed: i == 0
                                       ? null
@@ -1101,7 +1198,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                       ),
                                       if (u.inviteStatus == 'pending')
                                         ScholaBadge(
-                                          label: 'Setup link sent',
+                                          label: 'Starter password',
                                           foreground: p.warning,
                                           background: p.warningSoftBg,
                                         ),
@@ -1121,7 +1218,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                             const SizedBox(width: 8),
                             if (firebaseReady)
                               IconButton(
-                                tooltip: 'Send password setup link',
+                                tooltip: 'Send password reset link',
                                 icon: Icon(
                                   Icons.mark_email_read_outlined,
                                   size: 18,
@@ -1137,7 +1234,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                       showActionSnackBar(
                                         context,
                                         kind: ActionFeedbackKind.success,
-                                        message: 'Setup link sent to ${u.email}.',
+                                        message:
+                                            'Reset link requested for ${u.email}.',
                                       );
                                     }
                                   } catch (e) {
@@ -1153,15 +1251,19 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                               ),
                             IconButton(
                               tooltip: 'Edit guardian/staff links',
-                              icon: Icon(Icons.link, size: 18, color: p.primary),
-                              onPressed: () =>
-                                  _openUserLinkDialog(existing: u),
+                              icon: Icon(
+                                Icons.link,
+                                size: 18,
+                                color: p.primary,
+                              ),
+                              onPressed: () => _openUserLinkDialog(existing: u),
                             ),
                             const SizedBox(width: 4),
                             Flexible(
                               child: ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(maxWidth: 150),
+                                constraints: const BoxConstraints(
+                                  maxWidth: 150,
+                                ),
                                 child: DropdownButtonFormField<PortalRole>(
                                   key: ValueKey(('dd_42', u.role)),
                                   initialValue: u.role,
@@ -1184,7 +1286,9 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                             return;
                                           }
                                           await FirebaseAuthRepository(
-                                            ref.read(activeFirebaseAuthProvider),
+                                            ref.read(
+                                              activeFirebaseAuthProvider,
+                                            ),
                                             ref.read(activeFirestoreProvider),
                                           ).updateUserRole(
                                             uid: u.uid,

@@ -44,35 +44,44 @@ const List<String> _weekdayLabels = [
 Color schoolEventKindColor(String kind) {
   switch (kind.toLowerCase()) {
     case 'holiday':
-      return const Color(0xFF059669);
+      return const Color(0xFF0F766E);
     case 'exam':
-      return const Color(0xFFDC2626);
+      return const Color(0xFFBE123C);
     case 'meeting':
-      return const Color(0xFFD97706);
+      return const Color(0xFFB45309);
     case 'sports':
-      return const Color(0xFF0D9488);
+      return const Color(0xFF0369A1);
     default:
-      return const Color(0xFF4338CA);
+      return const Color(0xFF3730A3);
   }
+}
+
+String schoolEventKindLabel(String kind) {
+  final normalized = kind.toLowerCase();
+  for (final item in schoolEventKinds) {
+    if (item.key == normalized) return item.label;
+  }
+  return 'School Event';
 }
 
 IconData schoolEventKindIcon(String kind) {
   switch (kind.toLowerCase()) {
     case 'holiday':
-      return Icons.celebration_outlined;
+      return Icons.event_available_outlined;
     case 'exam':
       return Icons.assignment_outlined;
     case 'meeting':
       return Icons.groups_outlined;
     case 'sports':
-      return Icons.sports_soccer_outlined;
+      return Icons.directions_run_outlined;
     default:
-      return Icons.event_outlined;
+      return Icons.calendar_today_outlined;
   }
 }
 
-/// Opens a fast role-scoped Day modal when clicking any calendar date
-/// (Admin: full CRUD, Teacher: class-scoped CRUD, Parent: read-only agenda).
+/// Opens a calm role-scoped Day modal when clicking any calendar date.
+/// Admin & Teacher get a 2-tab workspace (Day Events / Add or Edit Event);
+/// Parents get a clean read-only agenda view.
 Future<void> showDayEventsCrudDialog({
   required BuildContext context,
   required WidgetRef ref,
@@ -80,597 +89,945 @@ Future<void> showDayEventsCrudDialog({
   required PortalRole role,
   AuthUser? user,
   SchoolEventEntity? initialEditingEvent,
+  int initialTabIndex = 0,
 }) async {
-  final isAdmin = role == PortalRole.admin;
-  final isTeacher = role == PortalRole.teacher;
-  final isParent = role == PortalRole.parent;
+  await showDialog<void>(
+    context: context,
+    builder: (dialogCtx) => _DayEventsDialog(
+      hostContext: context,
+      date: date,
+      role: role,
+      user: user,
+      initialEditingEvent: initialEditingEvent,
+      initialTabIndex: initialTabIndex,
+    ),
+  );
+}
 
-  bool canEditEvent(SchoolEventEntity evt) {
-    if (isAdmin) return true;
-    if (isTeacher) {
+class _DayEventsDialog extends ConsumerStatefulWidget {
+  const _DayEventsDialog({
+    required this.hostContext,
+    required this.date,
+    required this.role,
+    this.user,
+    this.initialEditingEvent,
+    this.initialTabIndex = 0,
+  });
+
+  final BuildContext hostContext;
+  final DateTime date;
+  final PortalRole role;
+  final AuthUser? user;
+  final SchoolEventEntity? initialEditingEvent;
+  final int initialTabIndex;
+
+  @override
+  ConsumerState<_DayEventsDialog> createState() => _DayEventsDialogState();
+}
+
+class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _descCtrl;
+  late final TextEditingController _dateCtrl;
+
+  SchoolEventEntity? _editingEvent;
+  String _selectedKind = 'event';
+  String? _selectedClassroomId;
+  bool _isSubmitting = false;
+  String? _error;
+
+  bool get _isAdmin => widget.role == PortalRole.admin;
+  bool get _isTeacher => widget.role == PortalRole.teacher;
+  bool get _canManage => _isAdmin || _isTeacher;
+
+  bool _canEditEvent(SchoolEventEntity evt) {
+    if (_isAdmin) return true;
+    if (_isTeacher) {
       return evt.classroomId != null && evt.classroomId!.trim().isNotEmpty;
     }
     return false;
   }
 
-  final initialEcs = ref.read(schoolEcsProvider);
-  final defaultTeacherClassId = initialEcs.classrooms.firstOrNull?.id;
-  var editingEvent =
-      initialEditingEvent != null && canEditEvent(initialEditingEvent)
-          ? initialEditingEvent
-          : null;
-  final titleCtrl = TextEditingController(text: editingEvent?.title ?? '');
-  final descCtrl = TextEditingController(text: editingEvent?.description ?? '');
-  final dateCtrl = TextEditingController(
-    text: editingEvent?.date ?? formatCalendarDate(date),
-  );
-  var selectedKind = editingEvent?.kind ?? 'event';
-  String? selectedClassroomId =
-      editingEvent?.classroomId ?? (isTeacher ? defaultTeacherClassId : null);
-  var isSubmitting = false;
-  String? error;
+  @override
+  void initState() {
+    super.initState();
+    final initialState = ref.read(schoolEcsProvider);
+    final defaultTeacherClassId = initialState.classrooms.firstOrNull?.id;
+    final initialEvt =
+        widget.initialEditingEvent != null &&
+            _canEditEvent(widget.initialEditingEvent!)
+        ? widget.initialEditingEvent
+        : null;
 
-  void loadForEdit(SchoolEventEntity evt) {
-    if (!canEditEvent(evt)) return;
-    editingEvent = evt;
-    titleCtrl.text = evt.title;
-    descCtrl.text = evt.description;
-    dateCtrl.text = evt.date;
-    selectedKind = evt.kind;
-    selectedClassroomId = evt.classroomId;
-    error = null;
+    _editingEvent = initialEvt;
+    _titleCtrl = TextEditingController(text: initialEvt?.title ?? '');
+    _descCtrl = TextEditingController(text: initialEvt?.description ?? '');
+    _dateCtrl = TextEditingController(
+      text: initialEvt?.date ?? formatCalendarDate(widget.date),
+    );
+    _selectedKind = initialEvt?.kind ?? 'event';
+    _selectedClassroomId =
+        initialEvt?.classroomId ?? (_isTeacher ? defaultTeacherClassId : null);
+
+    final startTab = _canManage
+        ? ((initialEvt != null || widget.initialTabIndex == 1) ? 1 : 0)
+        : 0;
+    _tabController = TabController(
+      length: _canManage ? 2 : 1,
+      vsync: this,
+      initialIndex: startTab,
+    );
+    _tabController.addListener(() {
+      if (mounted) setState(() {});
+    });
   }
 
-  void resetToCreate(String defaultDate, List<ClassroomEntity> classrooms) {
-    editingEvent = null;
-    titleCtrl.clear();
-    descCtrl.clear();
-    dateCtrl.text = defaultDate;
-    selectedKind = 'event';
-    selectedClassroomId = isTeacher ? classrooms.firstOrNull?.id : null;
-    error = null;
+  @override
+  void dispose() {
+    _tabController.dispose();
+    _titleCtrl.dispose();
+    _descCtrl.dispose();
+    _dateCtrl.dispose();
+    super.dispose();
   }
 
-  await showDialog<void>(
-    context: context,
-    builder: (dialogCtx) => Consumer(
-      builder: (consumerCtx, dialogRef, _) {
-        final p = consumerCtx.schola;
-        final ecs = dialogRef.watch(schoolEcsProvider);
-        final activeDateStr = dateCtrl.text.trim().isNotEmpty
-            ? dateCtrl.text.trim()
-            : formatCalendarDate(date);
-        final scopedAllEvents = visibleEventsForPortal(
-          events: ecs.schoolEvents,
-          role: role,
-          learners: ecs.learners,
-          user: user,
-        );
-        final dayEvents =
-            scopedAllEvents.where((e) => e.date == activeDateStr).toList();
+  void _loadForEdit(SchoolEventEntity evt) {
+    if (!_canEditEvent(evt)) return;
+    setState(() {
+      _editingEvent = evt;
+      _titleCtrl.text = evt.title;
+      _descCtrl.text = evt.description;
+      _dateCtrl.text = evt.date;
+      _selectedKind = evt.kind;
+      _selectedClassroomId = evt.classroomId;
+      _error = null;
+    });
+    _tabController.animateTo(1);
+  }
 
-        if (isTeacher &&
-            (selectedClassroomId == null ||
-                !ecs.classrooms.any((c) => c.id == selectedClassroomId))) {
-          selectedClassroomId = ecs.classrooms.firstOrNull?.id;
+  void _resetToCreate(String defaultDate, List<ClassroomEntity> classrooms) {
+    setState(() {
+      _editingEvent = null;
+      _titleCtrl.clear();
+      _descCtrl.clear();
+      _dateCtrl.text = defaultDate;
+      _selectedKind = 'event';
+      _selectedClassroomId = _isTeacher ? classrooms.firstOrNull?.id : null;
+      _error = null;
+    });
+  }
+
+  Future<void> _deleteEvent(
+    SchoolEventEntity evt,
+    String activeDateStr,
+    List<ClassroomEntity> classrooms,
+  ) async {
+    setState(() {
+      _error = null;
+      _isSubmitting = true;
+    });
+    try {
+      await ref.read(schoolEcsProvider.notifier).deleteSchoolEvent(evt.id);
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        if (_editingEvent?.id == evt.id) {
+          _editingEvent = null;
+          _titleCtrl.clear();
+          _descCtrl.clear();
+          _dateCtrl.text = activeDateStr;
+          _selectedKind = 'event';
+          _selectedClassroomId = _isTeacher ? classrooms.firstOrNull?.id : null;
         }
+      });
+      if (widget.hostContext.mounted) {
+        showActionSnackBar(
+          widget.hostContext,
+          kind: ActionFeedbackKind.info,
+          message: 'Deleted "${evt.title}".',
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _error = 'Could not delete event: $e';
+      });
+    }
+  }
 
-        return StatefulBuilder(
-          builder: (modalCtx, setModalState) {
-            return AlertDialog(
-              title: Row(
+  Future<void> _saveEvent(List<ClassroomEntity> classrooms) async {
+    final cleanTitle = _titleCtrl.text.trim();
+    final cleanDate = _dateCtrl.text.trim();
+    if (cleanTitle.isEmpty) {
+      setState(() => _error = 'Event title is required.');
+      return;
+    }
+    if (parseCalendarDate(cleanDate) == null) {
+      setState(() => _error = 'Enter date as YYYY-MM-DD.');
+      return;
+    }
+    if (_isTeacher &&
+        (_selectedClassroomId == null ||
+            _selectedClassroomId!.trim().isEmpty)) {
+      setState(
+        () => _error =
+            'Teachers must select a classroom for class-scoped events.',
+      );
+      return;
+    }
+
+    setState(() {
+      _error = null;
+      _isSubmitting = true;
+    });
+
+    try {
+      final wasEditing = _editingEvent != null;
+      final entity = SchoolEventEntity(
+        id: _editingEvent?.id ?? 'evt_${DateTime.now().millisecondsSinceEpoch}',
+        date: cleanDate,
+        title: cleanTitle,
+        description: _descCtrl.text.trim(),
+        kind: _selectedKind,
+        classroomId: _selectedClassroomId,
+      );
+      await ref.read(schoolEcsProvider.notifier).upsertSchoolEvent(entity);
+      if (!mounted) return;
+      _resetToCreate(cleanDate, classrooms);
+      setState(() => _isSubmitting = false);
+      _tabController.animateTo(0);
+
+      if (widget.hostContext.mounted) {
+        showActionSnackBar(
+          widget.hostContext,
+          kind: ActionFeedbackKind.success,
+          message: wasEditing
+              ? 'Updated "${entity.title}".'
+              : 'Added "${entity.title}" on $cleanDate.',
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _error = 'Could not save event: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.schola;
+    final ecs = ref.watch(schoolEcsProvider);
+    final activeDateStr = _dateCtrl.text.trim().isNotEmpty
+        ? _dateCtrl.text.trim()
+        : formatCalendarDate(widget.date);
+
+    final scopedAllEvents = visibleEventsForPortal(
+      events: ecs.schoolEvents,
+      role: widget.role,
+      learners: ecs.learners,
+      user: widget.user,
+    );
+    final dayEvents = scopedAllEvents
+        .where((e) => e.date == activeDateStr)
+        .toList();
+
+    if (_isTeacher &&
+        (_selectedClassroomId == null ||
+            !ecs.classrooms.any((c) => c.id == _selectedClassroomId))) {
+      _selectedClassroomId = ecs.classrooms.firstOrNull?.id;
+    }
+
+    final size = MediaQuery.sizeOf(context);
+    final dialogWidth = (size.width - 40).clamp(300.0, 520.0);
+    final maxBodyHeight = (size.height * 0.56).clamp(240.0, 480.0);
+
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      backgroundColor: p.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: p.border),
+      ),
+      child: SizedBox(
+        width: dialogWidth,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Clean Header
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
+              child: Row(
                 children: [
-                  Icon(
-                    Icons.calendar_month_outlined,
-                    color: p.primary,
-                    size: 20,
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: p.surfaceMuted,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Icon(
+                      Icons.calendar_month_outlined,
+                      size: 17,
+                      color: p.primary,
+                    ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          isParent
-                              ? 'Agenda · $activeDateStr'
-                              : (editingEvent == null
-                                  ? 'Events on $activeDateStr'
-                                  : 'Edit Event · $activeDateStr'),
+                          _canManage
+                              ? 'Schedule · $activeDateStr'
+                              : 'Day Agenda · $activeDateStr',
                           overflow: TextOverflow.ellipsis,
-                        ),
-                        if (!isAdmin)
-                          Text(
-                            isTeacher
-                                ? 'Teachers can manage class events; school-wide events are read-only.'
-                                : 'Read-only day agenda for school and linked class events.',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.normal,
-                              color: p.textMuted,
-                            ),
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _isAdmin
+                              ? 'Inspect scheduled events or switch tabs to add one.'
+                              : (_isTeacher
+                                    ? 'Manage class events or view school-wide notices.'
+                                    : 'Read-only schedule for school and linked classes.'),
+                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                        ),
                       ],
                     ),
                   ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: _isSubmitting
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close, size: 18),
+                  ),
                 ],
               ),
-              content: SizedBox(
-                width:
-                    (MediaQuery.sizeOf(modalCtx).width - 64).clamp(280.0, 520.0),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (dayEvents.isNotEmpty) ...[
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Scheduled on $activeDateStr (${dayEvents.length})',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: p.textSecondary,
-                              ),
-                            ),
-                            if (!isParent && editingEvent != null)
-                              TextButton.icon(
-                                onPressed: isSubmitting
-                                    ? null
-                                    : () => setModalState(
-                                          () => resetToCreate(
-                                            activeDateStr,
-                                            ecs.classrooms,
-                                          ),
-                                        ),
-                                icon: const Icon(Icons.add, size: 15),
-                                label: const Text(
-                                  'New Event Instead',
-                                  style: TextStyle(fontSize: 12),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        ...dayEvents.map((evt) {
-                          final color = schoolEventKindColor(evt.kind);
-                          final isEditingThis = editingEvent?.id == evt.id;
-                          final editable = canEditEvent(evt);
-                          final clsName = evt.classroomId == null
-                              ? 'School-Wide'
-                              : ecs.classrooms
-                                      .where((c) => c.id == evt.classroomId)
-                                      .firstOrNull
-                                      ?.name ??
-                                  evt.classroomId!;
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 9,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isEditingThis
-                                  ? color.withValues(alpha: 0.14)
-                                  : p.surfaceSubtle,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: isEditingThis ? color : p.border,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  schoolEventKindIcon(evt.kind),
-                                  color: color,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Wrap(
-                                        spacing: 6,
-                                        runSpacing: 4,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          Text(
-                                            evt.title,
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w700,
-                                              color: p.textPrimary,
-                                            ),
-                                          ),
-                                          ScholaBadge(
-                                            label: clsName,
-                                            foreground: p.textSecondary,
-                                            background: p.surfaceMuted,
-                                          ),
-                                        ],
-                                      ),
-                                      if (evt.description.isNotEmpty) ...[
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          evt.description,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: p.textMuted,
-                                          ),
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                                if (editable) ...[
-                                  IconButton(
-                                    tooltip: 'Edit Event',
-                                    icon: const Icon(
-                                      Icons.edit_outlined,
-                                      size: 17,
-                                    ),
-                                    onPressed: isSubmitting
-                                        ? null
-                                        : () => setModalState(
-                                              () => loadForEdit(evt),
-                                            ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Delete Event',
-                                    icon: Icon(
-                                      Icons.delete_outline,
-                                      size: 17,
-                                      color: p.danger,
-                                    ),
-                                    onPressed: isSubmitting
-                                        ? null
-                                        : () async {
-                                            setModalState(() {
-                                              error = null;
-                                              isSubmitting = true;
-                                            });
-                                            try {
-                                              await ref
-                                                  .read(schoolEcsProvider
-                                                      .notifier)
-                                                  .deleteSchoolEvent(evt.id);
-                                              if (modalCtx.mounted) {
-                                                setModalState(() {
-                                                  isSubmitting = false;
-                                                  if (editingEvent?.id ==
-                                                      evt.id) {
-                                                    resetToCreate(
-                                                      activeDateStr,
-                                                      ecs.classrooms,
-                                                    );
-                                                  }
-                                                });
-                                              }
-                                              if (context.mounted) {
-                                                showActionSnackBar(
-                                                  context,
-                                                  kind: ActionFeedbackKind.info,
-                                                  message:
-                                                      'Deleted "${evt.title}".',
-                                                );
-                                              }
-                                            } catch (e) {
-                                              if (modalCtx.mounted) {
-                                                setModalState(() {
-                                                  isSubmitting = false;
-                                                  error =
-                                                      'Could not delete event: $e';
-                                                });
-                                              }
-                                            }
-                                          },
-                                  ),
-                                ] else
-                                  ScholaBadge(
-                                    label: 'Read-Only',
-                                    foreground: p.textMuted,
-                                    background: p.surfaceMuted,
-                                    borderColor: p.border,
-                                    icon: Icons.lock_outline,
-                                  ),
-                              ],
-                            ),
-                          );
-                        }),
-                        if (!isParent) Divider(height: 20, color: p.divider),
-                      ] else if (isParent) ...[
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: p.surfaceSubtle,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: p.border),
-                          ),
-                          child: Text(
-                            'No school-wide or class events scheduled on $activeDateStr.',
-                            style: TextStyle(fontSize: 12, color: p.textMuted),
-                          ),
-                        ),
-                      ],
-                      if (!isParent) ...[
-                        Text(
-                          editingEvent == null
-                              ? (isTeacher
-                                  ? 'Add Class Event on $activeDateStr'
-                                  : 'Add Event on $activeDateStr')
-                              : 'Editing "${editingEvent!.title}"',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: titleCtrl,
-                          autofocus: editingEvent == null && dayEvents.isEmpty,
-                          decoration: const InputDecoration(
-                            labelText: 'Event Title *',
-                            hintText:
-                                'e.g. Science Exhibition / Mid-Term Break',
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: schoolEventKinds.map((k) {
-                            final selected = selectedKind == k.key;
-                            final color = schoolEventKindColor(k.key);
-                            return ChoiceChip(
-                              avatar: Icon(
-                                schoolEventKindIcon(k.key),
-                                size: 15,
-                                color: selected ? Colors.white : color,
-                              ),
-                              label: Text(
-                                k.label,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: selected ? Colors.white : p.textPrimary,
-                                ),
-                              ),
-                              selected: selected,
-                              selectedColor: color,
-                              onSelected: isSubmitting
-                                  ? null
-                                  : (_) => setModalState(
-                                        () => selectedKind = k.key,
-                                      ),
-                            );
-                          }).toList(),
-                        ),
-                        const SizedBox(height: 10),
-                        Builder(
-                          builder: (ctx) {
-                            final isCompactFields =
-                                MediaQuery.sizeOf(modalCtx).width < 520;
-                            final dateField = TextField(
-                              controller: dateCtrl,
-                              onChanged: (_) => setModalState(() {}),
-                              decoration: InputDecoration(
-                                labelText: 'Date (YYYY-MM-DD)',
-                                suffixIcon: IconButton(
-                                  tooltip: 'Pick Date',
-                                  icon: const Icon(
-                                    Icons.calendar_today_outlined,
-                                    size: 16,
-                                  ),
-                                  onPressed: isSubmitting
-                                      ? null
-                                      : () async {
-                                          final initial = parseCalendarDate(
-                                                  dateCtrl.text.trim()) ??
-                                              date;
-                                          final picked = await showDatePicker(
-                                            context: modalCtx,
-                                            initialDate: initial,
-                                            firstDate: DateTime(2024, 1, 1),
-                                            lastDate: DateTime(2032, 12, 31),
-                                          );
-                                          if (picked != null) {
-                                            setModalState(() {
-                                              dateCtrl.text =
-                                                  formatCalendarDate(picked);
-                                            });
-                                          }
-                                        },
-                                ),
-                              ),
-                            );
-                            final scopeItems = <DropdownMenuItem<String?>>[
-                              if (isAdmin)
-                                const DropdownMenuItem<String?>(
-                                  value: null,
-                                  child: Text('School-Wide (All)'),
-                                ),
-                              ...ecs.classrooms.map(
-                                (c) => DropdownMenuItem<String?>(
-                                  value: c.id,
-                                  child: Text(
-                                    c.name,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                            ];
-                            final validSelectedScope = ecs.classrooms
-                                    .any((c) => c.id == selectedClassroomId)
-                                ? selectedClassroomId
-                                : (isTeacher
-                                    ? ecs.classrooms.firstOrNull?.id
-                                    : null);
-                            final scopeField =
-                                DropdownButtonFormField<String?>(
-                              key: ValueKey(
-                                ('evt_scope', validSelectedScope, role.key),
-                              ),
-                              initialValue: validSelectedScope,
-                              isExpanded: true,
-                              decoration: InputDecoration(
-                                labelText: isTeacher
-                                    ? 'Target Classroom *'
-                                    : 'Audience Scope',
-                              ),
-                              items: scopeItems,
-                              onChanged: isSubmitting || scopeItems.isEmpty
-                                  ? null
-                                  : (v) => setModalState(
-                                        () => selectedClassroomId = v,
-                                      ),
-                            );
+            ),
 
-                            if (isCompactFields) {
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  dateField,
-                                  const SizedBox(height: 10),
-                                  scopeField,
-                                ],
-                              );
-                            }
-                            return Row(
-                              children: [
-                                Expanded(child: dateField),
-                                const SizedBox(width: 10),
-                                Expanded(child: scopeField),
-                              ],
-                            );
-                          },
+            // 2-Tab Navigation Bar for Admin & Teacher
+            if (_canManage) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: p.surfaceMuted,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _DialogTabButton(
+                          label: 'Day Events (${dayEvents.length})',
+                          icon: Icons.view_agenda_outlined,
+                          selected: _tabController.index == 0,
+                          onTap: _isSubmitting
+                              ? null
+                              : () => _tabController.animateTo(0),
                         ),
-                        if (isTeacher && ecs.classrooms.isEmpty) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            'No classrooms exist yet. Ask an Admin to create a classroom before adding class events.',
-                            style: TextStyle(fontSize: 11, color: p.warning),
-                          ),
-                        ],
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: descCtrl,
-                          maxLines: 2,
-                          decoration: const InputDecoration(
-                            labelText: 'Description / Notes',
-                          ),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: _DialogTabButton(
+                          label: _editingEvent != null
+                              ? 'Edit Event'
+                              : 'Add Event',
+                          icon: _editingEvent != null
+                              ? Icons.edit_outlined
+                              : Icons.add,
+                          selected: _tabController.index == 1,
+                          onTap: _isSubmitting
+                              ? null
+                              : () => _tabController.animateTo(1),
                         ),
-                      ],
-                      if (error != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          error!,
-                          style: TextStyle(color: p.danger, fontSize: 12),
-                        ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
               ),
-              actions: [
-                TextButton(
-                  onPressed: isSubmitting
-                      ? null
-                      : () => Navigator.of(dialogCtx).pop(),
-                  child: Text(isParent ? 'Close' : 'Done'),
+              const SizedBox(height: 12),
+            ],
+
+            Divider(height: 1, color: p.divider),
+
+            // Scrollable Body scoped cleanly within maxBodyHeight
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxBodyHeight),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                child: (!_canManage || _tabController.index == 0)
+                    ? _buildDayEventsTab(
+                        p: p,
+                        dayEvents: dayEvents,
+                        classrooms: ecs.classrooms,
+                        activeDateStr: activeDateStr,
+                      )
+                    : _buildEventFormTab(
+                        p: p,
+                        classrooms: ecs.classrooms,
+                        activeDateStr: activeDateStr,
+                      ),
+              ),
+            ),
+
+            if (_error != null) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.dangerSoftBg,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: p.dangerBorder),
+                  ),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(color: p.danger, fontSize: 12),
+                  ),
                 ),
-                if (!isParent)
-                  FilledButton.icon(
-                    onPressed: isSubmitting ||
-                            (isTeacher && ecs.classrooms.isEmpty)
-                        ? null
-                        : () async {
-                            final cleanTitle = titleCtrl.text.trim();
-                            final cleanDate = dateCtrl.text.trim();
-                            if (cleanTitle.isEmpty) {
-                              setModalState(
-                                () => error = 'Event title is required.',
-                              );
-                              return;
-                            }
-                            if (parseCalendarDate(cleanDate) == null) {
-                              setModalState(
-                                () => error = 'Enter date as YYYY-MM-DD.',
-                              );
-                              return;
-                            }
-                            if (isTeacher &&
-                                (selectedClassroomId == null ||
-                                    selectedClassroomId!.trim().isEmpty)) {
-                              setModalState(
-                                () => error =
-                                    'Teachers must select a classroom for class-scoped events.',
-                              );
-                              return;
-                            }
-                            setModalState(() {
-                              error = null;
-                              isSubmitting = true;
-                            });
-                            try {
-                              final wasEditing = editingEvent != null;
-                              final entity = SchoolEventEntity(
-                                id: editingEvent?.id ??
-                                    'evt_${DateTime.now().millisecondsSinceEpoch}',
-                                date: cleanDate,
-                                title: cleanTitle,
-                                description: descCtrl.text.trim(),
-                                kind: selectedKind,
-                                classroomId: selectedClassroomId,
-                              );
-                              await ref
-                                  .read(schoolEcsProvider.notifier)
-                                  .upsertSchoolEvent(entity);
-                              setModalState(() {
-                                isSubmitting = false;
-                                resetToCreate(cleanDate, ecs.classrooms);
-                              });
-                              if (context.mounted) {
-                                showActionSnackBar(
-                                  context,
-                                  kind: ActionFeedbackKind.success,
-                                  message: wasEditing
-                                      ? 'Updated "${entity.title}".'
-                                      : 'Added "${entity.title}" on $cleanDate.',
-                                );
-                              }
-                            } catch (e) {
-                              setModalState(() {
-                                isSubmitting = false;
-                                error = 'Could not save event: $e';
-                              });
-                            }
-                          },
-                    icon: Icon(
-                      editingEvent == null ? Icons.add : Icons.check,
-                      size: 16,
-                    ),
-                    label: Text(
-                      isSubmitting
-                          ? 'Saving...'
-                          : (editingEvent == null
-                              ? 'Add Event'
-                              : 'Save Changes'),
+              ),
+            ],
+
+            Divider(height: 1, color: p.divider),
+
+            // Footer Actions
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+              child: _buildFooter(
+                p: p,
+                classrooms: ecs.classrooms,
+                activeDateStr: activeDateStr,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDayEventsTab({
+    required ScholaPalette p,
+    required List<SchoolEventEntity> dayEvents,
+    required List<ClassroomEntity> classrooms,
+    required String activeDateStr,
+  }) {
+    if (dayEvents.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+        decoration: BoxDecoration(
+          color: p.surfaceSubtle,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: p.border),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.event_note_outlined, size: 24, color: p.textMuted),
+            const SizedBox(height: 8),
+            Text(
+              'No events on $activeDateStr',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: p.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _canManage
+                  ? 'Nothing scheduled for this date yet.'
+                  : 'No school-wide or class events scheduled for this day.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: p.textMuted),
+            ),
+            if (_canManage) ...[
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: _isSubmitting
+                    ? null
+                    : () {
+                        _resetToCreate(activeDateStr, classrooms);
+                        _tabController.animateTo(1);
+                      },
+                icon: const Icon(Icons.add, size: 15),
+                label: const Text('Add Event on This Date'),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: dayEvents.map((evt) {
+        final color = schoolEventKindColor(evt.kind);
+        final editable = _canEditEvent(evt);
+        final isEditingThis = _editingEvent?.id == evt.id;
+        final clsName = evt.classroomId == null
+            ? 'School-Wide'
+            : classrooms
+                      .where((c) => c.id == evt.classroomId)
+                      .firstOrNull
+                      ?.name ??
+                  evt.classroomId!;
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          decoration: BoxDecoration(
+            color: isEditingThis ? p.primarySoftBg : p.surfaceSubtle,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isEditingThis ? p.primarySoftBorder : p.border,
+            ),
+          ),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  width: 3,
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: const BorderRadius.horizontal(
+                      left: Radius.circular(9),
                     ),
                   ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                evt.title,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${schoolEventKindLabel(evt.kind)} · $clsName',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                              if (evt.description.isNotEmpty) ...[
+                                const SizedBox(height: 5),
+                                Text(
+                                  evt.description,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (editable) ...[
+                          IconButton(
+                            tooltip: 'Edit Event',
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(
+                              Icons.edit_outlined,
+                              size: 16,
+                              color: p.textSecondary,
+                            ),
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => _loadForEdit(evt),
+                          ),
+                          IconButton(
+                            tooltip: 'Delete Event',
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(
+                              Icons.delete_outline,
+                              size: 16,
+                              color: p.danger,
+                            ),
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => _deleteEvent(
+                                    evt,
+                                    activeDateStr,
+                                    classrooms,
+                                  ),
+                          ),
+                        ] else if (_isTeacher) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4, left: 6),
+                            child: Tooltip(
+                              message: 'School-wide notice (Admin only)',
+                              child: Icon(
+                                Icons.lock_outline,
+                                size: 15,
+                                color: p.textMuted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               ],
-            );
-          },
+            ),
+          ),
         );
-      },
-    ),
-  );
+      }).toList(),
+    );
+  }
+
+  Widget _buildEventFormTab({
+    required ScholaPalette p,
+    required List<ClassroomEntity> classrooms,
+    required String activeDateStr,
+  }) {
+    final isCompactFields = MediaQuery.sizeOf(context).width < 480;
+
+    final kindField = DropdownButtonFormField<String>(
+      key: ValueKey(('evt_kind', _selectedKind)),
+      initialValue: schoolEventKinds.any((k) => k.key == _selectedKind)
+          ? _selectedKind
+          : 'event',
+      isExpanded: true,
+      decoration: const InputDecoration(labelText: 'Category'),
+      items: schoolEventKinds
+          .map(
+            (k) => DropdownMenuItem<String>(
+              value: k.key,
+              child: Row(
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: schoolEventKindColor(k.key),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(k.label, overflow: TextOverflow.ellipsis),
+                  ),
+                ],
+              ),
+            ),
+          )
+          .toList(),
+      onChanged: _isSubmitting
+          ? null
+          : (v) {
+              if (v != null) setState(() => _selectedKind = v);
+            },
+    );
+
+    final dateField = TextField(
+      controller: _dateCtrl,
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(
+        labelText: 'Date (YYYY-MM-DD)',
+        suffixIcon: IconButton(
+          tooltip: 'Pick Date',
+          icon: const Icon(Icons.calendar_today_outlined, size: 16),
+          onPressed: _isSubmitting
+              ? null
+              : () async {
+                  final initial =
+                      parseCalendarDate(_dateCtrl.text.trim()) ?? widget.date;
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: initial,
+                    firstDate: DateTime(2024, 1, 1),
+                    lastDate: DateTime(2032, 12, 31),
+                  );
+                  if (picked != null && mounted) {
+                    setState(() {
+                      _dateCtrl.text = formatCalendarDate(picked);
+                    });
+                  }
+                },
+        ),
+      ),
+    );
+
+    final scopeItems = <DropdownMenuItem<String?>>[
+      if (_isAdmin)
+        const DropdownMenuItem<String?>(
+          value: null,
+          child: Text('School-Wide (All)'),
+        ),
+      ...classrooms.map(
+        (c) => DropdownMenuItem<String?>(
+          value: c.id,
+          child: Text(c.name, overflow: TextOverflow.ellipsis),
+        ),
+      ),
+    ];
+    final validSelectedScope =
+        classrooms.any((c) => c.id == _selectedClassroomId)
+        ? _selectedClassroomId
+        : (_isTeacher ? classrooms.firstOrNull?.id : null);
+
+    final scopeField = DropdownButtonFormField<String?>(
+      key: ValueKey(('evt_scope', validSelectedScope, widget.role.key)),
+      initialValue: validSelectedScope,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: _isTeacher ? 'Target Classroom *' : 'Audience Scope',
+      ),
+      items: scopeItems,
+      onChanged: _isSubmitting || scopeItems.isEmpty
+          ? null
+          : (v) => setState(() => _selectedClassroomId = v),
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_editingEvent != null) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: p.primarySoftBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: p.primarySoftBorder),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.edit_outlined, size: 15, color: p.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Editing "${_editingEvent!.title}"',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: p.primary,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _isSubmitting
+                      ? null
+                      : () => _resetToCreate(activeDateStr, classrooms),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  child: const Text(
+                    'New Instead',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        TextField(
+          controller: _titleCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Event Title *',
+            hintText: 'e.g. Science Exhibition or Mid-Term Break',
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (isCompactFields) ...[
+          kindField,
+          const SizedBox(height: 12),
+          dateField,
+        ] else
+          Row(
+            children: [
+              Expanded(child: kindField),
+              const SizedBox(width: 10),
+              Expanded(child: dateField),
+            ],
+          ),
+        const SizedBox(height: 12),
+        scopeField,
+        if (_isTeacher && classrooms.isEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            'No classrooms exist yet. Ask an Admin to create a classroom before adding class events.',
+            style: TextStyle(fontSize: 11.5, color: p.warning),
+          ),
+        ],
+        const SizedBox(height: 12),
+        TextField(
+          controller: _descCtrl,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: 'Notes (Optional)',
+            hintText: 'Time, venue, or preparation details',
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFooter({
+    required ScholaPalette p,
+    required List<ClassroomEntity> classrooms,
+    required String activeDateStr,
+  }) {
+    if (!_canManage) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      );
+    }
+
+    if (_tabController.index == 0) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          TextButton(
+            onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+          FilledButton.icon(
+            onPressed: _isSubmitting
+                ? null
+                : () {
+                    _resetToCreate(activeDateStr, classrooms);
+                    _tabController.animateTo(1);
+                  },
+            icon: const Icon(Icons.add, size: 16),
+            label: Text(_isTeacher ? 'Add Class Event' : 'Add Event'),
+          ),
+        ],
+      );
+    }
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        TextButton(
+          onPressed: _isSubmitting
+              ? null
+              : () {
+                  if (_editingEvent != null) {
+                    _resetToCreate(activeDateStr, classrooms);
+                    _tabController.animateTo(0);
+                  } else {
+                    _tabController.animateTo(0);
+                  }
+                },
+          child: Text(_editingEvent != null ? 'Cancel Edit' : 'Back to List'),
+        ),
+        FilledButton.icon(
+          onPressed: _isSubmitting || (_isTeacher && classrooms.isEmpty)
+              ? null
+              : () => _saveEvent(classrooms),
+          icon: Icon(_editingEvent == null ? Icons.add : Icons.check, size: 16),
+          label: Text(
+            _isSubmitting
+                ? 'Saving...'
+                : (_editingEvent == null ? 'Save Event' : 'Save Changes'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DialogTabButton extends StatelessWidget {
+  const _DialogTabButton({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.schola;
+    return Material(
+      color: selected ? p.surface : Colors.transparent,
+      borderRadius: BorderRadius.circular(7),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(7),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: selected
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: p.border),
+                )
+              : null,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: selected ? p.primary : p.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: selected ? p.primary : p.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class SchoolCalendarCard extends ConsumerStatefulWidget {
@@ -707,8 +1064,11 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
   @override
   void initState() {
     super.initState();
-    _visibleMonth =
-        DateTime(widget.selectedDate.year, widget.selectedDate.month, 1);
+    _visibleMonth = DateTime(
+      widget.selectedDate.year,
+      widget.selectedDate.month,
+      1,
+    );
     _rotateTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!mounted || !_autoRotate) return;
       setState(() {
@@ -723,8 +1083,11 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedDate.year != widget.selectedDate.year ||
         oldWidget.selectedDate.month != widget.selectedDate.month) {
-      _visibleMonth =
-          DateTime(widget.selectedDate.year, widget.selectedDate.month, 1);
+      _visibleMonth = DateTime(
+        widget.selectedDate.year,
+        widget.selectedDate.month,
+        1,
+      );
     }
   }
 
@@ -747,12 +1110,13 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     final filteredEvents = _kindFilter == 'all'
         ? roleScopedEvents
         : roleScopedEvents
-            .where((e) => e.kind.toLowerCase() == _kindFilter)
-            .toList();
+              .where((e) => e.kind.toLowerCase() == _kindFilter)
+              .toList();
 
     final dateStr = formatCalendarDate(widget.selectedDate);
-    final selectedDayEvents =
-        filteredEvents.where((e) => e.date == dateStr).toList();
+    final selectedDayEvents = filteredEvents
+        .where((e) => e.date == dateStr)
+        .toList();
     final eventsByDate = <String, List<SchoolEventEntity>>{};
     for (final evt in filteredEvents) {
       eventsByDate.putIfAbsent(evt.date, () => []).add(evt);
@@ -760,16 +1124,19 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
 
     final now = DateTime.now();
     final todayStr = formatCalendarDate(now);
-    final upcomingEvents =
-        filteredEvents.where((e) => e.date.compareTo(todayStr) >= 0).toList();
-    final spotlightPool =
-        upcomingEvents.isNotEmpty ? upcomingEvents : filteredEvents;
+    final upcomingEvents = filteredEvents
+        .where((e) => e.date.compareTo(todayStr) >= 0)
+        .toList();
+    final spotlightPool = upcomingEvents.isNotEmpty
+        ? upcomingEvents
+        : filteredEvents;
     final pinnedEvent = _pinnedSpotlightEventId == null
         ? null
         : filteredEvents
-            .where((e) => e.id == _pinnedSpotlightEventId)
-            .firstOrNull;
-    final activeSpotlight = pinnedEvent ??
+              .where((e) => e.id == _pinnedSpotlightEventId)
+              .firstOrNull;
+    final activeSpotlight =
+        pinnedEvent ??
         (spotlightPool.isEmpty
             ? null
             : spotlightPool[_spotlightIndex % spotlightPool.length]);
@@ -777,7 +1144,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 1. Live Event Spotlight Card (matching Web SchoolCalendarPanel)
+        // 1. Live Event Spotlight Card (Auto-switching carousel preserved)
         _buildSpotlightSwitcher(
           context: context,
           spotlightPool: spotlightPool,
@@ -814,10 +1181,10 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                       const SizedBox(height: 2),
                       Text(
                         widget.role == PortalRole.admin
-                            ? 'Tap a date to inspect its agenda, or use Manage Date to add and edit events.'
+                            ? 'Select any date to inspect events or manage schedule entries.'
                             : (widget.role == PortalRole.teacher
-                                ? 'Tap a date to inspect its agenda, or use Class Events to manage class dates.'
-                                : 'Tap any date to view scheduled school and class events.'),
+                                  ? 'Select a date to view notices or manage class events.'
+                                  : 'Select any date to view scheduled school and class events.'),
                         style: TextStyle(fontSize: 12, color: p.textMuted),
                       ),
                     ],
@@ -836,7 +1203,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                           ScholaSegmentOption(
                             value: 'calendar',
                             icon: Icons.calendar_view_month,
-                            label: 'Month Grid',
+                            label: 'Month',
                           ),
                           ScholaSegmentOption(
                             value: 'feed',
@@ -849,12 +1216,14 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                         onPressed: widget.isBusy
                             ? null
                             : () => showDayEventsCrudDialog(
-                                  context: context,
-                                  ref: ref,
-                                  date: widget.selectedDate,
-                                  role: widget.role,
-                                  user: widget.user,
-                                ),
+                                context: context,
+                                ref: ref,
+                                date: widget.selectedDate,
+                                role: widget.role,
+                                user: widget.user,
+                                initialTabIndex:
+                                    widget.role == PortalRole.parent ? 0 : 1,
+                              ),
                         icon: Icon(
                           widget.role == PortalRole.parent
                               ? Icons.event_note_outlined
@@ -865,8 +1234,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                           widget.role == PortalRole.parent
                               ? 'Agenda ${dateStr.substring(5)}'
                               : (widget.role == PortalRole.teacher
-                                  ? 'Class Event ${dateStr.substring(5)}'
-                                  : 'Event ${dateStr.substring(5)}'),
+                                    ? 'Class Event'
+                                    : 'Add Event'),
                         ),
                       ),
                     ],
@@ -875,7 +1244,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
               ),
               const SizedBox(height: 12),
 
-              // Category Filter Bar (rectangular 8px bordered chips matching Web)
+              // Restrained Category Filter Bar
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -883,7 +1252,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                     _FilterTab(
                       label: 'All (${roleScopedEvents.length})',
                       selected: _kindFilter == 'all',
-                      color: p.indigo,
+                      color: p.primary,
                       onTap: () => setState(() {
                         _kindFilter = 'all';
                         _pinnedSpotlightEventId = null;
@@ -941,12 +1310,13 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                   children: [
                     Expanded(
                       child: Text(
-                        'Events on $dateStr (${selectedDayEvents.length})',
+                        'Selected Date · $dateStr (${selectedDayEvents.length})',
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: p.textPrimary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ),
@@ -954,12 +1324,12 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                       onPressed: widget.isBusy
                           ? null
                           : () => showDayEventsCrudDialog(
-                                context: context,
-                                ref: ref,
-                                date: widget.selectedDate,
-                                role: widget.role,
-                                user: widget.user,
-                              ),
+                              context: context,
+                              ref: ref,
+                              date: widget.selectedDate,
+                              role: widget.role,
+                              user: widget.user,
+                            ),
                       icon: Icon(
                         widget.role == PortalRole.parent
                             ? Icons.visibility_outlined
@@ -967,44 +1337,61 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                         size: 16,
                       ),
                       label: Text(
-                        widget.role == PortalRole.admin
-                            ? 'Manage Date'
-                            : (widget.role == PortalRole.teacher
-                                ? 'Class Events'
-                                : 'View Date'),
+                        widget.role == PortalRole.parent
+                            ? 'View Date'
+                            : 'Manage Date',
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 if (selectedDayEvents.isEmpty)
-                  ScholaEmptyState(
-                    icon: Icons.event_available_outlined,
-                    title: 'No Events on $dateStr',
-                    message: widget.role == PortalRole.admin
-                        ? 'Nothing scheduled yet for this day. Add an event or pick another date above.'
-                        : (widget.role == PortalRole.teacher
-                            ? 'No class or school events scheduled for this day.'
-                            : 'No scheduled events or national holidays on this date.'),
-                    action: widget.role == PortalRole.parent
-                        ? null
-                        : OutlinedButton.icon(
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.event_available_outlined,
+                          size: 18,
+                          color: p.textMuted,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            widget.role == PortalRole.parent
+                                ? 'No scheduled events on $dateStr.'
+                                : 'No events scheduled on $dateStr.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ),
+                        if (widget.role != PortalRole.parent)
+                          OutlinedButton.icon(
                             onPressed: widget.isBusy
                                 ? null
                                 : () => showDayEventsCrudDialog(
-                                      context: context,
-                                      ref: ref,
-                                      date: widget.selectedDate,
-                                      role: widget.role,
-                                      user: widget.user,
-                                    ),
+                                    context: context,
+                                    ref: ref,
+                                    date: widget.selectedDate,
+                                    role: widget.role,
+                                    user: widget.user,
+                                    initialTabIndex: 1,
+                                  ),
                             icon: const Icon(Icons.add, size: 15),
-                            label: Text(
-                              widget.role == PortalRole.teacher
-                                  ? 'Add Class Event'
-                                  : 'Add Event on $dateStr',
-                            ),
+                            label: const Text('Add Event'),
                           ),
+                      ],
+                    ),
                   )
                 else
                   ...selectedDayEvents.map(
@@ -1047,228 +1434,261 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
         ? null
         : classrooms.where((c) => c.id == activeEvent.classroomId).firstOrNull;
     final pinnedIdx = spotlightPool.indexWhere((e) => e.id == activeEvent.id);
-    final idx =
-        pinnedIdx >= 0 ? pinnedIdx : (_spotlightIndex % spotlightPool.length);
+    final idx = pinnedIdx >= 0
+        ? pinnedIdx
+        : (_spotlightIndex % spotlightPool.length);
     final countdown = relativeEventCountdown(activeEvent.date, now);
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: p.indigoSoftBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: p.indigoSoftBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              ScholaBadge(
-                label: pinnedIdx >= 0
-                    ? 'Event Spotlight · ${idx + 1}/${spotlightPool.length}'
-                    : 'Selected Date',
-                foreground: p.indigo,
-                background: p.surface,
-                borderColor: p.indigoSoftBorder,
-                icon: Icons.event_available_outlined,
-              ),
-              const Spacer(),
-              InkWell(
-                borderRadius: BorderRadius.circular(6),
-                onTap: () {
-                  final next = !_autoRotate;
-                  setState(() => _autoRotate = next);
-                  showActionSnackBar(
-                    context,
-                    kind: ActionFeedbackKind.info,
-                    message: next
-                        ? 'Calendar event spotlight auto-switching resumed (5s).'
-                        : 'Calendar event spotlight paused.',
-                  );
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.surface,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _autoRotate
-                            ? Icons.pause_circle_outline
-                            : Icons.play_circle_outline,
-                        size: 13,
-                        color: _autoRotate ? p.indigo : p.textMuted,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        _autoRotate ? 'Auto · 5s' : 'Paused',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: _autoRotate ? p.indigo : p.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
+    return ScholaCard(
+      padding: EdgeInsets.zero,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: 3,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: const BorderRadius.horizontal(
+                  left: Radius.circular(11),
                 ),
               ),
-              const SizedBox(width: 4),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'Previous Event',
-                onPressed: spotlightPool.length <= 1
-                    ? null
-                    : () => setState(() {
-                          _pinnedSpotlightEventId = null;
-                          _spotlightIndex =
-                              (idx - 1 + spotlightPool.length) %
-                                  spotlightPool.length;
-                        }),
-                icon: const Icon(Icons.chevron_left, size: 18),
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'Next Event',
-                onPressed: spotlightPool.length <= 1
-                    ? null
-                    : () => setState(() {
-                          _pinnedSpotlightEventId = null;
-                          _spotlightIndex = (idx + 1) % spotlightPool.length;
-                        }),
-                icon: const Icon(Icons.chevron_right, size: 18),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 320),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0.03, 0),
-                  end: Offset.zero,
-                ).animate(animation),
-                child: child,
-              ),
             ),
-            child: InkWell(
-              key: ValueKey(activeEvent.id),
-              borderRadius: BorderRadius.circular(8),
-              onTap: () {
-                final dt = parseCalendarDate(activeEvent.date);
-                if (dt != null) {
-                  setState(() {
-                    _visibleMonth = DateTime(dt.year, dt.month, 1);
-                  });
-                  widget.onDateSelected(dt);
-                }
-              },
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: color,
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Icon(
-                      schoolEventKindIcon(activeEvent.kind),
-                      color: Colors.white,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 13, 14, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
                       children: [
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              activeEvent.title,
-                              style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w700,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                            ScholaBadge(
-                              label: '${activeEvent.date} · $countdown',
-                              foreground: color,
-                              background: p.surface,
-                              borderColor: color.withValues(alpha: 0.35),
-                            ),
-                            ScholaBadge(
-                              label: cls?.name ?? 'School-Wide',
-                              foreground: p.textSecondary,
-                              background: p.surfaceMuted,
-                            ),
-                          ],
-                        ),
-                        if (activeEvent.description.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            activeEvent.description,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: p.textSecondary,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: color,
+                            shape: BoxShape.circle,
                           ),
-                        ],
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            pinnedIdx >= 0
+                                ? 'UPCOMING SPOTLIGHT · ${idx + 1}/${spotlightPool.length}'
+                                : 'SELECTED DATE EVENT',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.5,
+                              color: p.textMuted,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: () {
+                            final next = !_autoRotate;
+                            setState(() => _autoRotate = next);
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.info,
+                              message: next
+                                  ? 'Calendar event spotlight auto-switching resumed (5s).'
+                                  : 'Calendar event spotlight paused.',
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.surfaceSubtle,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _autoRotate
+                                      ? Icons.pause_circle_outline
+                                      : Icons.play_circle_outline,
+                                  size: 13,
+                                  color: _autoRotate ? p.primary : p.textMuted,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _autoRotate ? 'Auto · 5s' : 'Paused',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: _autoRotate
+                                        ? p.textPrimary
+                                        : p.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'Previous Event',
+                          onPressed: spotlightPool.length <= 1
+                              ? null
+                              : () => setState(() {
+                                  _pinnedSpotlightEventId = null;
+                                  _spotlightIndex =
+                                      (idx - 1 + spotlightPool.length) %
+                                      spotlightPool.length;
+                                }),
+                          icon: const Icon(Icons.chevron_left, size: 18),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'Next Event',
+                          onPressed: spotlightPool.length <= 1
+                              ? null
+                              : () => setState(() {
+                                  _pinnedSpotlightEventId = null;
+                                  _spotlightIndex =
+                                      (idx + 1) % spotlightPool.length;
+                                }),
+                          icon: const Icon(Icons.chevron_right, size: 18),
+                        ),
                       ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 300),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0.02, 0),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      ),
+                      child: InkWell(
+                        key: ValueKey(activeEvent.id),
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () {
+                          final dt = parseCalendarDate(activeEvent.date);
+                          if (dt != null) {
+                            setState(() {
+                              _visibleMonth = DateTime(dt.year, dt.month, 1);
+                            });
+                            widget.onDateSelected(dt);
+                          }
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      activeEvent.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    countdown,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: color,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${schoolEventKindLabel(activeEvent.kind)} · ${cls?.name ?? 'School-Wide'} · ${activeEvent.date}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: p.textMuted,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              if (activeEvent.description.isNotEmpty) ...[
+                                const SizedBox(height: 5),
+                                Text(
+                                  activeEvent.description,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: p.textSecondary,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (spotlightPool.length > 1) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 5,
+                        runSpacing: 5,
+                        children: List.generate(spotlightPool.length, (i) {
+                          final isCurrent = pinnedIdx >= 0 && i == idx;
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(4),
+                            onTap: () => setState(() {
+                              _pinnedSpotlightEventId = null;
+                              _spotlightIndex = i;
+                            }),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              height: 4,
+                              width: isCurrent ? 18 : 6,
+                              decoration: BoxDecoration(
+                                color: isCurrent ? color : p.border,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
-          ),
-          if (spotlightPool.length > 1) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: List.generate(spotlightPool.length, (i) {
-                final isCurrent = pinnedIdx >= 0 && i == idx;
-                final dotColor = schoolEventKindColor(spotlightPool[i].kind);
-                return InkWell(
-                  borderRadius: BorderRadius.circular(6),
-                  onTap: () => setState(() {
-                    _pinnedSpotlightEventId = null;
-                    _spotlightIndex = i;
-                  }),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    height: 6,
-                    width: isCurrent ? 20 : 6,
-                    decoration: BoxDecoration(
-                      color: isCurrent
-                          ? dotColor
-                          : dotColor.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                  ),
-                );
-              }),
-            ),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -1281,8 +1701,11 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
         IconButton(
           tooltip: 'Previous Month',
           onPressed: () => setState(() {
-            _visibleMonth =
-                DateTime(_visibleMonth.year, _visibleMonth.month - 1, 1);
+            _visibleMonth = DateTime(
+              _visibleMonth.year,
+              _visibleMonth.month - 1,
+              1,
+            );
           }),
           icon: const Icon(Icons.chevron_left),
         ),
@@ -1310,8 +1733,11 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
         IconButton(
           tooltip: 'Next Month',
           onPressed: () => setState(() {
-            _visibleMonth =
-                DateTime(_visibleMonth.year, _visibleMonth.month + 1, 1);
+            _visibleMonth = DateTime(
+              _visibleMonth.year,
+              _visibleMonth.month + 1,
+              1,
+            );
           }),
           icon: const Icon(Icons.chevron_right),
         ),
@@ -1328,8 +1754,10 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     required ScholaPalette p,
   }) {
     final firstWeekdayOffset = _visibleMonth.weekday % 7;
-    final daysInMonth =
-        DateUtils.getDaysInMonth(_visibleMonth.year, _visibleMonth.month);
+    final daysInMonth = DateUtils.getDaysInMonth(
+      _visibleMonth.year,
+      _visibleMonth.month,
+    );
     final totalCells = ((firstWeekdayOffset + daysInMonth + 6) ~/ 7) * 7;
 
     return LayoutBuilder(
@@ -1350,7 +1778,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: isNarrow ? 10 : 11,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w600,
                             color: p.textMuted,
                           ),
                         ),
@@ -1368,20 +1796,23 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                 crossAxisCount: 7,
                 mainAxisSpacing: spacing,
                 crossAxisSpacing: spacing,
-                childAspectRatio: isNarrow ? 0.88 : 1.08,
+                childAspectRatio: isNarrow ? 0.92 : 1.15,
               ),
               itemBuilder: (ctx, index) {
                 final dayNum = index - firstWeekdayOffset + 1;
                 if (dayNum < 1 || dayNum > daysInMonth) {
                   return Container(
                     decoration: BoxDecoration(
-                      color: p.surfaceSubtle.withValues(alpha: 0.4),
+                      color: p.surfaceSubtle.withValues(alpha: 0.45),
                       borderRadius: BorderRadius.circular(8),
                     ),
                   );
                 }
-                final cellDate =
-                    DateTime(_visibleMonth.year, _visibleMonth.month, dayNum);
+                final cellDate = DateTime(
+                  _visibleMonth.year,
+                  _visibleMonth.month,
+                  dayNum,
+                );
                 final cellStr = formatCalendarDate(cellDate);
                 final dayEvents = eventsByDate[cellStr] ?? const [];
                 final isSelected = cellStr == selectedStr;
@@ -1417,20 +1848,15 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                     );
                   },
                   child: Container(
-                    padding: EdgeInsets.all(isNarrow ? 3 : 5),
+                    padding: EdgeInsets.all(isNarrow ? 4 : 6),
                     decoration: BoxDecoration(
-                      color: isSelected
-                          ? p.indigoSoftBg
-                          : (dayEvents.isNotEmpty
-                              ? schoolEventKindColor(dayEvents.first.kind)
-                                  .withValues(alpha: p.isDark ? 0.14 : 0.06)
-                              : p.surface),
+                      color: isSelected ? p.primarySoftBg : p.surface,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                         color: isSelected
-                            ? p.indigo
-                            : (isToday ? p.primary : p.border),
-                        width: isSelected || isToday ? 1.5 : 1.0,
+                            ? p.primary
+                            : (isToday ? p.inputBorder : p.border),
+                        width: isSelected ? 1.5 : 1.0,
                       ),
                     ),
                     child: Column(
@@ -1439,7 +1865,19 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Flexible(
+                            Container(
+                              padding: isToday
+                                  ? const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1,
+                                    )
+                                  : EdgeInsets.zero,
+                              decoration: isToday
+                                  ? BoxDecoration(
+                                      color: p.primary,
+                                      borderRadius: BorderRadius.circular(4),
+                                    )
+                                  : null,
                               child: Text(
                                 '$dayNum',
                                 overflow: TextOverflow.clip,
@@ -1447,33 +1885,29 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                                 style: TextStyle(
                                   fontSize: isNarrow ? 10.5 : 12,
                                   fontWeight: isSelected || isToday
-                                      ? FontWeight.w800
-                                      : FontWeight.w600,
-                                  color: isSelected ? p.indigo : p.textPrimary,
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: isToday
+                                      ? Colors.white
+                                      : (isSelected
+                                            ? p.primary
+                                            : p.textPrimary),
                                   fontFeatures: const [
                                     FontFeature.tabularFigures(),
                                   ],
                                 ),
                               ),
                             ),
-                            if (dayEvents.isNotEmpty && !isNarrow)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 1,
-                                ),
-                                decoration: BoxDecoration(
-                                  color:
-                                      schoolEventKindColor(dayEvents.first.kind),
-                                  borderRadius: BorderRadius.circular(5),
-                                ),
-                                child: Text(
-                                  '${dayEvents.length}',
-                                  style: const TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
+                            if (dayEvents.length > 1 && !isNarrow)
+                              Text(
+                                '${dayEvents.length}',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.textMuted,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
                           ],
@@ -1488,8 +1922,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                                     margin: EdgeInsets.symmetric(
                                       horizontal: isNarrow ? 1.0 : 1.5,
                                     ),
-                                    width: isNarrow ? 4.5 : 5.5,
-                                    height: isNarrow ? 4.5 : 5.5,
+                                    width: isNarrow ? 4.5 : 5.0,
+                                    height: isNarrow ? 4.5 : 5.0,
                                     decoration: BoxDecoration(
                                       color: schoolEventKindColor(evt.kind),
                                       shape: BoxShape.circle,
@@ -1499,7 +1933,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                                 .toList(),
                           )
                         else
-                          SizedBox(height: isNarrow ? 4.5 : 5.5),
+                          SizedBox(height: isNarrow ? 4.5 : 5.0),
                       ],
                     ),
                   ),
@@ -1565,128 +1999,158 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     final countdown = showDateAndCountdown && now != null
         ? relativeEventCountdown(evt.date, now)
         : null;
+    final editable =
+        widget.role == PortalRole.admin ||
+        (widget.role == PortalRole.teacher &&
+            evt.classroomId != null &&
+            evt.classroomId!.trim().isNotEmpty);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: p.surfaceSubtle,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: p.border),
       ),
-      child: Row(
-        children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(8),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: 3,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: const BorderRadius.horizontal(
+                  left: Radius.circular(9),
+                ),
+              ),
             ),
-            child: Icon(
-              schoolEventKindIcon(evt.kind),
-              color: Colors.white,
-              size: 16,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 13,
+                  vertical: 11,
+                ),
+                child: Row(
                   children: [
-                    Text(
-                      evt.title,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: p.textPrimary,
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: p.surface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Icon(
+                        schoolEventKindIcon(evt.kind),
+                        color: color,
+                        size: 16,
                       ),
                     ),
-                    ScholaBadge(
-                      label: evt.kind.toUpperCase(),
-                      foreground: color,
-                      background: color.withValues(alpha: p.isDark ? 0.2 : 0.12),
-                    ),
-                    if (cls != null)
-                      ScholaBadge(
-                        label: cls.name,
-                        foreground: p.textSecondary,
-                        background: p.surfaceMuted,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            evt.title,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            [
+                              schoolEventKindLabel(evt.kind),
+                              cls?.name ?? 'School-Wide',
+                              if (showDateAndCountdown)
+                                '${evt.date}${countdown != null ? ' ($countdown)' : ''}',
+                            ].join(' · '),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: p.textMuted,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          if (evt.description.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              evt.description,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                    if (showDateAndCountdown)
-                      Text(
-                        '${evt.date}${countdown != null ? ' ($countdown)' : ''}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: color,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                    if (editable) ...[
+                      const SizedBox(width: 6),
+                      IconButton(
+                        tooltip: 'Edit Event',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 16,
+                          color: p.textSecondary,
+                        ),
+                        onPressed: widget.isBusy
+                            ? null
+                            : () => showDayEventsCrudDialog(
+                                context: context,
+                                ref: ref,
+                                date:
+                                    parseCalendarDate(evt.date) ??
+                                    widget.selectedDate,
+                                role: widget.role,
+                                user: widget.user,
+                                initialEditingEvent: evt,
+                              ),
+                      ),
+                      IconButton(
+                        tooltip: 'Delete Event',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.delete_outline,
+                          size: 16,
+                          color: p.danger,
+                        ),
+                        onPressed: widget.isBusy
+                            ? null
+                            : () => widget.onRunLocked(() async {
+                                await ref
+                                    .read(schoolEcsProvider.notifier)
+                                    .deleteSchoolEvent(evt.id);
+                                if (!context.mounted) return;
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.info,
+                                  message: 'Removed event "${evt.title}".',
+                                );
+                              }),
+                      ),
+                    ] else if (widget.role == PortalRole.teacher) ...[
+                      const SizedBox(width: 8),
+                      Tooltip(
+                        message: 'School-wide event (Admin only)',
+                        child: Icon(
+                          Icons.lock_outline,
+                          size: 15,
+                          color: p.textMuted,
                         ),
                       ),
+                    ],
                   ],
                 ),
-                if (evt.description.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    evt.description,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: p.textSecondary,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (widget.role == PortalRole.admin ||
-              (widget.role == PortalRole.teacher &&
-                  evt.classroomId != null &&
-                  evt.classroomId!.trim().isNotEmpty)) ...[
-            const SizedBox(width: 8),
-            IconButton(
-              tooltip: 'Edit Event',
-              icon: const Icon(Icons.edit_outlined, size: 17),
-              onPressed: widget.isBusy
-                  ? null
-                  : () => showDayEventsCrudDialog(
-                        context: context,
-                        ref: ref,
-                        date: parseCalendarDate(evt.date) ?? widget.selectedDate,
-                        role: widget.role,
-                        user: widget.user,
-                        initialEditingEvent: evt,
-                      ),
-            ),
-            IconButton(
-              tooltip: 'Delete Event',
-              icon: Icon(Icons.delete_outline, size: 17, color: p.danger),
-              onPressed: widget.isBusy
-                  ? null
-                  : () => widget.onRunLocked(() async {
-                        await ref
-                            .read(schoolEcsProvider.notifier)
-                            .deleteSchoolEvent(evt.id);
-                        if (!context.mounted) return;
-                        showActionSnackBar(
-                          context,
-                          kind: ActionFeedbackKind.info,
-                          message: 'Removed event "${evt.title}".',
-                        );
-                      }),
-            ),
-          ] else if (widget.role == PortalRole.teacher) ...[
-            const SizedBox(width: 8),
-            Tooltip(
-              message: 'School-wide event (Admin only)',
-              child: Icon(Icons.lock_outline, size: 16, color: p.textMuted),
+              ),
             ),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -1709,9 +2173,7 @@ class _FilterTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.schola;
     return Material(
-      color: selected
-          ? color.withValues(alpha: p.isDark ? 0.24 : 0.1)
-          : p.surfaceSubtle,
+      color: selected ? p.primarySoftBg : p.surface,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
@@ -1721,27 +2183,24 @@ class _FilterTab extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
-              color: selected ? color : p.border,
+              color: selected ? p.primarySoftBorder : p.border,
             ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: color,
-                  shape: BoxShape.circle,
-                ),
+                width: 5,
+                height: 5,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
               ),
               const SizedBox(width: 6),
               Text(
                 label,
                 style: TextStyle(
                   fontSize: 11.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                  color: selected ? color : p.textSecondary,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? p.primary : p.textSecondary,
                 ),
               ),
             ],

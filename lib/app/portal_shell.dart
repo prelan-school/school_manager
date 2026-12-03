@@ -181,8 +181,17 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     final isMobile = width < 768;
     final isSm = width >= 640;
 
-    final unverifiedUser =
-        (firebaseReady && user != null && !user.emailVerified) ? user : null;
+    final pendingStarterPasswordUser =
+        (firebaseReady && user != null && user.inviteStatus == 'pending')
+        ? user
+        : null;
+    final unverifiedAdminUser =
+        (firebaseReady &&
+            user != null &&
+            isDefaultAdminEmail(user.email) &&
+            !user.emailVerified)
+        ? user
+        : null;
 
     final parentChildren = role == PortalRole.parent
         ? ecsState.learners
@@ -267,11 +276,18 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     isDark: isDark,
                     firebaseReady: firebaseReady,
                   ),
-                  if (unverifiedUser != null)
+                  if (pendingStarterPasswordUser != null)
+                    _buildStarterPasswordBanner(
+                      context: context,
+                      p: p,
+                      user: pendingStarterPasswordUser,
+                      isSm: isSm,
+                    ),
+                  if (unverifiedAdminUser != null)
                     _buildVerificationBanner(
                       context: context,
                       p: p,
-                      unverifiedUser: unverifiedUser,
+                      unverifiedUser: unverifiedAdminUser,
                       isSm: isSm,
                     ),
                   Expanded(child: widget.child),
@@ -493,6 +509,30 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 ),
               ),
               const SizedBox(width: 8),
+              if (firebaseReady && user != null && !user.isDemoMode) ...[
+                Tooltip(
+                  message: 'Update Password',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _showChangePasswordDialog(context),
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: p.surface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: p.inputBorder),
+                      ),
+                      child: Icon(
+                        Icons.key_outlined,
+                        size: 17,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
               if (user != null)
                 InkWell(
                   borderRadius: BorderRadius.circular(8),
@@ -805,6 +845,222 @@ class _PortalShellState extends ConsumerState<PortalShell> {
           ),
       ],
     );
+  }
+
+  Widget _buildStarterPasswordBanner({
+    required BuildContext context,
+    required ScholaPalette p,
+    required AuthUser user,
+    required bool isSm,
+  }) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(isSm ? 24 : 16, 12, isSm ? 24 : 16, 0),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1440),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: p.primarySoftBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.primarySoftBorder),
+            ),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.key_outlined, size: 16, color: p.primary),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Signed in with a starter password. Set your own password inside the app or send a reset link.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () async {
+                        try {
+                          await FirebaseAuthRepository(
+                            ref.read(activeFirebaseAuthProvider),
+                            ref.read(activeFirestoreProvider),
+                          ).sendPasswordResetEmail(user.email);
+                          if (!context.mounted) return;
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.info,
+                            message:
+                                'Reset link requested for ${user.email}. Check Inbox or Spam.',
+                          );
+                        } catch (e) {
+                          if (!context.mounted) return;
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.error,
+                            message: 'Could not send reset email: $e',
+                          );
+                        }
+                      },
+                      child: const Text(
+                        'Send Reset Link',
+                        style: TextStyle(fontSize: 11.5),
+                      ),
+                    ),
+                    FilledButton(
+                      onPressed: () => _showChangePasswordDialog(context),
+                      child: const Text(
+                        'Set Own Password',
+                        style: TextStyle(fontSize: 11.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showChangePasswordDialog(BuildContext context) async {
+    final newPassCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    var obscure = true;
+    var saving = false;
+    String? error;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final p = ctx.schola;
+          return AlertDialog(
+            title: const Text('Update Account Password'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Set your own password right here without waiting for an email link.',
+                    style: TextStyle(fontSize: 12, color: p.textSecondary),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: newPassCtrl,
+                    obscureText: obscure,
+                    decoration: InputDecoration(
+                      labelText: 'New Password *',
+                      hintText: 'At least 6 characters',
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscure
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          size: 18,
+                        ),
+                        onPressed: () =>
+                            setModalState(() => obscure = !obscure),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: confirmCtrl,
+                    obscureText: obscure,
+                    decoration: const InputDecoration(
+                      labelText: 'Confirm New Password *',
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      error!,
+                      style: TextStyle(fontSize: 12, color: p.danger),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final nextPass = newPassCtrl.text.trim();
+                        if (nextPass.length < 6) {
+                          setModalState(
+                            () => error =
+                                'Password must be at least 6 characters.',
+                          );
+                          return;
+                        }
+                        if (newPassCtrl.text != confirmCtrl.text) {
+                          setModalState(
+                            () => error = 'Passwords do not match.',
+                          );
+                          return;
+                        }
+                        setModalState(() {
+                          saving = true;
+                          error = null;
+                        });
+                        try {
+                          await FirebaseAuthRepository(
+                            ref.read(activeFirebaseAuthProvider),
+                            ref.read(activeFirestoreProvider),
+                          ).changeCurrentUserPassword(nextPass);
+                          ref.invalidate(currentUserProvider);
+                          if (dialogCtx.mounted) {
+                            Navigator.of(dialogCtx).pop();
+                          }
+                          if (context.mounted) {
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.success,
+                              message: 'Your new password has been saved.',
+                            );
+                          }
+                        } catch (e) {
+                          final msg = e.toString();
+                          setModalState(() {
+                            saving = false;
+                            error = msg.contains('requires-recent-login')
+                                ? 'For security, sign out and sign back in with your current password first, then update it.'
+                                : msg;
+                          });
+                        }
+                      },
+                child: Text(saving ? 'Saving...' : 'Save New Password'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    newPassCtrl.dispose();
+    confirmCtrl.dispose();
   }
 
   Widget _buildVerificationBanner({
