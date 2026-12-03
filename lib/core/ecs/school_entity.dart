@@ -251,11 +251,135 @@ class SubjectEntity {
       };
 }
 
+class StaticGradeLevel {
+  const StaticGradeLevel({
+    required this.id,
+    required this.label,
+    required this.shortCode,
+    required this.band,
+    required this.order,
+  });
+
+  final String id;
+  final String label;
+  final String shortCode;
+  final String band;
+  final int order;
+}
+
+const List<StaticGradeLevel> staticGradeLevels = [
+  StaticGradeLevel(id: 'creche', label: 'Creche', shortCode: 'CR', band: 'Early Years', order: 0),
+  StaticGradeLevel(id: 'pp1', label: 'PP1', shortCode: 'PP1', band: 'Pre-Primary', order: 1),
+  StaticGradeLevel(id: 'pp2', label: 'PP2', shortCode: 'PP2', band: 'Pre-Primary', order: 2),
+  StaticGradeLevel(id: 'grade_1', label: 'Grade 1', shortCode: 'G1', band: 'Lower Primary', order: 3),
+  StaticGradeLevel(id: 'grade_2', label: 'Grade 2', shortCode: 'G2', band: 'Lower Primary', order: 4),
+  StaticGradeLevel(id: 'grade_3', label: 'Grade 3', shortCode: 'G3', band: 'Lower Primary', order: 5),
+  StaticGradeLevel(id: 'grade_4', label: 'Grade 4', shortCode: 'G4', band: 'Upper Primary', order: 6),
+  StaticGradeLevel(id: 'grade_5', label: 'Grade 5', shortCode: 'G5', band: 'Upper Primary', order: 7),
+  StaticGradeLevel(id: 'grade_6', label: 'Grade 6', shortCode: 'G6', band: 'Upper Primary', order: 8),
+  StaticGradeLevel(id: 'grade_7', label: 'Grade 7', shortCode: 'G7', band: 'Junior School', order: 9),
+  StaticGradeLevel(id: 'grade_8', label: 'Grade 8', shortCode: 'G8', band: 'Junior School', order: 10),
+  StaticGradeLevel(id: 'grade_9', label: 'Grade 9', shortCode: 'G9', band: 'Junior School', order: 11),
+  StaticGradeLevel(id: 'grade_10', label: 'Grade 10', shortCode: 'G10', band: 'Senior School', order: 12),
+  StaticGradeLevel(id: 'grade_11', label: 'Grade 11', shortCode: 'G11', band: 'Senior School', order: 13),
+  StaticGradeLevel(id: 'grade_12', label: 'Grade 12', shortCode: 'G12', band: 'Senior School', order: 14),
+];
+
+String normalizeGradeLevel(String raw) {
+  final cleaned = raw
+      .trim()
+      .toLowerCase()
+      .replaceAll('è', 'e')
+      .replaceAll(RegExp(r'\s+'), ' ');
+  if (cleaned.isEmpty) return '';
+  if (cleaned == 'creche' ||
+      cleaned == 'cr' ||
+      cleaned == 'playgroup' ||
+      cleaned == 'nursery') {
+    return 'Creche';
+  }
+  if (cleaned == 'pp1' ||
+      cleaned == 'pp 1' ||
+      cleaned == 'pre-primary 1' ||
+      cleaned == 'pre primary 1') {
+    return 'PP1';
+  }
+  if (cleaned == 'pp2' ||
+      cleaned == 'pp 2' ||
+      cleaned == 'pre-primary 2' ||
+      cleaned == 'pre primary 2') {
+    return 'PP2';
+  }
+  final match =
+      RegExp(r'^(?:grade|g|std|class)?\s*(1[0-2]|[1-9])$').firstMatch(cleaned);
+  if (match != null) {
+    return 'Grade ${match.group(1)}';
+  }
+  for (final g in staticGradeLevels) {
+    if (g.label.toLowerCase() == cleaned ||
+        g.id == cleaned ||
+        g.shortCode.toLowerCase() == cleaned) {
+      return g.label;
+    }
+  }
+  return raw.trim();
+}
+
+bool isValidStaticGradeLevel(String raw) {
+  final normalized = normalizeGradeLevel(raw);
+  return staticGradeLevels.any((g) => g.label == normalized);
+}
+
+int getGradeLevelOrder(String gradeLevel) {
+  final normalized = normalizeGradeLevel(gradeLevel);
+  for (final g in staticGradeLevels) {
+    if (g.label == normalized) return g.order;
+  }
+  return 999;
+}
+
+String formatClassroomStreamName(String gradeLevel, [String? streamName]) {
+  final normalizedGrade = normalizeGradeLevel(gradeLevel);
+  final base = normalizedGrade.isEmpty ? gradeLevel.trim() : normalizedGrade;
+  final cleanStream = (streamName ?? '').trim();
+  if (cleanStream.isEmpty) return base;
+  return '$base — $cleanStream';
+}
+
+String extractStreamName(ClassroomEntity classroom) {
+  final explicit = classroom.streamName?.trim();
+  if (explicit != null && explicit.isNotEmpty) return explicit;
+  final grade = normalizeGradeLevel(classroom.gradeLevel);
+  final name = classroom.name.trim();
+  if (name.isEmpty) return '';
+  final stripped = name
+      .replaceFirst(RegExp('^${RegExp.escape(grade)}', caseSensitive: false), '')
+      .replaceFirst(RegExp(r'^[\s—–-]+'), '')
+      .trim();
+  return stripped.isEmpty ? name : stripped;
+}
+
+List<ClassroomEntity> sortClassroomsByGrade(List<ClassroomEntity> classrooms) {
+  final copy = [...classrooms];
+  copy.sort((a, b) {
+    final orderDiff =
+        getGradeLevelOrder(a.gradeLevel).compareTo(getGradeLevelOrder(b.gradeLevel));
+    if (orderDiff != 0) return orderDiff;
+    final streamA = extractStreamName(a).toLowerCase();
+    final streamB = extractStreamName(b).toLowerCase();
+    final streamDiff = streamA.compareTo(streamB);
+    if (streamDiff != 0) return streamDiff;
+    return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  });
+  return copy;
+}
+
 class ClassroomEntity {
   const ClassroomEntity({
     required this.id,
     required this.name,
     required this.gradeLevel,
+    this.streamName,
     this.roomCode = 'B2-04',
     this.classTeacherId,
     this.updatedBy,
@@ -265,6 +389,7 @@ class ClassroomEntity {
   final String id;
   final String name;
   final String gradeLevel;
+  final String? streamName;
   final String roomCode;
   final String? classTeacherId;
   final String? updatedBy;
@@ -273,6 +398,7 @@ class ClassroomEntity {
   ClassroomEntity copyWith({
     String? name,
     String? gradeLevel,
+    String? streamName,
     String? roomCode,
     String? classTeacherId,
     bool clearClassTeacher = false,
@@ -283,6 +409,7 @@ class ClassroomEntity {
       id: id,
       name: name ?? this.name,
       gradeLevel: gradeLevel ?? this.gradeLevel,
+      streamName: streamName ?? this.streamName,
       roomCode: roomCode ?? this.roomCode,
       classTeacherId:
           clearClassTeacher ? null : (classTeacherId ?? this.classTeacherId),
@@ -296,6 +423,7 @@ class ClassroomEntity {
       id: id,
       name: map['name'] as String? ?? '',
       gradeLevel: map['gradeLevel'] as String? ?? '',
+      streamName: map['streamName'] as String?,
       roomCode: map['roomCode'] as String? ?? 'B2-04',
       classTeacherId: map['classTeacherId'] as String?,
       updatedBy: map['updatedBy'] as String?,
@@ -306,6 +434,7 @@ class ClassroomEntity {
   Map<String, dynamic> toMap() => {
         'name': name,
         'gradeLevel': gradeLevel,
+        'streamName': streamName,
         'roomCode': roomCode,
         'classTeacherId': classTeacherId,
         'updatedBy': updatedBy,

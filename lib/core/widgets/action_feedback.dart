@@ -1,6 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-enum ActionFeedbackKind { success, info, warning, error }
+enum ActionFeedbackKind {
+  success,
+  info,
+  warning,
+  error,
+}
 
 void showActionSnackBar(
   BuildContext context, {
@@ -13,15 +18,21 @@ void showActionSnackBar(
   }
   final (Color bg, IconData icon) = switch (kind) {
     ActionFeedbackKind.success => (
-      const Color(0xFF047857),
-      Icons.check_circle_outline,
-    ),
-    ActionFeedbackKind.info => (const Color(0xFF1D4ED8), Icons.info_outline),
+        const Color(0xFF047857),
+        Icons.check_circle_outline,
+      ),
+    ActionFeedbackKind.info => (
+        const Color(0xFF1D4ED8),
+        Icons.info_outline,
+      ),
     ActionFeedbackKind.warning => (
-      const Color(0xFFB45309),
-      Icons.warning_amber_rounded,
-    ),
-    ActionFeedbackKind.error => (const Color(0xFFB91C1C), Icons.error_outline),
+        const Color(0xFFB45309),
+        Icons.warning_amber_rounded,
+      ),
+    ActionFeedbackKind.error => (
+        const Color(0xFFB91C1C),
+        Icons.error_outline,
+      ),
   };
 
   final messenger = ScaffoldMessenger.of(context);

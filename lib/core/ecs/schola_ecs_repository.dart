@@ -194,9 +194,11 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
     listenCol('classrooms', db.collection('classrooms').snapshots(), (snap) {
       state = state.copyWith(
-        classrooms: snap.docs
-            .map((d) => ClassroomEntity.fromMap(d.id, d.data()))
-            .toList(),
+        classrooms: sortClassroomsByGrade(
+          snap.docs
+              .map((d) => ClassroomEntity.fromMap(d.id, d.data()))
+              .toList(),
+        ),
         isLiveSynced: true,
       );
     });
@@ -1782,22 +1784,56 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     ClassroomEntity classroom, {
     List<String> mapDayIds = const [],
   }) async {
-    if (classroom.name.trim().isEmpty ||
-        classroom.gradeLevel.trim().isEmpty ||
-        classroom.roomCode.trim().isEmpty) {
-      return 'Classroom name, grade level, and home room are required.';
+    final normalizedGrade = normalizeGradeLevel(classroom.gradeLevel);
+    if (normalizedGrade.isEmpty || !isValidStaticGradeLevel(normalizedGrade)) {
+      return 'Select a valid class / grade level (Creche through Grade 12).';
     }
+    final cleanStream = classroom.streamName?.trim();
+    final rawName = classroom.name.trim();
+    final resolvedName = (cleanStream != null && cleanStream.isNotEmpty)
+        ? formatClassroomStreamName(normalizedGrade, cleanStream)
+        : (rawName.isNotEmpty
+            ? rawName
+            : formatClassroomStreamName(normalizedGrade));
+    final cleanRoom = classroom.roomCode.trim();
+    if (resolvedName.isEmpty || cleanRoom.isEmpty) {
+      return 'Class grade, stream name, and home room are required.';
+    }
+    final resolvedStream = (cleanStream != null && cleanStream.isNotEmpty)
+        ? cleanStream
+        : extractStreamName(
+            classroom.copyWith(name: resolvedName, gradeLevel: normalizedGrade),
+          );
+    final duplicate = state.classrooms.where((c) {
+      if (c.id == classroom.id) return false;
+      if (normalizeGradeLevel(c.gradeLevel) != normalizedGrade) return false;
+      if (resolvedStream.isNotEmpty) {
+        return extractStreamName(c).toLowerCase() ==
+            resolvedStream.toLowerCase();
+      }
+      return c.name.trim().toLowerCase() == resolvedName.toLowerCase();
+    }).firstOrNull;
+    if (duplicate != null) {
+      return '$normalizedGrade already has stream "${resolvedStream.isNotEmpty ? resolvedStream : duplicate.name}". Choose another stream label.';
+    }
+
     final now = _nowIso();
     final enriched = classroom.copyWith(
+      name: resolvedName,
+      gradeLevel: normalizedGrade,
+      streamName: resolvedStream.isNotEmpty ? resolvedStream : classroom.streamName,
+      roomCode: cleanRoom,
       updatedBy: _actorName,
       updatedAt: now,
     );
     final exists = state.classrooms.any((c) => c.id == enriched.id);
-    final nextClasses = exists
-        ? state.classrooms
-            .map((c) => c.id == enriched.id ? enriched : c)
-            .toList()
-        : [...state.classrooms, enriched];
+    final nextClasses = sortClassroomsByGrade(
+      exists
+          ? state.classrooms
+              .map((c) => c.id == enriched.id ? enriched : c)
+              .toList()
+          : [...state.classrooms, enriched],
+    );
 
     final updatedDays = <ScheduleDayEntity>[];
     final nextDays = state.scheduleDays.map((d) {
@@ -2705,10 +2741,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     state = state.copyWith(
       archivedClassrooms:
           state.archivedClassrooms.where((a) => a.id != classroomId).toList(),
-      classrooms: [
+      classrooms: sortClassroomsByGrade([
         ...state.classrooms.where((c) => c.id != classroomId),
         record.entity,
-      ],
+      ]),
     );
     await _writeFirestore((db) {
       final batch = db.batch();

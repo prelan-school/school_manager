@@ -227,15 +227,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: Tooltip(
-                      message: isDark
-                          ? 'Switch to Light Mode'
-                          : 'Switch to Dark Mode',
+                      message:
+                          isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
                       child: InkWell(
                         borderRadius: BorderRadius.circular(8),
                         onTap: () {
-                          ref.read(themeModeProvider.notifier).state = isDark
-                              ? ThemeMode.light
-                              : ThemeMode.dark;
+                          ref.read(themeModeProvider.notifier).state =
+                              isDark ? ThemeMode.light : ThemeMode.dark;
                         },
                         child: Container(
                           width: 36,
@@ -263,7 +261,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(flex: 5, child: _buildLeftColumn(context)),
+                        Expanded(
+                          flex: 5,
+                          child: _buildLeftColumn(context),
+                        ),
                         const SizedBox(width: 32),
                         Expanded(
                           flex: 7,
@@ -326,7 +327,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         const SizedBox(height: 8),
         Text(
           'Sign in with your school-registered email and password (or Google) to access daily classes, schemes of work, assessments, and family updates.',
-          style: TextStyle(fontSize: 13.5, height: 1.5, color: p.textSecondary),
+          style: TextStyle(
+            fontSize: 13.5,
+            height: 1.5,
+            color: p.textSecondary,
+          ),
         ),
         const SizedBox(height: 20),
 
@@ -398,7 +403,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         const SizedBox(height: 2),
         Text(
           desc,
-          style: TextStyle(fontSize: 12, height: 1.4, color: p.textSecondary),
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.4,
+            color: p.textSecondary,
+          ),
         ),
       ],
     );
@@ -500,7 +509,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     _isResetMode
                         ? 'Request a Firebase password reset link for your registered email.'
                         : 'For registered administrators, teachers, and parents.',
-                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: p.textMuted,
+                    ),
                   ),
                 ],
               ),
@@ -547,9 +559,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           TextField(
             controller: _emailCtrl,
             keyboardType: TextInputType.emailAddress,
-            textInputAction: _isResetMode
-                ? TextInputAction.done
-                : TextInputAction.next,
+            textInputAction:
+                _isResetMode ? TextInputAction.done : TextInputAction.next,
             onSubmitted: (_) {
               if (_isResetMode && !_loading) {
                 _submitForm();
@@ -577,7 +588,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 hintText: 'Enter password',
                 prefixIcon: const Icon(Icons.lock_outline, size: 18),
                 suffixIcon: IconButton(
-                  tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                  tooltip:
+                      _obscurePassword ? 'Show password' : 'Hide password',
                   icon: Icon(
                     _obscurePassword
                         ? Icons.visibility_outlined

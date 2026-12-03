@@ -155,8 +155,7 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
     super.initState();
     final initialState = ref.read(schoolEcsProvider);
     final defaultTeacherClassId = initialState.classrooms.firstOrNull?.id;
-    final initialEvt =
-        widget.initialEditingEvent != null &&
+    final initialEvt = widget.initialEditingEvent != null &&
             _canEditEvent(widget.initialEditingEvent!)
         ? widget.initialEditingEvent
         : null;
@@ -287,7 +286,8 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
     try {
       final wasEditing = _editingEvent != null;
       final entity = SchoolEventEntity(
-        id: _editingEvent?.id ?? 'evt_${DateTime.now().millisecondsSinceEpoch}',
+        id: _editingEvent?.id ??
+            'evt_${DateTime.now().millisecondsSinceEpoch}',
         date: cleanDate,
         title: cleanTitle,
         description: _descCtrl.text.trim(),
@@ -332,9 +332,8 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
       learners: ecs.learners,
       user: widget.user,
     );
-    final dayEvents = scopedAllEvents
-        .where((e) => e.date == activeDateStr)
-        .toList();
+    final dayEvents =
+        scopedAllEvents.where((e) => e.date == activeDateStr).toList();
 
     if (_isTeacher &&
         (_selectedClassroomId == null ||
@@ -401,18 +400,20 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
                           _isAdmin
                               ? 'Inspect scheduled events or switch tabs to add one.'
                               : (_isTeacher
-                                    ? 'Manage class events or view school-wide notices.'
-                                    : 'Read-only schedule for school and linked classes.'),
-                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                                  ? 'Manage class events or view school-wide notices.'
+                                  : 'Read-only schedule for school and linked classes.'),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: p.textMuted,
+                          ),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
                     tooltip: 'Close',
-                    onPressed: _isSubmitting
-                        ? null
-                        : () => Navigator.of(context).pop(),
+                    onPressed:
+                        _isSubmitting ? null : () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close, size: 18),
                   ),
                 ],
@@ -489,10 +490,8 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
                     color: p.dangerSoftBg,
                     borderRadius: BorderRadius.circular(8),
@@ -586,10 +585,10 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
         final clsName = evt.classroomId == null
             ? 'School-Wide'
             : classrooms
-                      .where((c) => c.id == evt.classroomId)
-                      .firstOrNull
-                      ?.name ??
-                  evt.classroomId!;
+                    .where((c) => c.id == evt.classroomId)
+                    .firstOrNull
+                    ?.name ??
+                evt.classroomId!;
 
         return Container(
           margin: const EdgeInsets.only(bottom: 8),
@@ -679,10 +678,10 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
                             onPressed: _isSubmitting
                                 ? null
                                 : () => _deleteEvent(
-                                    evt,
-                                    activeDateStr,
-                                    classrooms,
-                                  ),
+                                      evt,
+                                      activeDateStr,
+                                      classrooms,
+                                    ),
                           ),
                         ] else if (_isTeacher) ...[
                           Padding(
@@ -739,7 +738,10 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
                   ),
                   const SizedBox(width: 8),
                   Flexible(
-                    child: Text(k.label, overflow: TextOverflow.ellipsis),
+                    child: Text(
+                      k.label,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
               ),
@@ -791,14 +793,17 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
       ...classrooms.map(
         (c) => DropdownMenuItem<String?>(
           value: c.id,
-          child: Text(c.name, overflow: TextOverflow.ellipsis),
+          child: Text(
+            c.name,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
       ),
     ];
     final validSelectedScope =
         classrooms.any((c) => c.id == _selectedClassroomId)
-        ? _selectedClassroomId
-        : (_isTeacher ? classrooms.firstOrNull?.id : null);
+            ? _selectedClassroomId
+            : (_isTeacher ? classrooms.firstOrNull?.id : null);
 
     final scopeField = DropdownButtonFormField<String?>(
       key: ValueKey(('evt_scope', validSelectedScope, widget.role.key)),
@@ -848,10 +853,7 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
-                  child: const Text(
-                    'New Instead',
-                    style: TextStyle(fontSize: 11.5),
-                  ),
+                  child: const Text('New Instead', style: TextStyle(fontSize: 11.5)),
                 ),
               ],
             ),
@@ -956,10 +958,14 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
           child: Text(_editingEvent != null ? 'Cancel Edit' : 'Back to List'),
         ),
         FilledButton.icon(
-          onPressed: _isSubmitting || (_isTeacher && classrooms.isEmpty)
-              ? null
-              : () => _saveEvent(classrooms),
-          icon: Icon(_editingEvent == null ? Icons.add : Icons.check, size: 16),
+          onPressed:
+              _isSubmitting || (_isTeacher && classrooms.isEmpty)
+                  ? null
+                  : () => _saveEvent(classrooms),
+          icon: Icon(
+            _editingEvent == null ? Icons.add : Icons.check,
+            size: 16,
+          ),
           label: Text(
             _isSubmitting
                 ? 'Saving...'
@@ -1064,11 +1070,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
   @override
   void initState() {
     super.initState();
-    _visibleMonth = DateTime(
-      widget.selectedDate.year,
-      widget.selectedDate.month,
-      1,
-    );
+    _visibleMonth =
+        DateTime(widget.selectedDate.year, widget.selectedDate.month, 1);
     _rotateTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!mounted || !_autoRotate) return;
       setState(() {
@@ -1083,11 +1086,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedDate.year != widget.selectedDate.year ||
         oldWidget.selectedDate.month != widget.selectedDate.month) {
-      _visibleMonth = DateTime(
-        widget.selectedDate.year,
-        widget.selectedDate.month,
-        1,
-      );
+      _visibleMonth =
+          DateTime(widget.selectedDate.year, widget.selectedDate.month, 1);
     }
   }
 
@@ -1110,13 +1110,12 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     final filteredEvents = _kindFilter == 'all'
         ? roleScopedEvents
         : roleScopedEvents
-              .where((e) => e.kind.toLowerCase() == _kindFilter)
-              .toList();
+            .where((e) => e.kind.toLowerCase() == _kindFilter)
+            .toList();
 
     final dateStr = formatCalendarDate(widget.selectedDate);
-    final selectedDayEvents = filteredEvents
-        .where((e) => e.date == dateStr)
-        .toList();
+    final selectedDayEvents =
+        filteredEvents.where((e) => e.date == dateStr).toList();
     final eventsByDate = <String, List<SchoolEventEntity>>{};
     for (final evt in filteredEvents) {
       eventsByDate.putIfAbsent(evt.date, () => []).add(evt);
@@ -1124,19 +1123,16 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
 
     final now = DateTime.now();
     final todayStr = formatCalendarDate(now);
-    final upcomingEvents = filteredEvents
-        .where((e) => e.date.compareTo(todayStr) >= 0)
-        .toList();
-    final spotlightPool = upcomingEvents.isNotEmpty
-        ? upcomingEvents
-        : filteredEvents;
+    final upcomingEvents =
+        filteredEvents.where((e) => e.date.compareTo(todayStr) >= 0).toList();
+    final spotlightPool =
+        upcomingEvents.isNotEmpty ? upcomingEvents : filteredEvents;
     final pinnedEvent = _pinnedSpotlightEventId == null
         ? null
         : filteredEvents
-              .where((e) => e.id == _pinnedSpotlightEventId)
-              .firstOrNull;
-    final activeSpotlight =
-        pinnedEvent ??
+            .where((e) => e.id == _pinnedSpotlightEventId)
+            .firstOrNull;
+    final activeSpotlight = pinnedEvent ??
         (spotlightPool.isEmpty
             ? null
             : spotlightPool[_spotlightIndex % spotlightPool.length]);
@@ -1183,8 +1179,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                         widget.role == PortalRole.admin
                             ? 'Select any date to inspect events or manage schedule entries.'
                             : (widget.role == PortalRole.teacher
-                                  ? 'Select a date to view notices or manage class events.'
-                                  : 'Select any date to view scheduled school and class events.'),
+                                ? 'Select a date to view notices or manage class events.'
+                                : 'Select any date to view scheduled school and class events.'),
                         style: TextStyle(fontSize: 12, color: p.textMuted),
                       ),
                     ],
@@ -1216,14 +1212,14 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                         onPressed: widget.isBusy
                             ? null
                             : () => showDayEventsCrudDialog(
-                                context: context,
-                                ref: ref,
-                                date: widget.selectedDate,
-                                role: widget.role,
-                                user: widget.user,
-                                initialTabIndex:
-                                    widget.role == PortalRole.parent ? 0 : 1,
-                              ),
+                                  context: context,
+                                  ref: ref,
+                                  date: widget.selectedDate,
+                                  role: widget.role,
+                                  user: widget.user,
+                                  initialTabIndex:
+                                      widget.role == PortalRole.parent ? 0 : 1,
+                                ),
                         icon: Icon(
                           widget.role == PortalRole.parent
                               ? Icons.event_note_outlined
@@ -1234,8 +1230,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                           widget.role == PortalRole.parent
                               ? 'Agenda ${dateStr.substring(5)}'
                               : (widget.role == PortalRole.teacher
-                                    ? 'Class Event'
-                                    : 'Add Event'),
+                                  ? 'Class Event'
+                                  : 'Add Event'),
                         ),
                       ),
                     ],
@@ -1324,12 +1320,12 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                       onPressed: widget.isBusy
                           ? null
                           : () => showDayEventsCrudDialog(
-                              context: context,
-                              ref: ref,
-                              date: widget.selectedDate,
-                              role: widget.role,
-                              user: widget.user,
-                            ),
+                                context: context,
+                                ref: ref,
+                                date: widget.selectedDate,
+                                role: widget.role,
+                                user: widget.user,
+                              ),
                       icon: Icon(
                         widget.role == PortalRole.parent
                             ? Icons.visibility_outlined
@@ -1380,13 +1376,13 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                             onPressed: widget.isBusy
                                 ? null
                                 : () => showDayEventsCrudDialog(
-                                    context: context,
-                                    ref: ref,
-                                    date: widget.selectedDate,
-                                    role: widget.role,
-                                    user: widget.user,
-                                    initialTabIndex: 1,
-                                  ),
+                                      context: context,
+                                      ref: ref,
+                                      date: widget.selectedDate,
+                                      role: widget.role,
+                                      user: widget.user,
+                                      initialTabIndex: 1,
+                                    ),
                             icon: const Icon(Icons.add, size: 15),
                             label: const Text('Add Event'),
                           ),
@@ -1434,9 +1430,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
         ? null
         : classrooms.where((c) => c.id == activeEvent.classroomId).firstOrNull;
     final pinnedIdx = spotlightPool.indexWhere((e) => e.id == activeEvent.id);
-    final idx = pinnedIdx >= 0
-        ? pinnedIdx
-        : (_spotlightIndex % spotlightPool.length);
+    final idx =
+        pinnedIdx >= 0 ? pinnedIdx : (_spotlightIndex % spotlightPool.length);
     final countdown = relativeEventCountdown(activeEvent.date, now);
 
     return ScholaCard(
@@ -1544,11 +1539,11 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                           onPressed: spotlightPool.length <= 1
                               ? null
                               : () => setState(() {
-                                  _pinnedSpotlightEventId = null;
-                                  _spotlightIndex =
-                                      (idx - 1 + spotlightPool.length) %
-                                      spotlightPool.length;
-                                }),
+                                    _pinnedSpotlightEventId = null;
+                                    _spotlightIndex =
+                                        (idx - 1 + spotlightPool.length) %
+                                            spotlightPool.length;
+                                  }),
                           icon: const Icon(Icons.chevron_left, size: 18),
                         ),
                         IconButton(
@@ -1557,10 +1552,10 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                           onPressed: spotlightPool.length <= 1
                               ? null
                               : () => setState(() {
-                                  _pinnedSpotlightEventId = null;
-                                  _spotlightIndex =
-                                      (idx + 1) % spotlightPool.length;
-                                }),
+                                    _pinnedSpotlightEventId = null;
+                                    _spotlightIndex =
+                                        (idx + 1) % spotlightPool.length;
+                                  }),
                           icon: const Icon(Icons.chevron_right, size: 18),
                         ),
                       ],
@@ -1701,11 +1696,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
         IconButton(
           tooltip: 'Previous Month',
           onPressed: () => setState(() {
-            _visibleMonth = DateTime(
-              _visibleMonth.year,
-              _visibleMonth.month - 1,
-              1,
-            );
+            _visibleMonth =
+                DateTime(_visibleMonth.year, _visibleMonth.month - 1, 1);
           }),
           icon: const Icon(Icons.chevron_left),
         ),
@@ -1733,11 +1725,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
         IconButton(
           tooltip: 'Next Month',
           onPressed: () => setState(() {
-            _visibleMonth = DateTime(
-              _visibleMonth.year,
-              _visibleMonth.month + 1,
-              1,
-            );
+            _visibleMonth =
+                DateTime(_visibleMonth.year, _visibleMonth.month + 1, 1);
           }),
           icon: const Icon(Icons.chevron_right),
         ),
@@ -1754,10 +1743,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     required ScholaPalette p,
   }) {
     final firstWeekdayOffset = _visibleMonth.weekday % 7;
-    final daysInMonth = DateUtils.getDaysInMonth(
-      _visibleMonth.year,
-      _visibleMonth.month,
-    );
+    final daysInMonth =
+        DateUtils.getDaysInMonth(_visibleMonth.year, _visibleMonth.month);
     final totalCells = ((firstWeekdayOffset + daysInMonth + 6) ~/ 7) * 7;
 
     return LayoutBuilder(
@@ -1808,11 +1795,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                     ),
                   );
                 }
-                final cellDate = DateTime(
-                  _visibleMonth.year,
-                  _visibleMonth.month,
-                  dayNum,
-                );
+                final cellDate =
+                    DateTime(_visibleMonth.year, _visibleMonth.month, dayNum);
                 final cellStr = formatCalendarDate(cellDate);
                 final dayEvents = eventsByDate[cellStr] ?? const [];
                 final isSelected = cellStr == selectedStr;
@@ -1890,8 +1874,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                                   color: isToday
                                       ? Colors.white
                                       : (isSelected
-                                            ? p.primary
-                                            : p.textPrimary),
+                                          ? p.primary
+                                          : p.textPrimary),
                                   fontFeatures: const [
                                     FontFeature.tabularFigures(),
                                   ],
@@ -1999,8 +1983,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     final countdown = showDateAndCountdown && now != null
         ? relativeEventCountdown(evt.date, now)
         : null;
-    final editable =
-        widget.role == PortalRole.admin ||
+    final editable = widget.role == PortalRole.admin ||
         (widget.role == PortalRole.teacher &&
             evt.classroomId != null &&
             evt.classroomId!.trim().isNotEmpty);
@@ -2102,15 +2085,14 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                         onPressed: widget.isBusy
                             ? null
                             : () => showDayEventsCrudDialog(
-                                context: context,
-                                ref: ref,
-                                date:
-                                    parseCalendarDate(evt.date) ??
-                                    widget.selectedDate,
-                                role: widget.role,
-                                user: widget.user,
-                                initialEditingEvent: evt,
-                              ),
+                                  context: context,
+                                  ref: ref,
+                                  date: parseCalendarDate(evt.date) ??
+                                      widget.selectedDate,
+                                  role: widget.role,
+                                  user: widget.user,
+                                  initialEditingEvent: evt,
+                                ),
                       ),
                       IconButton(
                         tooltip: 'Delete Event',
@@ -2123,16 +2105,16 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                         onPressed: widget.isBusy
                             ? null
                             : () => widget.onRunLocked(() async {
-                                await ref
-                                    .read(schoolEcsProvider.notifier)
-                                    .deleteSchoolEvent(evt.id);
-                                if (!context.mounted) return;
-                                showActionSnackBar(
-                                  context,
-                                  kind: ActionFeedbackKind.info,
-                                  message: 'Removed event "${evt.title}".',
-                                );
-                              }),
+                                  await ref
+                                      .read(schoolEcsProvider.notifier)
+                                      .deleteSchoolEvent(evt.id);
+                                  if (!context.mounted) return;
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.info,
+                                    message: 'Removed event "${evt.title}".',
+                                  );
+                                }),
                       ),
                     ] else if (widget.role == PortalRole.teacher) ...[
                       const SizedBox(width: 8),
@@ -2192,7 +2174,10 @@ class _FilterTab extends StatelessWidget {
               Container(
                 width: 5,
                 height: 5,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                decoration: BoxDecoration(
+                  color: color,
+                  shape: BoxShape.circle,
+                ),
               ),
               const SizedBox(width: 6),
               Text(

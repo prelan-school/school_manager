@@ -31,14 +31,17 @@ Future<String?> showProtectedArchiveDialog({
         final typedReason = reasonCtrl.text.trim();
         final typedConfirm = confirmCtrl.text.trim();
         final matchesToken =
-            typedConfirm.toLowerCase() ==
-            confirmationToken.trim().toLowerCase();
+            typedConfirm.toLowerCase() == confirmationToken.trim().toLowerCase();
         final canArchive = typedReason.length >= 3 && matchesToken;
 
         return AlertDialog(
           title: Row(
             children: [
-              Icon(Icons.inventory_2_outlined, color: p.warning, size: 22),
+              Icon(
+                Icons.inventory_2_outlined,
+                color: p.warning,
+                size: 22,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -112,10 +115,7 @@ Future<String?> showProtectedArchiveDialog({
                     children: defaultArchiveReasons.map((preset) {
                       final selected = selectedQuickReason == preset;
                       return ChoiceChip(
-                        label: Text(
-                          preset,
-                          style: const TextStyle(fontSize: 11),
-                        ),
+                        label: Text(preset, style: const TextStyle(fontSize: 11)),
                         selected: selected,
                         onSelected: (_) {
                           setModalState(() {
@@ -140,7 +140,10 @@ Future<String?> showProtectedArchiveDialog({
                   const SizedBox(height: 12),
                   RichText(
                     text: TextSpan(
-                      style: TextStyle(fontSize: 12, color: p.textSecondary),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: p.textSecondary,
+                      ),
                       children: [
                         const TextSpan(text: 'Type '),
                         TextSpan(
@@ -169,7 +172,10 @@ Future<String?> showProtectedArchiveDialog({
                     const SizedBox(height: 8),
                     Text(
                       error!,
-                      style: TextStyle(color: p.danger, fontSize: 12),
+                      style: TextStyle(
+                        color: p.danger,
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ],
@@ -193,8 +199,7 @@ Future<String?> showProtectedArchiveDialog({
                           error =
                               'Please enter an archive reason (at least 3 characters).';
                         } else if (!matchesToken) {
-                          error =
-                              'Type "$confirmationToken" exactly to confirm.';
+                          error = 'Type "$confirmationToken" exactly to confirm.';
                         }
                       });
                     },

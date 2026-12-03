@@ -30,9 +30,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     var role = existing?.role ?? PortalRole.parent;
     var teacherId =
         existing?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara';
-    final linkedIds = Set<String>.from(
-      existing?.linkedLearnerIds ?? const <String>[],
-    );
+    final linkedIds =
+        Set<String>.from(existing?.linkedLearnerIds ?? const <String>[]);
     String? error;
 
     await showDialog<void>(
@@ -265,9 +264,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                           email: emailCtrl.text,
                           displayName: nameCtrl.text,
                           role: role,
-                          teacherId: role == PortalRole.parent
-                              ? null
-                              : teacherId,
+                          teacherId: role == PortalRole.parent ? null : teacherId,
                           linkedLearnerIds: role == PortalRole.parent
                               ? linkedIds.toList()
                               : const [],
@@ -298,25 +295,20 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                           email: emailCtrl.text,
                           displayName: nameCtrl.text,
                           role: role,
-                          teacherId: role == PortalRole.parent
-                              ? null
-                              : teacherId,
+                          teacherId: role == PortalRole.parent ? null : teacherId,
                           linkedLearnerIds: role == PortalRole.parent
                               ? linkedIds.toList()
                               : const [],
                         );
                       }
                     } else {
-                      ref
-                          .read(localAuthAccountsProvider.notifier)
-                          .updateUser(
+                      ref.read(localAuthAccountsProvider.notifier).updateUser(
                             uid: existing?.uid,
                             email: emailCtrl.text,
                             displayName: nameCtrl.text,
                             role: role,
-                            teacherId: role == PortalRole.parent
-                                ? null
-                                : teacherId,
+                            teacherId:
+                                role == PortalRole.parent ? null : teacherId,
                             linkedLearnerIds: role == PortalRole.parent
                                 ? linkedIds.toList()
                                 : const [],
@@ -337,9 +329,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                     setModalState(() => error = e.toString());
                   }
                 },
-                child: Text(
-                  existing == null ? 'Register Account' : 'Save Account',
-                ),
+                child: Text(existing == null ? 'Register Account' : 'Save Account'),
               ),
             ],
           );
@@ -355,12 +345,10 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     var target = existing?.targetEntityType ?? EntityType.diaryEntry;
     var type = existing?.fieldType ?? DynamicFieldType.text;
     var requiredField = existing?.required ?? false;
-    var teacherVisible = existing == null
-        ? true
-        : existing.visibleTo.contains(PortalRole.teacher);
-    var parentVisible = existing == null
-        ? true
-        : existing.visibleTo.contains(PortalRole.parent);
+    var teacherVisible =
+        existing == null ? true : existing.visibleTo.contains(PortalRole.teacher);
+    var parentVisible =
+        existing == null ? true : existing.visibleTo.contains(PortalRole.parent);
     var teacherEditable = existing == null
         ? true
         : existing.editableBy.contains(PortalRole.teacher);
@@ -428,7 +416,9 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                       key: ValueKey(('dd_40', type)),
                       initialValue: type,
                       isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Data Type'),
+                      decoration: const InputDecoration(
+                        labelText: 'Data Type',
+                      ),
                       items: DynamicFieldType.values
                           .map(
                             (t) => DropdownMenuItem(
@@ -530,10 +520,10 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   }
                   final parsedOptions = type == DynamicFieldType.select
                       ? optionsCtrl.text
-                            .split(',')
-                            .map((o) => o.trim())
-                            .where((o) => o.isNotEmpty)
-                            .toList()
+                          .split(',')
+                          .map((o) => o.trim())
+                          .where((o) => o.isNotEmpty)
+                          .toList()
                       : const <String>[];
                   if (type == DynamicFieldType.select &&
                       parsedOptions.isEmpty) {
@@ -560,8 +550,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   }
 
                   final def = DynamicFieldDefinition(
-                    id:
-                        existing?.id ??
+                    id: existing?.id ??
                         'fld_${DateTime.now().millisecondsSinceEpoch}',
                     targetEntityType: target,
                     key: key,
@@ -663,8 +652,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                         : () async {
                             setState(() => _seeding = true);
                             try {
-                              final count = await notifier
-                                  .seedFirestoreDemoData();
+                              final count =
+                                  await notifier.seedFirestoreDemoData();
                               if (!context.mounted) {
                                 return;
                               }
@@ -823,8 +812,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     ScholaBadge(
-                                      label:
-                                          '${f.targetEntityType.key}.${f.key}',
+                                      label: '${f.targetEntityType.key}.${f.key}',
                                       foreground: p.primary,
                                       background: p.primarySoftBg,
                                     ),
@@ -864,9 +852,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                 Text(
                                   'Visible: ${f.visibleTo.map((r) => r.key).join(', ')} · Editable: ${f.editableBy.map((r) => r.key).join(', ')}',
                                   style: TextStyle(
-                                    fontSize: 11,
-                                    color: p.textMuted,
-                                  ),
+                                      fontSize: 11, color: p.textMuted),
                                 ),
                               ],
                             ),
@@ -988,9 +974,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                               Text(
                                 sortedWidgets[i].description,
                                 style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: p.textMuted,
-                                ),
+                                    fontSize: 11.5, color: p.textMuted),
                               ),
                             ],
                           ),
@@ -1005,7 +989,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                             children: [
                               _RoleToggleButton(
                                 label: 'Teacher',
-                                selected: sortedWidgets[i].allowedRoles
+                                selected: sortedWidgets[i]
+                                    .allowedRoles
                                     .contains(PortalRole.teacher),
                                 onTap: isAdmin
                                     ? () async {
@@ -1026,7 +1011,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                               ),
                               _RoleToggleButton(
                                 label: 'Parent',
-                                selected: sortedWidgets[i].allowedRoles
+                                selected: sortedWidgets[i]
+                                    .allowedRoles
                                     .contains(PortalRole.parent),
                                 onTap: isAdmin
                                     ? () async {
@@ -1050,9 +1036,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                   icon: Icon(
                                     Icons.arrow_upward,
                                     size: 16,
-                                    color: i == 0
-                                        ? p.textMuted
-                                        : p.textSecondary,
+                                    color: i == 0 ? p.textMuted : p.textSecondary,
                                   ),
                                   onPressed: i == 0
                                       ? null
@@ -1251,19 +1235,15 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                               ),
                             IconButton(
                               tooltip: 'Edit guardian/staff links',
-                              icon: Icon(
-                                Icons.link,
-                                size: 18,
-                                color: p.primary,
-                              ),
-                              onPressed: () => _openUserLinkDialog(existing: u),
+                              icon: Icon(Icons.link, size: 18, color: p.primary),
+                              onPressed: () =>
+                                  _openUserLinkDialog(existing: u),
                             ),
                             const SizedBox(width: 4),
                             Flexible(
                               child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 150,
-                                ),
+                                constraints:
+                                    const BoxConstraints(maxWidth: 150),
                                 child: DropdownButtonFormField<PortalRole>(
                                   key: ValueKey(('dd_42', u.role)),
                                   initialValue: u.role,
@@ -1286,9 +1266,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                             return;
                                           }
                                           await FirebaseAuthRepository(
-                                            ref.read(
-                                              activeFirebaseAuthProvider,
-                                            ),
+                                            ref.read(activeFirebaseAuthProvider),
                                             ref.read(activeFirestoreProvider),
                                           ).updateUserRole(
                                             uid: u.uid,

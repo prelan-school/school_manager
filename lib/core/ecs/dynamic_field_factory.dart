@@ -19,9 +19,8 @@ class DynamicFieldInputs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.schola;
-    final visibleFields = fields
-        .where((f) => !f.archived && f.isVisibleTo(role))
-        .toList();
+    final visibleFields =
+        fields.where((f) => !f.archived && f.isVisibleTo(role)).toList();
     if (visibleFields.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -53,70 +52,64 @@ class DynamicFieldInputs extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 10),
               child: switch (field.fieldType) {
                 DynamicFieldType.boolean => SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text(
-                    field.label,
-                    style: const TextStyle(fontSize: 13),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(field.label, style: const TextStyle(fontSize: 13)),
+                    subtitle: Text(
+                      field.description,
+                      style: TextStyle(fontSize: 11, color: p.textMuted),
+                    ),
+                    value: current == true,
+                    onChanged: editable ? (v) => onChanged(field.key, v) : null,
                   ),
-                  subtitle: Text(
-                    field.description,
-                    style: TextStyle(fontSize: 11, color: p.textMuted),
-                  ),
-                  value: current == true,
-                  onChanged: editable ? (v) => onChanged(field.key, v) : null,
-                ),
                 DynamicFieldType.select => DropdownButtonFormField<String>(
-                  key: ValueKey((
-                    'dyn_${field.key}',
-                    field.options.contains(current) ? current as String : null,
-                  )),
-                  initialValue: field.options.contains(current)
-                      ? current as String
-                      : null,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: '${field.label}${field.required ? ' *' : ''}',
-                    border: const OutlineInputBorder(),
-                    isDense: true,
+                    key: ValueKey((
+                      'dyn_${field.key}',
+                      field.options.contains(current) ? current as String : null,
+                    )),
+                    initialValue:
+                        field.options.contains(current) ? current as String : null,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: '${field.label}${field.required ? ' *' : ''}',
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: field.options
+                        .map(
+                          (o) => DropdownMenuItem(
+                            value: o,
+                            child: Text(o, overflow: TextOverflow.ellipsis),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: editable ? (v) => onChanged(field.key, v ?? '') : null,
                   ),
-                  items: field.options
-                      .map(
-                        (o) => DropdownMenuItem(
-                          value: o,
-                          child: Text(o, overflow: TextOverflow.ellipsis),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: editable
-                      ? (v) => onChanged(field.key, v ?? '')
-                      : null,
-                ),
                 DynamicFieldType.number => TextFormField(
-                  initialValue: current?.toString() ?? '',
-                  enabled: editable,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: '${field.label}${field.required ? ' *' : ''}',
-                    hintText: field.description,
-                    border: const OutlineInputBorder(),
-                    isDense: true,
+                    initialValue: current?.toString() ?? '',
+                    enabled: editable,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: '${field.label}${field.required ? ' *' : ''}',
+                      hintText: field.description,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: (v) => onChanged(field.key, num.tryParse(v) ?? 0),
                   ),
-                  onChanged: (v) => onChanged(field.key, num.tryParse(v) ?? 0),
-                ),
                 DynamicFieldType.date || DynamicFieldType.text => TextFormField(
-                  initialValue: current?.toString() ?? '',
-                  enabled: editable,
-                  decoration: InputDecoration(
-                    labelText: '${field.label}${field.required ? ' *' : ''}',
-                    hintText: field.fieldType == DynamicFieldType.date
-                        ? 'YYYY-MM-DD'
-                        : field.description,
-                    border: const OutlineInputBorder(),
-                    isDense: true,
+                    initialValue: current?.toString() ?? '',
+                    enabled: editable,
+                    decoration: InputDecoration(
+                      labelText: '${field.label}${field.required ? ' *' : ''}',
+                      hintText: field.fieldType == DynamicFieldType.date
+                          ? 'YYYY-MM-DD'
+                          : field.description,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: (v) => onChanged(field.key, v),
                   ),
-                  onChanged: (v) => onChanged(field.key, v),
-                ),
               },
             );
           }),
