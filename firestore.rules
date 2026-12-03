@@ -43,7 +43,7 @@ service cloud.firestore {
       return isVerifiedEmail()
         && 'email' in request.auth.token
         && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'prelanadm@gmail.com';
+        && (request.auth.token.email.lower() == 'prelanadm@gmail.com' || request.auth.token.email.lower() == 'georgenjaumuigai@gmail.com');
     }
 
     function hasRole(role) {
@@ -142,7 +142,7 @@ service cloud.firestore {
       return isVerifiedEmail()
         && 'email' in request.auth.token
         && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'prelanadm@gmail.com';
+        && (request.auth.token.email.lower() == 'prelanadm@gmail.com' || request.auth.token.email.lower() == 'georgenjaumuigai@gmail.com');
     }
 
     function callerInviteDocId() {
