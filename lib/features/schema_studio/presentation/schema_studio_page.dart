@@ -1,3 +1,4 @@
+import 'dart:math' show Random;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
@@ -29,9 +30,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     var role = existing?.role ?? PortalRole.parent;
     var teacherId =
         existing?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara';
-    final linkedIds = Set<String>.from(
-      existing?.linkedLearnerIds ?? const <String>[],
-    );
+    final linkedIds =
+        Set<String>.from(existing?.linkedLearnerIds ?? const <String>[]);
     String? error;
 
     await showDialog<void>(
@@ -66,7 +66,27 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                         labelText: 'Display Name *',
                       ),
                     ),
-                    if (existing == null) ...[
+                    if (existing == null && firebaseReady) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.mail_outline,
+                              size: 18, color: p.textSecondary),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'No password needed. As soon as you register this account, a link is emailed to the address above (like a password-reset email) so they can set their own password and start using their role.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (existing == null && !firebaseReady) ...[
                       const SizedBox(height: 12),
                       TextField(
                         controller: starterPassCtrl,
@@ -89,16 +109,6 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                           ),
                         ),
                       ),
-                      if (firebaseReady) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'A password setup email will be sent to this address as soon as you register the account, so they can set their own password and sign in.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: p.textSecondary,
-                          ),
-                        ),
-                      ],
                     ],
                     const SizedBox(height: 12),
                     DropdownButtonFormField<PortalRole>(
@@ -231,8 +241,9 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                     );
                     return;
                   }
-                  final starterPassword = starterPassCtrl.text.trim();
-                  if (existing == null && starterPassword.length < 6) {
+                  final starterPassword =
+                      firebaseReady ? _generateOneTimePassword() : starterPassCtrl.text.trim();
+                  if (existing == null && !firebaseReady && starterPassword.length < 6) {
                     setModalState(
                       () => error =
                           'Starter password must be at least 6 characters.',
@@ -255,9 +266,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                           email: emailCtrl.text,
                           displayName: nameCtrl.text,
                           role: role,
-                          teacherId: role == PortalRole.parent
-                              ? null
-                              : teacherId,
+                          teacherId: role == PortalRole.parent ? null : teacherId,
                           linkedLearnerIds: role == PortalRole.parent
                               ? linkedIds.toList()
                               : const [],
@@ -272,7 +281,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                           }
                         } else if (res.linkError != null) {
                           feedbackMessage =
-                              'Registered ${emailCtrl.text.trim()}, but the setup email could not be sent. Share the starter password $starterPassword instead.';
+                              'Registered ${emailCtrl.text.trim()}, but the setup email could not be sent. Use "Reset Link" on their row to resend it.';
                           feedbackKind = ActionFeedbackKind.warning;
                         } else if (res.linkSent) {
                           feedbackMessage =
@@ -287,25 +296,20 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                           email: emailCtrl.text,
                           displayName: nameCtrl.text,
                           role: role,
-                          teacherId: role == PortalRole.parent
-                              ? null
-                              : teacherId,
+                          teacherId: role == PortalRole.parent ? null : teacherId,
                           linkedLearnerIds: role == PortalRole.parent
                               ? linkedIds.toList()
                               : const [],
                         );
                       }
                     } else {
-                      ref
-                          .read(localAuthAccountsProvider.notifier)
-                          .updateUser(
+                      ref.read(localAuthAccountsProvider.notifier).updateUser(
                             uid: existing?.uid,
                             email: emailCtrl.text,
                             displayName: nameCtrl.text,
                             role: role,
-                            teacherId: role == PortalRole.parent
-                                ? null
-                                : teacherId,
+                            teacherId:
+                                role == PortalRole.parent ? null : teacherId,
                             linkedLearnerIds: role == PortalRole.parent
                                 ? linkedIds.toList()
                                 : const [],
@@ -326,9 +330,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                     setModalState(() => error = e.toString());
                   }
                 },
-                child: Text(
-                  existing == null ? 'Register Account' : 'Save Account',
-                ),
+                child: Text(existing == null ? 'Register Account' : 'Save Account'),
               ),
             ],
           );
@@ -344,12 +346,10 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     var target = existing?.targetEntityType ?? EntityType.diaryEntry;
     var type = existing?.fieldType ?? DynamicFieldType.text;
     var requiredField = existing?.required ?? false;
-    var teacherVisible = existing == null
-        ? true
-        : existing.visibleTo.contains(PortalRole.teacher);
-    var parentVisible = existing == null
-        ? true
-        : existing.visibleTo.contains(PortalRole.parent);
+    var teacherVisible =
+        existing == null ? true : existing.visibleTo.contains(PortalRole.teacher);
+    var parentVisible =
+        existing == null ? true : existing.visibleTo.contains(PortalRole.parent);
     var teacherEditable = existing == null
         ? true
         : existing.editableBy.contains(PortalRole.teacher);
@@ -417,7 +417,9 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                       key: ValueKey(('dd_40', type)),
                       initialValue: type,
                       isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Data Type'),
+                      decoration: const InputDecoration(
+                        labelText: 'Data Type',
+                      ),
                       items: DynamicFieldType.values
                           .map(
                             (t) => DropdownMenuItem(
@@ -519,10 +521,10 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   }
                   final parsedOptions = type == DynamicFieldType.select
                       ? optionsCtrl.text
-                            .split(',')
-                            .map((o) => o.trim())
-                            .where((o) => o.isNotEmpty)
-                            .toList()
+                          .split(',')
+                          .map((o) => o.trim())
+                          .where((o) => o.isNotEmpty)
+                          .toList()
                       : const <String>[];
                   if (type == DynamicFieldType.select &&
                       parsedOptions.isEmpty) {
@@ -549,8 +551,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   }
 
                   final def = DynamicFieldDefinition(
-                    id:
-                        existing?.id ??
+                    id: existing?.id ??
                         'fld_${DateTime.now().millisecondsSinceEpoch}',
                     targetEntityType: target,
                     key: key,
@@ -652,8 +653,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                         : () async {
                             setState(() => _seeding = true);
                             try {
-                              final count = await notifier
-                                  .seedFirestoreDemoData();
+                              final count =
+                                  await notifier.seedFirestoreDemoData();
                               if (!context.mounted) {
                                 return;
                               }
@@ -812,8 +813,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     ScholaBadge(
-                                      label:
-                                          '${f.targetEntityType.key}.${f.key}',
+                                      label: '${f.targetEntityType.key}.${f.key}',
                                       foreground: p.primary,
                                       background: p.primarySoftBg,
                                     ),
@@ -853,9 +853,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                 Text(
                                   'Visible: ${f.visibleTo.map((r) => r.key).join(', ')} · Editable: ${f.editableBy.map((r) => r.key).join(', ')}',
                                   style: TextStyle(
-                                    fontSize: 11,
-                                    color: p.textMuted,
-                                  ),
+                                      fontSize: 11, color: p.textMuted),
                                 ),
                               ],
                             ),
@@ -977,9 +975,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                               Text(
                                 sortedWidgets[i].description,
                                 style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: p.textMuted,
-                                ),
+                                    fontSize: 11.5, color: p.textMuted),
                               ),
                             ],
                           ),
@@ -994,7 +990,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                             children: [
                               _RoleToggleButton(
                                 label: 'Teacher',
-                                selected: sortedWidgets[i].allowedRoles
+                                selected: sortedWidgets[i]
+                                    .allowedRoles
                                     .contains(PortalRole.teacher),
                                 onTap: isAdmin
                                     ? () async {
@@ -1015,7 +1012,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                               ),
                               _RoleToggleButton(
                                 label: 'Parent',
-                                selected: sortedWidgets[i].allowedRoles
+                                selected: sortedWidgets[i]
+                                    .allowedRoles
                                     .contains(PortalRole.parent),
                                 onTap: isAdmin
                                     ? () async {
@@ -1039,9 +1037,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                   icon: Icon(
                                     Icons.arrow_upward,
                                     size: 16,
-                                    color: i == 0
-                                        ? p.textMuted
-                                        : p.textSecondary,
+                                    color: i == 0 ? p.textMuted : p.textSecondary,
                                   ),
                                   onPressed: i == 0
                                       ? null
@@ -1240,19 +1236,15 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                               ),
                             IconButton(
                               tooltip: 'Edit guardian/staff links',
-                              icon: Icon(
-                                Icons.link,
-                                size: 18,
-                                color: p.primary,
-                              ),
-                              onPressed: () => _openUserLinkDialog(existing: u),
+                              icon: Icon(Icons.link, size: 18, color: p.primary),
+                              onPressed: () =>
+                                  _openUserLinkDialog(existing: u),
                             ),
                             const SizedBox(width: 4),
                             Flexible(
                               child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 150,
-                                ),
+                                constraints:
+                                    const BoxConstraints(maxWidth: 150),
                                 child: DropdownButtonFormField<PortalRole>(
                                   key: ValueKey(('dd_42', u.role)),
                                   initialValue: u.role,
@@ -1275,9 +1267,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                             return;
                                           }
                                           await FirebaseAuthRepository(
-                                            ref.read(
-                                              activeFirebaseAuthProvider,
-                                            ),
+                                            ref.read(activeFirebaseAuthProvider),
                                             ref.read(activeFirestoreProvider),
                                           ).updateUserRole(
                                             uid: u.uid,
@@ -1351,4 +1341,13 @@ class _RoleToggleButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Random one-time password for live registrations; the user sets their own
+/// password through the emailed link.
+String _generateOneTimePassword() {
+  const alphabet =
+      'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  final rng = Random.secure();
+  return List.generate(20, (_) => alphabet[rng.nextInt(alphabet.length)]).join();
 }

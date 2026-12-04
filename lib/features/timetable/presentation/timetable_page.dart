@@ -21,10 +21,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
   String _classroomId = 'cls_5a';
   _TimetableViewMode _viewMode = _TimetableViewMode.classView;
 
-  Future<void> _openSlotDialog(
-    TimetableSlotEntity slot,
-    PortalRole role,
-  ) async {
+  Future<void> _openSlotDialog(TimetableSlotEntity slot, PortalRole role) async {
     final isAdmin = role == PortalRole.admin;
     final canEditStatus = isAdmin || role == PortalRole.teacher;
 
@@ -35,17 +32,13 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
           final dp = ctx.schola;
           final ecs = modalRef.watch(schoolEcsProvider);
           final liveSlot =
-              ecs.timetableSlots.where((s) => s.id == slot.id).firstOrNull ??
-              slot;
-          final classroom = ecs.classrooms
-              .where((c) => c.id == liveSlot.classroomId)
-              .firstOrNull;
-          final subj = ecs.subjects
-              .where((s) => s.id == liveSlot.subjectId)
-              .firstOrNull;
-          final teacher = ecs.teachers
-              .where((t) => t.id == liveSlot.teacherId)
-              .firstOrNull;
+              ecs.timetableSlots.where((s) => s.id == slot.id).firstOrNull ?? slot;
+          final classroom =
+              ecs.classrooms.where((c) => c.id == liveSlot.classroomId).firstOrNull;
+          final subj =
+              ecs.subjects.where((s) => s.id == liveSlot.subjectId).firstOrNull;
+          final teacher =
+              ecs.teachers.where((t) => t.id == liveSlot.teacherId).firstOrNull;
           final plan = ecs.lessonPlans
               .where(
                 (lp) =>
@@ -55,9 +48,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
               .firstOrNull;
           final sub = plan == null
               ? null
-              : ecs.substrands
-                    .where((s) => s.id == plan.substrandId)
-                    .firstOrNull;
+              : ecs.substrands.where((s) => s.id == plan.substrandId).firstOrNull;
           final candidatePlans = ecs.lessonPlans
               .where(
                 (lp) =>
@@ -115,10 +106,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                         const SizedBox(height: 4),
                         Text(
                           plan.reflectionNote,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: dp.textSecondary,
-                          ),
+                          style: TextStyle(fontSize: 12, color: dp.textSecondary),
                         ),
                       ],
                       const SizedBox(height: 10),
@@ -137,13 +125,13 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           onChanged: (st) async {
                             final delivered = st == LessonStatus.taught
                                 ? (plan.lessonsDelivered < 2
-                                      ? 2
-                                      : plan.lessonsDelivered)
+                                    ? 2
+                                    : plan.lessonsDelivered)
                                 : st == LessonStatus.inProgress
-                                ? (plan.lessonsDelivered < 1
-                                      ? 1
-                                      : plan.lessonsDelivered)
-                                : 0;
+                                    ? (plan.lessonsDelivered < 1
+                                        ? 1
+                                        : plan.lessonsDelivered)
+                                    : 0;
                             await modalRef
                                 .read(schoolEcsProvider.notifier)
                                 .updateLessonPlanStatus(plan.id, st, delivered);
@@ -151,8 +139,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                               showActionSnackBar(
                                 context,
                                 kind: ActionFeedbackKind.success,
-                                message:
-                                    'Marked "${plan.title}" as ${st.label}.',
+                                message: 'Marked "${plan.title}" as ${st.label}.',
                               );
                             }
                           },
@@ -201,9 +188,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           if (nextPlanId == null) {
                             return;
                           }
-                          final notifier = modalRef.read(
-                            schoolEcsProvider.notifier,
-                          );
+                          final notifier =
+                              modalRef.read(schoolEcsProvider.notifier);
                           if (nextPlanId.isEmpty) {
                             if (plan != null) {
                               await notifier.assignLessonToTimetableSlot(
@@ -219,12 +205,11 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                               }
                             }
                           } else {
-                            final err = await notifier
-                                .assignLessonToTimetableSlot(
-                                  lessonPlanId: nextPlanId,
-                                  timetableSlotId: liveSlot.id,
-                                  syncSlotSubjectAndTeacher: true,
-                                );
+                            final err = await notifier.assignLessonToTimetableSlot(
+                              lessonPlanId: nextPlanId,
+                              timetableSlotId: liveSlot.id,
+                              syncSlotSubjectAndTeacher: true,
+                            );
                             if (!mounted) {
                               return;
                             }
@@ -238,8 +223,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                               showActionSnackBar(
                                 context,
                                 kind: ActionFeedbackKind.success,
-                                message:
-                                    'Bound lesson plan to ${liveSlot.day} P${liveSlot.period}.',
+                                message: 'Bound lesson plan to ${liveSlot.day} P${liveSlot.period}.',
                               );
                             }
                           }
@@ -297,14 +281,11 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
   }) async {
     final ecs = ref.read(schoolEcsProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
-    if (ecs.subjects.isEmpty ||
-        ecs.teachers.isEmpty ||
-        ecs.classrooms.isEmpty) {
+    if (ecs.subjects.isEmpty || ecs.teachers.isEmpty || ecs.classrooms.isEmpty) {
       return;
     }
 
-    var classroomId =
-        existing?.classroomId ??
+    var classroomId = existing?.classroomId ??
         presetLesson?.classroomId ??
         presetClassroomId ??
         _classroomId;
@@ -314,13 +295,11 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
 
     final mappedDays = notifier.scheduleDaysForClassroom(classroomId);
     final allDays = mappedDays.isNotEmpty ? mappedDays : ecs.scheduleDays;
-    var day =
-        existing?.day ??
+    var day = existing?.day ??
         presetDay ??
         (allDays.isNotEmpty ? allDays.first.code : 'Mon');
 
-    var selectedLessonId =
-        existing?.lessonPlanId ??
+    var selectedLessonId = existing?.lessonPlanId ??
         ecs.lessonPlans
             .where((lp) => lp.timetableSlotId == existing?.id)
             .firstOrNull
@@ -328,22 +307,21 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
         presetLesson?.id ??
         '';
 
-    var subjectId =
-        existing?.subjectId ?? presetLesson?.subjectId ?? ecs.subjects.first.id;
-    var teacherId =
-        existing?.teacherId ?? presetLesson?.teacherId ?? ecs.teachers.first.id;
+    var subjectId = existing?.subjectId ??
+        presetLesson?.subjectId ??
+        ecs.subjects.first.id;
+    var teacherId = existing?.teacherId ??
+        presetLesson?.teacherId ??
+        ecs.teachers.first.id;
     var period = existing?.period ?? 1;
 
-    final classRoomObj = ecs.classrooms
-        .where((c) => c.id == classroomId)
-        .firstOrNull;
-    final defaultDayObj = ecs.scheduleDays
-        .where((d) => d.code == day)
-        .firstOrNull;
+    final classRoomObj =
+        ecs.classrooms.where((c) => c.id == classroomId).firstOrNull;
+    final defaultDayObj =
+        ecs.scheduleDays.where((d) => d.code == day).firstOrNull;
 
     final timeCtrl = TextEditingController(
-      text:
-          existing?.timeRange ??
+      text: existing?.timeRange ??
           defaultDayObj?.defaultTimeRange ??
           '08:00 - 08:45',
     );
@@ -359,9 +337,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
         builder: (ctx, setModalState) {
           final dp = ctx.schola;
           final currentMapped = notifier.scheduleDaysForClassroom(classroomId);
-          final selectableDays = currentMapped.isNotEmpty
-              ? currentMapped
-              : ecs.scheduleDays;
+          final selectableDays =
+              currentMapped.isNotEmpty ? currentMapped : ecs.scheduleDays;
           final dayValue = selectableDays.any((d) => d.code == day)
               ? day
               : (selectableDays.isNotEmpty ? selectableDays.first.code : day);
@@ -440,8 +417,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                               .firstOrNull;
                           final tag =
                               (lp.timetableSlotId?.trim().isNotEmpty ?? false)
-                              ? 'Assigned'
-                              : 'Unassigned';
+                                  ? 'Assigned'
+                                  : 'Unassigned';
                           return DropdownMenuItem(
                             value: lp.id,
                             child: Text(
@@ -514,9 +491,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                             key: ValueKey(('dd_60', period)),
                             initialValue: period,
                             isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Period',
-                            ),
+                            decoration: const InputDecoration(labelText: 'Period'),
                             items: const [1, 2, 3, 4, 5, 6, 7, 8]
                                 .map(
                                   (p) => DropdownMenuItem(
@@ -566,9 +541,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                       key: ValueKey(('dd_62', teacherId)),
                       initialValue: teacherId,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Assigned Teacher',
-                      ),
+                      decoration: const InputDecoration(labelText: 'Assigned Teacher'),
                       items: ecs.teachers
                           .map(
                             (t) => DropdownMenuItem(
@@ -605,9 +578,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           flex: 1,
                           child: TextField(
                             controller: roomCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Room *',
-                            ),
+                            decoration: const InputDecoration(labelText: 'Room *'),
                           ),
                         ),
                       ],
@@ -616,39 +587,35 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
-                      children:
-                          const [
-                                '08:00 - 08:45',
-                                '08:50 - 09:35',
-                                '09:45 - 10:30',
-                                '11:00 - 11:45',
-                              ]
-                              .map(
-                                (preset) => OutlinedButton(
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                  ),
-                                  onPressed: () {
-                                    timeCtrl.text = preset;
-                                  },
-                                  child: Text(
-                                    preset,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontFeatures: [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
+                      children: const [
+                        '08:00 - 08:45',
+                        '08:50 - 09:35',
+                        '09:45 - 10:30',
+                        '11:00 - 11:45',
+                      ]
+                          .map(
+                            (preset) => OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
                                 ),
-                              )
-                              .toList(),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () {
+                                timeCtrl.text = preset;
+                              },
+                              child: Text(
+                                preset,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
                     ),
                     if (error != null) ...[
                       const SizedBox(height: 10),
@@ -694,9 +661,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                   child: const Text('Delete'),
                 ),
               TextButton(
-                onPressed: isSubmitting
-                    ? null
-                    : () => Navigator.of(dialogCtx).pop(),
+                onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
@@ -716,9 +681,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           error = null;
                         });
                         final slot = TimetableSlotEntity(
-                          id:
-                              existing?.id ??
-                              'tt_${DateTime.now().millisecondsSinceEpoch}',
+                          id: existing?.id ?? 'tt_${DateTime.now().millisecondsSinceEpoch}',
                           classroomId: classroomId,
                           subjectId: subjectId,
                           teacherId: teacherId,
@@ -726,16 +689,14 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           period: period,
                           timeRange: timeRange,
                           room: room,
-                          lessonPlanId: selectedLessonId.isEmpty
-                              ? null
-                              : selectedLessonId,
+                          lessonPlanId:
+                              selectedLessonId.isEmpty ? null : selectedLessonId,
                         );
-                        final conflictError = await notifier
-                            .upsertTimetableSlot(
-                              slot,
-                              ignoreSlotId: existing?.id,
-                              syncLessonBinding: true,
-                            );
+                        final conflictError = await notifier.upsertTimetableSlot(
+                          slot,
+                          ignoreSlotId: existing?.id,
+                          syncLessonBinding: true,
+                        );
                         if (conflictError != null) {
                           setModalState(() {
                             isSubmitting = false;
@@ -846,8 +807,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                         codeCtrl.text = day.code;
                                         labelCtrl.text = day.label;
                                         orderCtrl.text = '${day.order}';
-                                        defaultTimeCtrl.text =
-                                            day.defaultTimeRange;
+                                        defaultTimeCtrl.text = day.defaultTimeRange;
                                         selectedClasses = [...day.classroomIds];
                                         error = null;
                                       });
@@ -873,8 +833,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                         showActionSnackBar(
                                           context,
                                           kind: ActionFeedbackKind.info,
-                                          message:
-                                              'Removed schedule day "${day.label}".',
+                                          message: 'Removed schedule day "${day.label}".',
                                         );
                                       }
                                     },
@@ -886,9 +845,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                 spacing: 6,
                                 runSpacing: 6,
                                 children: ecs.classrooms.map((cls) {
-                                  final isMapped = day.classroomIds.contains(
-                                    cls.id,
-                                  );
+                                  final isMapped =
+                                      day.classroomIds.contains(cls.id);
                                   return FilterChip(
                                     label: Text(
                                       cls.name,
@@ -956,9 +914,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                             child: TextField(
                               controller: orderCtrl,
                               keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Order',
-                              ),
+                              decoration: const InputDecoration(labelText: 'Order'),
                             ),
                           ),
                         ],
@@ -986,10 +942,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                         children: ecs.classrooms.map((cls) {
                           final active = selectedClasses.contains(cls.id);
                           return FilterChip(
-                            label: Text(
-                              cls.name,
-                              style: const TextStyle(fontSize: 11),
-                            ),
+                            label: Text(cls.name, style: const TextStyle(fontSize: 11)),
                             selected: active,
                             onSelected: (checked) {
                               setModalState(() {
@@ -1027,29 +980,23 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                               final label = labelCtrl.text.trim();
                               if (code.isEmpty || label.isEmpty) {
                                 setModalState(() {
-                                  error =
-                                      'Enter both a day code and full label.';
+                                  error = 'Enter both a day code and full label.';
                                 });
                                 return;
                               }
                               final dayEntity = ScheduleDayEntity(
-                                id:
-                                    editingDayId ??
+                                id: editingDayId ??
                                     'day_${DateTime.now().millisecondsSinceEpoch}',
                                 code: code,
                                 label: label,
-                                order:
-                                    int.tryParse(orderCtrl.text) ??
+                                order: int.tryParse(orderCtrl.text) ??
                                     (ecs.scheduleDays.length + 1),
                                 classroomIds: [...selectedClasses],
-                                defaultTimeRange:
-                                    defaultTimeCtrl.text.trim().isEmpty
+                                defaultTimeRange: defaultTimeCtrl.text.trim().isEmpty
                                     ? '08:00 - 08:45'
                                     : defaultTimeCtrl.text.trim(),
                               );
-                              final err = await notifier.upsertScheduleDay(
-                                dayEntity,
-                              );
+                              final err = await notifier.upsertScheduleDay(dayEntity);
                               if (err != null) {
                                 setModalState(() => error = err);
                                 return;
@@ -1058,8 +1005,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                 showActionSnackBar(
                                   context,
                                   kind: ActionFeedbackKind.success,
-                                  message:
-                                      'Saved schedule day "${dayEntity.label}".',
+                                  message: 'Saved schedule day "${dayEntity.label}".',
                                 );
                               }
                               setModalState(() {
@@ -1073,9 +1019,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                             },
                             icon: const Icon(Icons.save_outlined, size: 16),
                             label: Text(
-                              editingDayId == null
-                                  ? 'Add Schedule Day'
-                                  : 'Save Day',
+                              editingDayId == null ? 'Add Schedule Day' : 'Save Day',
                             ),
                           ),
                           if (editingDayId != null)
@@ -1115,9 +1059,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
     String selectedGrade = 'Grade 7';
     final streamCtrl = TextEditingController();
     final roomCtrl = TextEditingController(text: 'C1-02');
-    String? classTeacherId = ecs.teachers.isNotEmpty
-        ? ecs.teachers.first.id
-        : null;
+    String? classTeacherId =
+        ecs.teachers.isNotEmpty ? ecs.teachers.first.id : null;
     final selectedDayIds = ecs.scheduleDays.map((d) => d.id).toSet();
     String? error;
 
@@ -1190,31 +1133,26 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                     const SizedBox(height: 6),
                     Text(
                       'Class label preview: $previewLabel',
-                      style: TextStyle(fontSize: 11.5, color: dp.textMuted),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: dp.textMuted,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String?>(
                       key: ValueKey(('dd_63', classTeacherId)),
                       initialValue: classTeacherId,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Class Teacher',
-                      ),
+                      decoration: const InputDecoration(labelText: 'Class Teacher'),
                       items: [
                         const DropdownMenuItem<String?>(
                           value: null,
-                          child: Text(
-                            'Unassigned',
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          child: Text('Unassigned', overflow: TextOverflow.ellipsis),
                         ),
                         ...ecs.teachers.map(
                           (t) => DropdownMenuItem<String?>(
                             value: t.id,
-                            child: Text(
-                              t.name,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                            child: Text(t.name, overflow: TextOverflow.ellipsis),
                           ),
                         ),
                       ],
@@ -1334,13 +1272,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
     }
 
     final mappedDays = notifier.scheduleDaysForClassroom(_classroomId);
-    final slots = ecs.timetableSlots
-        .where((s) => s.classroomId == _classroomId)
-        .toList();
+    final slots =
+        ecs.timetableSlots.where((s) => s.classroomId == _classroomId).toList();
     final unassignedLessons = ecs.lessonPlans
-        .where(
-          (lp) => lp.timetableSlotId == null || lp.timetableSlotId!.isEmpty,
-        )
+        .where((lp) => lp.timetableSlotId == null || lp.timetableSlotId!.isEmpty)
         .toList();
 
     return ScholaPageContainer(
@@ -1375,7 +1310,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                       .map(
                         (c) => DropdownMenuItem(
                           value: c.id,
-                          child: Text(c.name, overflow: TextOverflow.ellipsis),
+                          child: Text(
+                            c.name,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       )
                       .toList(),
@@ -1427,13 +1365,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
             )
           else
             ...mappedDays.map((day) {
-              final daySlots =
-                  slots
-                      .where(
-                        (s) => s.day.toLowerCase() == day.code.toLowerCase(),
-                      )
-                      .toList()
-                    ..sort((a, b) => a.period.compareTo(b.period));
+              final daySlots = slots
+                  .where((s) => s.day.toLowerCase() == day.code.toLowerCase())
+                  .toList()
+                ..sort((a, b) => a.period.compareTo(b.period));
 
               return ScholaCard(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -1583,10 +1518,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           .where((t) => t.id == plan.teacherId)
                           .firstOrNull;
                       return ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minWidth: 250,
-                          maxWidth: 320,
-                        ),
+                        constraints: const BoxConstraints(minWidth: 250, maxWidth: 320),
                         child: Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
@@ -1674,21 +1606,17 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                 runSpacing: 10,
                 children: ecs.classrooms.map((cls) {
                   final classIsOn = day.classroomIds.contains(cls.id);
-                  final dayClassSlots =
-                      ecs.timetableSlots
-                          .where(
-                            (s) =>
-                                s.classroomId == cls.id &&
-                                s.day.toLowerCase() == day.code.toLowerCase(),
-                          )
-                          .toList()
-                        ..sort((a, b) => a.period.compareTo(b.period));
+                  final dayClassSlots = ecs.timetableSlots
+                      .where(
+                        (s) =>
+                            s.classroomId == cls.id &&
+                            s.day.toLowerCase() == day.code.toLowerCase(),
+                      )
+                      .toList()
+                    ..sort((a, b) => a.period.compareTo(b.period));
 
                   return ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: 260,
-                      maxWidth: 340,
-                    ),
+                    constraints: const BoxConstraints(minWidth: 260, maxWidth: 340),
                     child: Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -1715,15 +1643,11 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                               ),
                               ScholaBadge(
                                 label: classIsOn ? 'Class ON' : 'Off Day',
-                                foreground: classIsOn
-                                    ? p.success
-                                    : p.textSecondary,
-                                background: classIsOn
-                                    ? p.successSoftBg
-                                    : p.surface,
-                                borderColor: classIsOn
-                                    ? p.successBorder
-                                    : p.border,
+                                foreground: classIsOn ? p.success : p.textSecondary,
+                                background:
+                                    classIsOn ? p.successSoftBg : p.surface,
+                                borderColor:
+                                    classIsOn ? p.successBorder : p.border,
                               ),
                             ],
                           ),
@@ -1785,9 +1709,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                               return InkWell(
                                 onTap: () => _openSlotDialog(
                                   sl,
-                                  isAdmin
-                                      ? PortalRole.admin
-                                      : PortalRole.teacher,
+                                  isAdmin ? PortalRole.admin : PortalRole.teacher,
                                 ),
                                 child: Padding(
                                   padding: const EdgeInsets.only(bottom: 6),

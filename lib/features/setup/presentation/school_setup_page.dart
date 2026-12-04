@@ -29,7 +29,9 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     final notifier = ref.read(schoolEcsProvider.notifier);
 
     if (ecsState.isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: CircularProgressIndicator(),
+      );
     }
 
     final hasSubjects = ecsState.subjects.isNotEmpty;
@@ -96,9 +98,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                     label:
                         '$completedSteps of 5 Complete · ${(progress * 100).round()}%',
                     foreground: progress == 1.0 ? p.success : p.primary,
-                    background: progress == 1.0
-                        ? p.successSoftBg
-                        : p.primarySoftBg,
+                    background:
+                        progress == 1.0 ? p.successSoftBg : p.primarySoftBg,
                   ),
                 ],
               ),
@@ -259,7 +260,9 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: isDone ? p.successSoftBg : p.surfaceMuted,
-                border: Border.all(color: isDone ? p.successBorder : p.border),
+                border: Border.all(
+                  color: isDone ? p.successBorder : p.border,
+                ),
               ),
               child: Icon(
                 isDone ? Icons.check : Icons.circle_outlined,
@@ -393,32 +396,33 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         onPressed: isBusy
                             ? null
                             : () => runLockedAction(() async {
-                                final reason = await showProtectedArchiveDialog(
-                                  context: context,
-                                  entityLabel: 'Subject',
-                                  recordName: '${subj.code}: ${subj.name}',
-                                  confirmationToken: subj.code,
-                                  archiveCollection: 'archived_subjects',
-                                  impactSummary:
-                                      'Moves this subject to the Archive Vault while keeping existing assessment & strand links.',
-                                );
-                                if (reason == null || !context.mounted) {
-                                  return;
-                                }
-                                await notifier.archiveSubject(
-                                  subj.id,
-                                  reason: reason,
-                                );
-                                if (!context.mounted) {
-                                  return;
-                                }
-                                showActionSnackBar(
-                                  context,
-                                  kind: ActionFeedbackKind.info,
-                                  message:
-                                      'Subject "${subj.name}" moved to Archive Vault.',
-                                );
-                              }),
+                                  final reason =
+                                      await showProtectedArchiveDialog(
+                                    context: context,
+                                    entityLabel: 'Subject',
+                                    recordName: '${subj.code}: ${subj.name}',
+                                    confirmationToken: subj.code,
+                                    archiveCollection: 'archived_subjects',
+                                    impactSummary:
+                                        'Moves this subject to the Archive Vault while keeping existing assessment & strand links.',
+                                  );
+                                  if (reason == null || !context.mounted) {
+                                    return;
+                                  }
+                                  await notifier.archiveSubject(
+                                    subj.id,
+                                    reason: reason,
+                                  );
+                                  if (!context.mounted) {
+                                    return;
+                                  }
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.info,
+                                    message:
+                                        'Subject "${subj.name}" moved to Archive Vault.',
+                                  );
+                                }),
                       ),
                     ],
                   ),
@@ -466,7 +470,10 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                   ),
                   Text(
                     'Creche through Grade 12 reference grades (${ecs.classrooms.length} active streams)',
-                    style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: p.textMuted,
+                    ),
                   ),
                 ],
               ),
@@ -516,9 +523,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           else
             ...visibleGrades.map((grade) {
               final gradeStreams = ecs.classrooms
-                  .where(
-                    (c) => normalizeGradeLevel(c.gradeLevel) == grade.label,
-                  )
+                  .where((c) => normalizeGradeLevel(c.gradeLevel) == grade.label)
                   .toList();
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
@@ -557,11 +562,11 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                             onPressed: isBusy
                                 ? null
                                 : () => _showClassroomDialog(
-                                    context,
-                                    notifier,
-                                    null,
-                                    presetGrade: grade.label,
-                                  ),
+                                      context,
+                                      notifier,
+                                      null,
+                                      presetGrade: grade.label,
+                                    ),
                             icon: const Icon(Icons.add, size: 14),
                             label: const Text('Add Stream'),
                           ),
@@ -625,10 +630,10 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                     onPressed: isBusy
                                         ? null
                                         : () => _showClassroomDialog(
-                                            context,
-                                            notifier,
-                                            cls,
-                                          ),
+                                              context,
+                                              notifier,
+                                              cls,
+                                            ),
                                   ),
                                   IconButton(
                                     icon: Icon(
@@ -640,36 +645,35 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                     onPressed: isBusy
                                         ? null
                                         : () => runLockedAction(() async {
-                                            final reason =
-                                                await showProtectedArchiveDialog(
-                                                  context: context,
-                                                  entityLabel:
-                                                      'Classroom Stream',
-                                                  recordName: cls.name,
-                                                  confirmationToken: cls.name,
-                                                  archiveCollection:
-                                                      'archived_classrooms',
-                                                  impactSummary:
-                                                      '$learnerCount enrolled learner${learnerCount == 1 ? '' : 's'} remain intact; classroom stream moves to the Archive Vault.',
-                                                );
-                                            if (reason == null ||
-                                                !context.mounted) {
-                                              return;
-                                            }
-                                            await notifier.archiveClassroom(
-                                              cls.id,
-                                              reason: reason,
-                                            );
-                                            if (!context.mounted) {
-                                              return;
-                                            }
-                                            showActionSnackBar(
-                                              context,
-                                              kind: ActionFeedbackKind.info,
-                                              message:
-                                                  'Stream "${cls.name}" moved to Archive Vault.',
-                                            );
-                                          }),
+                                              final reason =
+                                                  await showProtectedArchiveDialog(
+                                                context: context,
+                                                entityLabel: 'Classroom Stream',
+                                                recordName: cls.name,
+                                                confirmationToken: cls.name,
+                                                archiveCollection:
+                                                    'archived_classrooms',
+                                                impactSummary:
+                                                    '$learnerCount enrolled learner${learnerCount == 1 ? '' : 's'} remain intact; classroom stream moves to the Archive Vault.',
+                                              );
+                                              if (reason == null ||
+                                                  !context.mounted) {
+                                                return;
+                                              }
+                                              await notifier.archiveClassroom(
+                                                cls.id,
+                                                reason: reason,
+                                              );
+                                              if (!context.mounted) {
+                                                return;
+                                              }
+                                              showActionSnackBar(
+                                                context,
+                                                kind: ActionFeedbackKind.info,
+                                                message:
+                                                    'Stream "${cls.name}" moved to Archive Vault.',
+                                              );
+                                            }),
                                   ),
                                 ],
                               ),
@@ -736,117 +740,120 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               ),
             )
           else
-            ...ecs.teachers.map((teacher) {
-              final homeroom = ecs.classrooms
-                  .where((c) => c.classTeacherId == teacher.id)
-                  .toList();
-              final subjects = ecs.subjects
-                  .where((s) => teacher.subjectIds.contains(s.id))
-                  .map((s) => s.name)
-                  .join(', ');
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: ScholaCard(
-                  padding: const EdgeInsets.all(12),
-                  radius: 10,
-                  color: p.surfaceSubtle,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  teacher.name,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: p.textPrimary,
+            ...ecs.teachers.map(
+              (teacher) {
+                final homeroom = ecs.classrooms
+                    .where((c) => c.classTeacherId == teacher.id)
+                    .toList();
+                final subjects = ecs.subjects
+                    .where((s) => teacher.subjectIds.contains(s.id))
+                    .map((s) => s.name)
+                    .join(', ');
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: ScholaCard(
+                    padding: const EdgeInsets.all(12),
+                    radius: 10,
+                    color: p.surfaceSubtle,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    teacher.name,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textPrimary,
+                                    ),
                                   ),
+                                  if (homeroom.isNotEmpty)
+                                    ScholaBadge(
+                                      label:
+                                          'Class Teacher: ${homeroom.map((c) => c.name).join(", ")}',
+                                      foreground: p.primary,
+                                      background: p.primarySoftBg,
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${teacher.email}${subjects.isNotEmpty ? " · Subjects: $subjects" : ""}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: p.textMuted,
                                 ),
-                                if (homeroom.isNotEmpty)
-                                  ScholaBadge(
-                                    label:
-                                        'Class Teacher: ${homeroom.map((c) => c.name).join(", ")}',
-                                    foreground: p.primary,
-                                    background: p.primarySoftBg,
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: Icon(
+                            Icons.edit_outlined,
+                            size: 18,
+                            color: p.textSecondary,
+                          ),
+                          onPressed: isBusy
+                              ? null
+                              : () => _showTeacherDialog(
+                                    context,
+                                    ecs,
+                                    notifier,
+                                    teacher,
                                   ),
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              '${teacher.email}${subjects.isNotEmpty ? " · Subjects: $subjects" : ""}',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: p.textMuted,
-                              ),
-                            ),
-                          ],
                         ),
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.edit_outlined,
-                          size: 18,
-                          color: p.textSecondary,
+                        IconButton(
+                          icon: Icon(
+                            Icons.archive_outlined,
+                            size: 18,
+                            color: p.warning,
+                          ),
+                          tooltip: 'Archive Teacher',
+                          onPressed: isBusy
+                              ? null
+                              : () => runLockedAction(() async {
+                                    final reason =
+                                        await showProtectedArchiveDialog(
+                                      context: context,
+                                      entityLabel: 'Teacher',
+                                      recordName: teacher.name,
+                                      confirmationToken: teacher.name,
+                                      archiveCollection: 'archived_teachers',
+                                      impactSummary: homeroom.isEmpty
+                                          ? 'Moves faculty profile to the Archive Vault; lesson plans and assessments remain attributed.'
+                                          : 'Clears homeroom assignment on ${homeroom.map((c) => c.name).join(', ')} and moves profile to the Archive Vault.',
+                                    );
+                                    if (reason == null || !context.mounted) {
+                                      return;
+                                    }
+                                    await notifier.archiveTeacher(
+                                      teacher.id,
+                                      reason: reason,
+                                    );
+                                    if (!context.mounted) {
+                                      return;
+                                    }
+                                    showActionSnackBar(
+                                      context,
+                                      kind: ActionFeedbackKind.info,
+                                      message:
+                                          'Teacher "${teacher.name}" moved to Archive Vault.',
+                                    );
+                                  }),
                         ),
-                        onPressed: isBusy
-                            ? null
-                            : () => _showTeacherDialog(
-                                context,
-                                ecs,
-                                notifier,
-                                teacher,
-                              ),
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.archive_outlined,
-                          size: 18,
-                          color: p.warning,
-                        ),
-                        tooltip: 'Archive Teacher',
-                        onPressed: isBusy
-                            ? null
-                            : () => runLockedAction(() async {
-                                final reason = await showProtectedArchiveDialog(
-                                  context: context,
-                                  entityLabel: 'Teacher',
-                                  recordName: teacher.name,
-                                  confirmationToken: teacher.name,
-                                  archiveCollection: 'archived_teachers',
-                                  impactSummary: homeroom.isEmpty
-                                      ? 'Moves faculty profile to the Archive Vault; lesson plans and assessments remain attributed.'
-                                      : 'Clears homeroom assignment on ${homeroom.map((c) => c.name).join(', ')} and moves profile to the Archive Vault.',
-                                );
-                                if (reason == null || !context.mounted) {
-                                  return;
-                                }
-                                await notifier.archiveTeacher(
-                                  teacher.id,
-                                  reason: reason,
-                                );
-                                if (!context.mounted) {
-                                  return;
-                                }
-                                showActionSnackBar(
-                                  context,
-                                  kind: ActionFeedbackKind.info,
-                                  message:
-                                      'Teacher "${teacher.name}" moved to Archive Vault.',
-                                );
-                              }),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              );
-            }),
+                );
+              },
+            ),
         ],
       ),
     );
@@ -891,7 +898,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                     onPressed: isBusy
                         ? null
                         : () =>
-                              _showLearnerDialog(context, ecs, notifier, null),
+                            _showLearnerDialog(context, ecs, notifier, null),
                     icon: const Icon(Icons.person_add_outlined, size: 16),
                     label: const Text('Enroll Learner'),
                   ),
@@ -922,7 +929,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                     onPressed: isBusy
                         ? null
                         : () =>
-                              _showLearnerDialog(context, ecs, notifier, null),
+                            _showLearnerDialog(context, ecs, notifier, null),
                     icon: const Icon(Icons.person_add_outlined, size: 16),
                     label: const Text('Enroll Learner'),
                   ),
@@ -930,114 +937,117 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               ),
             )
           else
-            ...ecs.learners.map((learner) {
-              final cls = ecs.classrooms
-                  .where((c) => c.id == learner.classroomId)
-                  .firstOrNull;
-              final loc = ecs.locations
-                  .where((l) => l.id == learner.locationId)
-                  .firstOrNull;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: ScholaCard(
-                  padding: const EdgeInsets.all(12),
-                  radius: 10,
-                  color: p.surfaceSubtle,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  learner.name,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: p.textPrimary,
+            ...ecs.learners.map(
+              (learner) {
+                final cls = ecs.classrooms
+                    .where((c) => c.id == learner.classroomId)
+                    .firstOrNull;
+                final loc = ecs.locations
+                    .where((l) => l.id == learner.locationId)
+                    .firstOrNull;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: ScholaCard(
+                    padding: const EdgeInsets.all(12),
+                    radius: 10,
+                    color: p.surfaceSubtle,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    learner.name,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textPrimary,
+                                    ),
                                   ),
-                                ),
-                                ScholaBadge(
-                                  label: learner.admissionNo,
-                                  foreground: p.textSecondary,
-                                  background: p.surfaceMuted,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              '${cls?.name ?? learner.classroomId}${loc != null ? " · ${loc.name}" : ""} · Guardian: ${learner.parentName} (${learner.guardianPhone})',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: p.textMuted,
+                                  ScholaBadge(
+                                    label: learner.admissionNo,
+                                    foreground: p.textSecondary,
+                                    background: p.surfaceMuted,
+                                  ),
+                                ],
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.edit_outlined,
-                          size: 18,
-                          color: p.textSecondary,
-                        ),
-                        onPressed: isBusy
-                            ? null
-                            : () => _showLearnerDialog(
-                                context,
-                                ecs,
-                                notifier,
-                                learner,
+                              const SizedBox(height: 3),
+                              Text(
+                                '${cls?.name ?? learner.classroomId}${loc != null ? " · ${loc.name}" : ""} · Guardian: ${learner.parentName} (${learner.guardianPhone})',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: p.textMuted,
+                                ),
                               ),
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.archive_outlined,
-                          size: 18,
-                          color: p.warning,
+                            ],
+                          ),
                         ),
-                        tooltip: 'Archive Learner',
-                        onPressed: isBusy
-                            ? null
-                            : () => runLockedAction(() async {
-                                final reason = await showProtectedArchiveDialog(
-                                  context: context,
-                                  entityLabel: 'Learner',
-                                  recordName:
-                                      '${learner.name} (${learner.admissionNo})',
-                                  confirmationToken: learner.admissionNo,
-                                  archiveCollection: 'archived_learners',
-                                  impactSummary:
-                                      'Moves learner to the Archive Vault while preserving longitudinal CBE assessments, diary entries, and attendance.',
-                                );
-                                if (reason == null || !context.mounted) {
-                                  return;
-                                }
-                                await notifier.archiveLearner(
-                                  learner.id,
-                                  reason: reason,
-                                );
-                                if (!context.mounted) {
-                                  return;
-                                }
-                                showActionSnackBar(
-                                  context,
-                                  kind: ActionFeedbackKind.info,
-                                  message:
-                                      'Learner "${learner.name}" moved to Archive Vault.',
-                                );
-                              }),
-                      ),
-                    ],
+                        IconButton(
+                          icon: Icon(
+                            Icons.edit_outlined,
+                            size: 18,
+                            color: p.textSecondary,
+                          ),
+                          onPressed: isBusy
+                              ? null
+                              : () => _showLearnerDialog(
+                                    context,
+                                    ecs,
+                                    notifier,
+                                    learner,
+                                  ),
+                        ),
+                        IconButton(
+                          icon: Icon(
+                            Icons.archive_outlined,
+                            size: 18,
+                            color: p.warning,
+                          ),
+                          tooltip: 'Archive Learner',
+                          onPressed: isBusy
+                              ? null
+                              : () => runLockedAction(() async {
+                                    final reason =
+                                        await showProtectedArchiveDialog(
+                                      context: context,
+                                      entityLabel: 'Learner',
+                                      recordName:
+                                          '${learner.name} (${learner.admissionNo})',
+                                      confirmationToken: learner.admissionNo,
+                                      archiveCollection: 'archived_learners',
+                                      impactSummary:
+                                          'Moves learner to the Archive Vault while preserving longitudinal CBE assessments, diary entries, and attendance.',
+                                    );
+                                    if (reason == null || !context.mounted) {
+                                      return;
+                                    }
+                                    await notifier.archiveLearner(
+                                      learner.id,
+                                      reason: reason,
+                                    );
+                                    if (!context.mounted) {
+                                      return;
+                                    }
+                                    showActionSnackBar(
+                                      context,
+                                      kind: ActionFeedbackKind.info,
+                                      message:
+                                          'Learner "${learner.name}" moved to Archive Vault.',
+                                    );
+                                  }),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              );
-            }),
+                );
+              },
+            ),
         ],
       ),
     );
@@ -1198,16 +1208,16 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                       onPressed: isBusy
                           ? null
                           : () => runLockedAction(() async {
-                              await onRestore(rec);
-                              if (!context.mounted) {
-                                return;
-                              }
-                              showActionSnackBar(
-                                context,
-                                kind: ActionFeedbackKind.success,
-                                message: '"$label" restored from archive.',
-                              );
-                            }),
+                                await onRestore(rec);
+                                if (!context.mounted) {
+                                  return;
+                                }
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.success,
+                                  message: '"$label" restored from archive.',
+                                );
+                              }),
                       icon: const Icon(Icons.restore_outlined, size: 16),
                       label: const Text('Restore'),
                     ),
@@ -1292,8 +1302,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         final name = nameCtrl.text.trim();
                         if (code.isEmpty || name.isEmpty) {
                           setModalState(() {
-                            error =
-                                'Enter both a subject code and subject name.';
+                            error = 'Enter both a subject code and subject name.';
                           });
                           return;
                         }
@@ -1302,8 +1311,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                           error = null;
                         });
                         final subj = SubjectEntity(
-                          id:
-                              existing?.id ??
+                          id: existing?.id ??
                               'sub_${DateTime.now().millisecondsSinceEpoch}',
                           code: code,
                           name: name,
@@ -1344,7 +1352,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     final streamCtrl = TextEditingController(
       text: existing != null ? extractStreamName(existing) : '',
     );
-    final roomCtrl = TextEditingController(text: existing?.roomCode ?? 'B2-01');
+    final roomCtrl =
+        TextEditingController(text: existing?.roomCode ?? 'B2-01');
     String? error;
     var isSubmitting = false;
 
@@ -1407,7 +1416,10 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                     const SizedBox(height: 6),
                     Text(
                       'Class label preview: $previewLabel',
-                      style: TextStyle(fontSize: 11.5, color: dp.textMuted),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: dp.textMuted,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     TextField(
@@ -1462,8 +1474,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                           error = null;
                         });
                         final cls = ClassroomEntity(
-                          id:
-                              existing?.id ??
+                          id: existing?.id ??
                               'cls_${DateTime.now().millisecondsSinceEpoch}',
                           name: formatClassroomStreamName(
                             selectedGrade,
@@ -1585,7 +1596,9 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                       children: ecs.subjects.map((s) {
                         final isSelected = selectedSubjects.contains(s.id);
                         return Material(
-                          color: isSelected ? p.primarySoftBg : p.surfaceSubtle,
+                          color: isSelected
+                              ? p.primarySoftBg
+                              : p.surfaceSubtle,
                           borderRadius: BorderRadius.circular(8),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(8),
@@ -1685,8 +1698,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                           error = null;
                         });
                         final teacher = TeacherEntity(
-                          id:
-                              existing?.id ??
+                          id: existing?.id ??
                               'tch_${DateTime.now().millisecondsSinceEpoch}',
                           name: name,
                           email: email,
@@ -1736,17 +1748,15 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     }
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final admCtrl = TextEditingController(
-      text:
-          existing?.admissionNo ??
+      text: existing?.admissionNo ??
           'ADM-2026-${(ecs.learners.length + 1).toString().padLeft(3, "0")}',
     );
     var selectedClassId = existing?.classroomId ?? ecs.classrooms.first.id;
     String? selectedLocationId = existing?.locationId;
     final parentCtrl = TextEditingController(text: existing?.parentName ?? '');
     final emailCtrl = TextEditingController(text: existing?.parentEmail ?? '');
-    final phoneCtrl = TextEditingController(
-      text: existing?.guardianPhone ?? '+254 7',
-    );
+    final phoneCtrl =
+        TextEditingController(text: existing?.guardianPhone ?? '+254 7');
     String? error;
     var isSubmitting = false;
 
@@ -1756,174 +1766,170 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
         builder: (modalCtx, setModalState) {
           final dp = modalCtx.schola;
           return AlertDialog(
-            title: Text(
-              existing == null ? 'Enroll New Learner' : 'Edit Learner',
-            ),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Learner Full Name *',
-                      ),
+          title: Text(existing == null ? 'Enroll New Learner' : 'Edit Learner'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Learner Full Name *',
                     ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: admCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Admission Number *',
-                      ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: admCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Admission Number *',
                     ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(('dd_53', selectedClassId)),
-                      initialValue: selectedClassId,
-                      decoration: const InputDecoration(
-                        labelText: 'Assigned Classroom',
-                      ),
-                      items: ecs.classrooms
-                          .map(
-                            (c) => DropdownMenuItem(
-                              value: c.id,
-                              child: Text(c.name),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) {
-                          setModalState(() => selectedClassId = v);
-                        }
-                      },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(('dd_53', selectedClassId)),
+                    initialValue: selectedClassId,
+                    decoration: const InputDecoration(
+                      labelText: 'Assigned Classroom',
                     ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String?>(
-                      key: ValueKey(('dd_54', selectedLocationId)),
-                      initialValue: selectedLocationId,
-                      decoration: const InputDecoration(
-                        labelText: 'Catchment / Bus Zone',
-                      ),
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('Unassigned Route'),
-                        ),
-                        ...ecs.locations.map(
-                          (loc) => DropdownMenuItem<String?>(
-                            value: loc.id,
-                            child: Text(loc.name),
+                    items: ecs.classrooms
+                        .map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Text(c.name),
                           ),
-                        ),
-                      ],
-                      onChanged: (v) =>
-                          setModalState(() => selectedLocationId = v),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        setModalState(() => selectedClassId = v);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String?>(
+                    key: ValueKey(('dd_54', selectedLocationId)),
+                    initialValue: selectedLocationId,
+                    decoration: const InputDecoration(
+                      labelText: 'Catchment / Bus Zone',
                     ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: parentCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Primary Guardian Name *',
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Unassigned Route'),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: emailCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Guardian Email',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: phoneCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Guardian Phone',
-                      ),
-                    ),
-                    if (error != null) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: dp.dangerSoftBg,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: dp.dangerBorder),
-                        ),
-                        child: Text(
-                          error!,
-                          style: TextStyle(
-                            color: dp.danger,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
+                      ...ecs.locations.map(
+                        (loc) => DropdownMenuItem<String?>(
+                          value: loc.id,
+                          child: Text(loc.name),
                         ),
                       ),
                     ],
+                    onChanged: (v) =>
+                        setModalState(() => selectedLocationId = v),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: parentCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Primary Guardian Name *',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: emailCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Guardian Email',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: phoneCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Guardian Phone',
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: dp.dangerSoftBg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: dp.dangerBorder),
+                      ),
+                      child: Text(
+                        error!,
+                        style: TextStyle(
+                          color: dp.danger,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   ],
-                ),
+                ],
               ),
             ),
-            actions: [
-              TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: isSubmitting
-                    ? null
-                    : () async {
-                        final name = nameCtrl.text.trim();
-                        final adm = admCtrl.text.trim();
-                        final parent = parentCtrl.text.trim();
-                        if (name.isEmpty || adm.isEmpty || parent.isEmpty) {
-                          setModalState(() {
-                            error =
-                                'Enter learner name, admission number, and guardian name.';
-                          });
-                          return;
-                        }
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: isSubmitting
+                  ? null
+                  : () async {
+                      final name = nameCtrl.text.trim();
+                      final adm = admCtrl.text.trim();
+                      final parent = parentCtrl.text.trim();
+                      if (name.isEmpty || adm.isEmpty || parent.isEmpty) {
                         setModalState(() {
-                          isSubmitting = true;
-                          error = null;
+                          error =
+                              'Enter learner name, admission number, and guardian name.';
                         });
-                        final learner = LearnerEntity(
-                          id:
-                              existing?.id ??
-                              'lrn_${DateTime.now().millisecondsSinceEpoch}',
-                          name: name,
-                          admissionNo: adm,
-                          classroomId: selectedClassId,
-                          locationId: selectedLocationId,
-                          parentName: parent,
-                          parentEmail: emailCtrl.text.trim().isEmpty
-                              ? 'parent@school.org'
-                              : emailCtrl.text.trim(),
-                          guardianPhone: phoneCtrl.text.trim(),
-                          registeredAt: existing?.registeredAt ?? '2026-09-01',
-                          enrollmentStatus:
-                              existing?.enrollmentStatus ?? 'Active',
-                          internalHealthNote:
-                              existing?.internalHealthNote ?? '',
-                          customFields: existing?.customFields ?? const {},
+                        return;
+                      }
+                      setModalState(() {
+                        isSubmitting = true;
+                        error = null;
+                      });
+                      final learner = LearnerEntity(
+                        id: existing?.id ??
+                            'lrn_${DateTime.now().millisecondsSinceEpoch}',
+                        name: name,
+                        admissionNo: adm,
+                        classroomId: selectedClassId,
+                        locationId: selectedLocationId,
+                        parentName: parent,
+                        parentEmail: emailCtrl.text.trim().isEmpty
+                            ? 'parent@school.org'
+                            : emailCtrl.text.trim(),
+                        guardianPhone: phoneCtrl.text.trim(),
+                        registeredAt: existing?.registeredAt ?? '2026-09-01',
+                        enrollmentStatus:
+                            existing?.enrollmentStatus ?? 'Active',
+                        internalHealthNote: existing?.internalHealthNote ?? '',
+                        customFields: existing?.customFields ?? const {},
+                      );
+                      await notifier.upsertLearner(learner);
+                      if (ctx.mounted) {
+                        Navigator.pop(ctx);
+                      }
+                      if (context.mounted) {
+                        showActionSnackBar(
+                          context,
+                          kind: ActionFeedbackKind.success,
+                          message: 'Learner "${learner.name}" saved.',
                         );
-                        await notifier.upsertLearner(learner);
-                        if (ctx.mounted) {
-                          Navigator.pop(ctx);
-                        }
-                        if (context.mounted) {
-                          showActionSnackBar(
-                            context,
-                            kind: ActionFeedbackKind.success,
-                            message: 'Learner "${learner.name}" saved.',
-                          );
-                        }
-                      },
-                child: Text(isSubmitting ? 'Saving...' : 'Save Learner'),
-              ),
-            ],
-          );
+                      }
+                    },
+              child: Text(isSubmitting ? 'Saving...' : 'Save Learner'),
+            ),
+          ],
+        );
         },
       ),
     );
@@ -1943,8 +1949,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       return;
     }
     final csvCtrl = TextEditingController(
-      text:
-          'AdmissionNo,FullName,ParentName,ParentEmail,Phone\n'
+      text: 'AdmissionNo,FullName,ParentName,ParentEmail,Phone\n'
           'ADM-2026-050,Faith Wanjiku,Mary Wanjiku,mary@example.com,+254 711 123456\n'
           'ADM-2026-051,Brian Otieno,Peter Otieno,peter@example.com,+254 722 654321',
     );
@@ -2055,16 +2060,16 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                             final name = parts[1].trim();
                             final parent =
                                 parts.length > 2 && parts[2].trim().isNotEmpty
-                                ? parts[2].trim()
-                                : 'Guardian';
+                                    ? parts[2].trim()
+                                    : 'Guardian';
                             final email =
                                 parts.length > 3 && parts[3].trim().isNotEmpty
-                                ? parts[3].trim()
-                                : 'parent@school.org';
+                                    ? parts[3].trim()
+                                    : 'parent@school.org';
                             final phone =
                                 parts.length > 4 && parts[4].trim().isNotEmpty
-                                ? parts[4].trim()
-                                : '+254 700 000000';
+                                    ? parts[4].trim()
+                                    : '+254 700 000000';
                             parsedLearners.add(
                               LearnerEntity(
                                 id: 'lrn_${stamp}_$i',
@@ -2092,9 +2097,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                           isSubmitting = true;
                           error = null;
                         });
-                        final imported = await notifier.upsertLearners(
-                          parsedLearners,
-                        );
+                        final imported =
+                            await notifier.upsertLearners(parsedLearners);
                         if (ctx.mounted) {
                           Navigator.pop(ctx);
                         }

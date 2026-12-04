@@ -29,9 +29,10 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
     final canEdit = role == PortalRole.admin || role == PortalRole.teacher;
     final teacherId =
         user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default';
-    final effectiveClassroomId = ecs.classrooms.any((c) => c.id == _classroomId)
-        ? _classroomId
-        : (ecs.classrooms.firstOrNull?.id ?? '');
+    final effectiveClassroomId =
+        ecs.classrooms.any((c) => c.id == _classroomId)
+            ? _classroomId
+            : (ecs.classrooms.firstOrNull?.id ?? '');
 
     final showUniform = ecs.dynamicFields.any(
       (f) =>
@@ -42,11 +43,11 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
 
     final learners = role == PortalRole.parent
         ? ecs.learners
-              .where((l) => user?.linkedLearnerIds.contains(l.id) ?? false)
-              .toList()
+            .where((l) => user?.linkedLearnerIds.contains(l.id) ?? false)
+            .toList()
         : ecs.learners
-              .where((l) => l.classroomId == effectiveClassroomId)
-              .toList();
+            .where((l) => l.classroomId == effectiveClassroomId)
+            .toList();
 
     var presentCount = 0;
     var lateCount = 0;
@@ -81,10 +82,7 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 210),
                 child: DropdownButtonFormField<String>(
-                  key: ValueKey((
-                    'dd_22',
-                    effectiveClassroomId.isEmpty ? null : effectiveClassroomId,
-                  )),
+                  key: ValueKey(('dd_22', effectiveClassroomId.isEmpty ? null : effectiveClassroomId)),
                   initialValue: effectiveClassroomId.isEmpty
                       ? null
                       : effectiveClassroomId,
@@ -113,31 +111,31 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                   onPressed: (isBusy || learners.isEmpty)
                       ? null
                       : () => runLockedAction(() async {
-                          final res = await ref
-                              .read(schoolEcsProvider.notifier)
-                              .copyClassroomAttendanceFromDate(
-                                classroomId: effectiveClassroomId,
-                                teacherId: teacherId,
-                                toDate: _date,
+                            final res = await ref
+                                .read(schoolEcsProvider.notifier)
+                                .copyClassroomAttendanceFromDate(
+                                  classroomId: effectiveClassroomId,
+                                  teacherId: teacherId,
+                                  toDate: _date,
+                                );
+                            if (!context.mounted) {
+                              return;
+                            }
+                            if (res.error != null) {
+                              showActionSnackBar(
+                                context,
+                                kind: ActionFeedbackKind.warning,
+                                message: res.error!,
                               );
-                          if (!context.mounted) {
-                            return;
-                          }
-                          if (res.error != null) {
-                            showActionSnackBar(
-                              context,
-                              kind: ActionFeedbackKind.warning,
-                              message: res.error!,
-                            );
-                          } else {
-                            showActionSnackBar(
-                              context,
-                              kind: ActionFeedbackKind.success,
-                              message:
-                                  'Copied ${res.count} attendance marks from ${res.sourceDate}.',
-                            );
-                          }
-                        }),
+                            } else {
+                              showActionSnackBar(
+                                context,
+                                kind: ActionFeedbackKind.success,
+                                message:
+                                    'Copied ${res.count} attendance marks from ${res.sourceDate}.',
+                              );
+                            }
+                          }),
                   icon: const Icon(Icons.history, size: 16),
                   label: Text(isBusy ? 'Working...' : 'Same as Yesterday'),
                 ),
@@ -145,23 +143,23 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                   onPressed: (isBusy || learners.isEmpty)
                       ? null
                       : () => runLockedAction(() async {
-                          final count = await ref
-                              .read(schoolEcsProvider.notifier)
-                              .markClassroomAllPresent(
-                                classroomId: effectiveClassroomId,
-                                teacherId: teacherId,
-                                date: _date,
-                              );
-                          if (!context.mounted) {
-                            return;
-                          }
-                          showActionSnackBar(
-                            context,
-                            kind: ActionFeedbackKind.success,
-                            message:
-                                'Marked $count learners Present for $_date.',
-                          );
-                        }),
+                            final count = await ref
+                                .read(schoolEcsProvider.notifier)
+                                .markClassroomAllPresent(
+                                  classroomId: effectiveClassroomId,
+                                  teacherId: teacherId,
+                                  date: _date,
+                                );
+                            if (!context.mounted) {
+                              return;
+                            }
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.success,
+                              message:
+                                  'Marked $count learners Present for $_date.',
+                            );
+                          }),
                   icon: const Icon(Icons.done_all, size: 16),
                   label: Text(isBusy ? 'Saving...' : 'Mark All Present'),
                 ),
@@ -247,30 +245,14 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
             final location = learner.locationId == null
                 ? null
                 : ecs.locations
-                      .where((loc) => loc.id == learner.locationId)
-                      .firstOrNull;
+                    .where((loc) => loc.id == learner.locationId)
+                    .firstOrNull;
 
             final statusBadgeColors = switch (status) {
-              AttendanceStatus.present => (
-                p.success,
-                p.successSoftBg,
-                p.successBorder,
-              ),
-              AttendanceStatus.late => (
-                p.warning,
-                p.warningSoftBg,
-                p.warningBorder,
-              ),
-              AttendanceStatus.absent => (
-                p.danger,
-                p.dangerSoftBg,
-                p.dangerBorder,
-              ),
-              AttendanceStatus.excused => (
-                p.primary,
-                p.primarySoftBg,
-                p.primarySoftBorder,
-              ),
+              AttendanceStatus.present => (p.success, p.successSoftBg, p.successBorder),
+              AttendanceStatus.late => (p.warning, p.warningSoftBg, p.warningBorder),
+              AttendanceStatus.absent => (p.danger, p.dangerSoftBg, p.dangerBorder),
+              AttendanceStatus.excused => (p.primary, p.primarySoftBg, p.primarySoftBorder),
             };
 
             return ScholaCard(
@@ -328,36 +310,32 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                         onChanged: isBusy
                             ? (_) {}
                             : (st) => runLockedAction(() async {
-                                await ref
-                                    .read(schoolEcsProvider.notifier)
-                                    .upsertAttendance(
-                                      AttendanceRecordEntity(
-                                        id:
-                                            rec?.id ??
-                                            'att_${learner.id}_$_date',
-                                        learnerId: learner.id,
-                                        classroomId: learner.classroomId,
-                                        teacherId: teacherId,
-                                        date: _date,
-                                        status: st,
-                                        remark:
-                                            rec?.remark ??
-                                            'Updated via Class Register.',
-                                        customFields:
-                                            rec?.customFields ??
-                                            const {'uniform_compliant': true},
-                                      ),
-                                    );
-                                if (!context.mounted) {
-                                  return;
-                                }
-                                showActionSnackBar(
-                                  context,
-                                  kind: ActionFeedbackKind.success,
-                                  message:
-                                      '${learner.name} marked ${st.label} for $_date.',
-                                );
-                              }),
+                                  await ref
+                                      .read(schoolEcsProvider.notifier)
+                                      .upsertAttendance(
+                                        AttendanceRecordEntity(
+                                          id: rec?.id ?? 'att_${learner.id}_$_date',
+                                          learnerId: learner.id,
+                                          classroomId: learner.classroomId,
+                                          teacherId: teacherId,
+                                          date: _date,
+                                          status: st,
+                                          remark: rec?.remark ??
+                                              'Updated via Class Register.',
+                                          customFields: rec?.customFields ??
+                                              const {'uniform_compliant': true},
+                                        ),
+                                      );
+                                  if (!context.mounted) {
+                                    return;
+                                  }
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.success,
+                                    message:
+                                        '${learner.name} marked ${st.label} for $_date.',
+                                  );
+                                }),
                         options: AttendanceStatus.values
                             .map(
                               (st) => ScholaSegmentOption(
