@@ -27,7 +27,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     LessonPlanEntity? existing,
   }) async {
     final ecs = ref.read(schoolEcsProvider);
-    if (ecs.substrands.isEmpty || ecs.classrooms.isEmpty || ecs.teachers.isEmpty) {
+    if (ecs.substrands.isEmpty ||
+        ecs.classrooms.isEmpty ||
+        ecs.teachers.isEmpty) {
       return;
     }
 
@@ -67,8 +69,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           final classSubstrands = ecs.substrands
               .where((sub) => classStrandIds.contains(sub.strandId))
               .toList();
-          final availableSubstrands =
-              classSubstrands.isNotEmpty ? classSubstrands : ecs.substrands;
+          final availableSubstrands = classSubstrands.isNotEmpty
+              ? classSubstrands
+              : ecs.substrands;
           if (!availableSubstrands.any((s) => s.id == substrandId) &&
               availableSubstrands.isNotEmpty) {
             substrandId = availableSubstrands.first.id;
@@ -84,7 +87,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
 
           return AlertDialog(
             title: Text(
-              existing == null ? 'Register Lesson Plan' : 'Edit Registered Lesson',
+              existing == null
+                  ? 'Register Lesson Plan'
+                  : 'Edit Registered Lesson',
             ),
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 500),
@@ -99,7 +104,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                             key: ValueKey(('dd_26', classroomId)),
                             initialValue: classroomId,
                             isExpanded: true,
-                            decoration: const InputDecoration(labelText: 'Classroom'),
+                            decoration: const InputDecoration(
+                              labelText: 'Classroom',
+                            ),
                             items: ecs.classrooms
                                 .map(
                                   (c) => DropdownMenuItem(
@@ -121,8 +128,11 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                                       .map((st) => st.id)
                                       .toSet();
                                   final nextSubs = ecs.substrands
-                                      .where((sub) =>
-                                          nextStrandIds.contains(sub.strandId))
+                                      .where(
+                                        (sub) => nextStrandIds.contains(
+                                          sub.strandId,
+                                        ),
+                                      )
                                       .toList();
                                   if (nextSubs.isNotEmpty) {
                                     substrandId = nextSubs.first.id;
@@ -245,7 +255,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                             key: ValueKey(('dd_30', status)),
                             initialValue: status,
                             isExpanded: true,
-                            decoration: const InputDecoration(labelText: 'Status'),
+                            decoration: const InputDecoration(
+                              labelText: 'Status',
+                            ),
                             items: LessonStatus.values
                                 .map(
                                   (st) => DropdownMenuItem(
@@ -272,7 +284,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           child: TextField(
                             controller: deliveredCtrl,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Periods'),
+                            decoration: const InputDecoration(
+                              labelText: 'Periods',
+                            ),
                           ),
                         ),
                       ],
@@ -318,7 +332,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
             ),
             actions: [
               TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
+                onPressed: isSubmitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
@@ -332,7 +348,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           });
                           return;
                         }
-                        final delivered = int.tryParse(deliveredCtrl.text.trim());
+                        final delivered = int.tryParse(
+                          deliveredCtrl.text.trim(),
+                        );
                         if (delivered == null || delivered < 0) {
                           setModalState(() {
                             error = 'Delivered periods must be 0 or higher.';
@@ -343,9 +361,13 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           isSubmitting = true;
                           error = null;
                         });
-                        final sub = ecs.substrands.firstWhere((s) => s.id == substrandId);
+                        final sub = ecs.substrands.firstWhere(
+                          (s) => s.id == substrandId,
+                        );
                         final payload = LessonPlanEntity(
-                          id: existing?.id ?? 'lp_${DateTime.now().millisecondsSinceEpoch}',
+                          id:
+                              existing?.id ??
+                              'lp_${DateTime.now().millisecondsSinceEpoch}',
                           teacherId: teacherId,
                           classroomId: classroomId,
                           subjectId: sub.subjectId,
@@ -361,9 +383,13 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           reflectionNote: reflectionCtrl.text.trim(),
                         );
                         if (existing == null) {
-                          await ref.read(schoolEcsProvider.notifier).addLessonPlan(payload);
+                          await ref
+                              .read(schoolEcsProvider.notifier)
+                              .addLessonPlan(payload);
                         } else {
-                          await ref.read(schoolEcsProvider.notifier).updateLessonPlan(payload);
+                          await ref
+                              .read(schoolEcsProvider.notifier)
+                              .updateLessonPlan(payload);
                         }
                         if (dialogCtx.mounted) {
                           Navigator.of(dialogCtx).pop();
@@ -405,17 +431,21 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     var targetClassroomId = plan.classroomId;
     var mappedDays = notifier.scheduleDaysForClassroom(targetClassroomId);
     var dayCode = (mappedDays.isNotEmpty
-            ? mappedDays.first.code
-            : (ecs.scheduleDays.isNotEmpty ? ecs.scheduleDays.first.code : 'Mon'));
+        ? mappedDays.first.code
+        : (ecs.scheduleDays.isNotEmpty ? ecs.scheduleDays.first.code : 'Mon'));
     var period = 1;
     var teacherId = plan.teacherId;
     final classRoomObj = ecs.classrooms
         .where((c) => c.id == targetClassroomId)
         .firstOrNull;
     final timeCtrl = TextEditingController(
-      text: mappedDays.isNotEmpty ? mappedDays.first.defaultTimeRange : '08:00 - 08:45',
+      text: mappedDays.isNotEmpty
+          ? mappedDays.first.defaultTimeRange
+          : '08:00 - 08:45',
     );
-    final roomCtrl = TextEditingController(text: classRoomObj?.roomCode ?? 'B2-04');
+    final roomCtrl = TextEditingController(
+      text: classRoomObj?.roomCode ?? 'B2-04',
+    );
     String? error;
     var isSubmitting = false;
 
@@ -424,9 +454,12 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final dp = ctx.schola;
-          final currentMapped = notifier.scheduleDaysForClassroom(targetClassroomId);
-          final availableDays =
-              currentMapped.isNotEmpty ? currentMapped : ecs.scheduleDays;
+          final currentMapped = notifier.scheduleDaysForClassroom(
+            targetClassroomId,
+          );
+          final availableDays = currentMapped.isNotEmpty
+              ? currentMapped
+              : ecs.scheduleDays;
 
           return AlertDialog(
             title: Text('Assign "${plan.title}" to Timetable'),
@@ -508,7 +541,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                         key: ValueKey(('dd_32', targetClassroomId)),
                         initialValue: targetClassroomId,
                         isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Classroom'),
+                        decoration: const InputDecoration(
+                          labelText: 'Classroom',
+                        ),
                         items: ecs.classrooms
                             .map(
                               (c) => DropdownMenuItem(
@@ -524,7 +559,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           if (v != null) {
                             setModalState(() {
                               targetClassroomId = v;
-                              final nextDays = notifier.scheduleDaysForClassroom(v);
+                              final nextDays = notifier
+                                  .scheduleDaysForClassroom(v);
                               if (nextDays.isNotEmpty &&
                                   !nextDays.any((d) => d.code == dayCode)) {
                                 dayCode = nextDays.first.code;
@@ -545,18 +581,24 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                         children: [
                           Expanded(
                             child: DropdownButtonFormField<String>(
-                              key: ValueKey(('dd_33', availableDays.any((d) => d.code == dayCode)
+                              key: ValueKey((
+                                'dd_33',
+                                availableDays.any((d) => d.code == dayCode)
+                                    ? dayCode
+                                    : (availableDays.isNotEmpty
+                                          ? availableDays.first.code
+                                          : 'Mon'),
+                              )),
+                              initialValue:
+                                  availableDays.any((d) => d.code == dayCode)
                                   ? dayCode
                                   : (availableDays.isNotEmpty
-                                      ? availableDays.first.code
-                                      : 'Mon'))),
-                              initialValue: availableDays.any((d) => d.code == dayCode)
-                                  ? dayCode
-                                  : (availableDays.isNotEmpty
-                                      ? availableDays.first.code
-                                      : 'Mon'),
+                                        ? availableDays.first.code
+                                        : 'Mon'),
                               isExpanded: true,
-                              decoration: const InputDecoration(labelText: 'Mapped Day'),
+                              decoration: const InputDecoration(
+                                labelText: 'Mapped Day',
+                              ),
                               items: availableDays
                                   .map(
                                     (d) => DropdownMenuItem(
@@ -589,7 +631,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                               key: ValueKey(('dd_34', period)),
                               initialValue: period,
                               isExpanded: true,
-                              decoration: const InputDecoration(labelText: 'Period'),
+                              decoration: const InputDecoration(
+                                labelText: 'Period',
+                              ),
                               items: [1, 2, 3, 4, 5, 6, 7, 8]
                                   .map(
                                     (p) => DropdownMenuItem(
@@ -614,7 +658,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                         key: ValueKey(('dd_35', teacherId)),
                         initialValue: teacherId,
                         isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Assigned Teacher'),
+                        decoration: const InputDecoration(
+                          labelText: 'Assigned Teacher',
+                        ),
                         items: ecs.teachers
                             .map(
                               (t) => DropdownMenuItem(
@@ -651,7 +697,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                             flex: 1,
                             child: TextField(
                               controller: roomCtrl,
-                              decoration: const InputDecoration(labelText: 'Room *'),
+                              decoration: const InputDecoration(
+                                labelText: 'Room *',
+                              ),
                             ),
                           ),
                         ],
@@ -682,7 +730,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
             ),
             actions: [
               TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
+                onPressed: isSubmitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
@@ -694,12 +744,14 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                             isSubmitting = true;
                             error = null;
                           });
-                          final err = await notifier.assignLessonToTimetableSlot(
-                            lessonPlanId: plan.id,
-                            timetableSlotId:
-                                selectedSlotId.isEmpty ? null : selectedSlotId,
-                            syncSlotSubjectAndTeacher: true,
-                          );
+                          final err = await notifier
+                              .assignLessonToTimetableSlot(
+                                lessonPlanId: plan.id,
+                                timetableSlotId: selectedSlotId.isEmpty
+                                    ? null
+                                    : selectedSlotId,
+                                syncSlotSubjectAndTeacher: true,
+                              );
                           if (err != null) {
                             setModalState(() {
                               isSubmitting = false;
@@ -773,8 +825,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                   isSubmitting
                       ? 'Saving...'
                       : (mode == 'existing'
-                          ? 'Save Assignment'
-                          : 'Create Slot & Assign'),
+                            ? 'Save Assignment'
+                            : 'Create Slot & Assign'),
                 ),
               ),
             ],
@@ -903,8 +955,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
         .where((lp) => lp.timetableSlotId?.trim().isNotEmpty ?? false)
         .length;
     final unassignedCount = ecs.lessonPlans.length - assignedCount;
-    final taughtCount =
-        ecs.lessonPlans.where((lp) => lp.status == LessonStatus.taught).length;
+    final taughtCount = ecs.lessonPlans
+        .where((lp) => lp.status == LessonStatus.taught)
+        .length;
 
     return ScholaPageContainer(
       children: [
@@ -1006,11 +1059,16 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                   key: ValueKey(('dd_36', _classroomFilter)),
                   initialValue: _classroomFilter,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Classroom Filter'),
+                  decoration: const InputDecoration(
+                    labelText: 'Classroom Filter',
+                  ),
                   items: [
                     const DropdownMenuItem(
                       value: 'ALL',
-                      child: Text('All Classrooms', overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        'All Classrooms',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     ...ecs.classrooms.map(
                       (c) => DropdownMenuItem(
@@ -1064,7 +1122,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
             ),
           )
         else
-          ...filtered.map((lp) => _buildLessonCard(p, ecs, lp, role, defaultTeacherId)),
+          ...filtered.map(
+            (lp) => _buildLessonCard(p, ecs, lp, role, defaultTeacherId),
+          ),
       ],
     );
   }
@@ -1079,9 +1139,13 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final subj = ecs.subjects.where((s) => s.id == lp.subjectId).firstOrNull;
     final sub = ecs.substrands.where((s) => s.id == lp.substrandId).firstOrNull;
     final teacher = ecs.teachers.where((t) => t.id == lp.teacherId).firstOrNull;
-    final classroom = ecs.classrooms.where((c) => c.id == lp.classroomId).firstOrNull;
+    final classroom = ecs.classrooms
+        .where((c) => c.id == lp.classroomId)
+        .firstOrNull;
     final slot = (lp.timetableSlotId?.trim().isNotEmpty ?? false)
-        ? ecs.timetableSlots.where((s) => s.id == lp.timetableSlotId).firstOrNull
+        ? ecs.timetableSlots
+              .where((s) => s.id == lp.timetableSlotId)
+              .firstOrNull
         : null;
     final isAdmin = role == PortalRole.admin;
     final canEdit = isAdmin || role == PortalRole.teacher;
@@ -1089,8 +1153,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final statusColors = lp.status == LessonStatus.taught
         ? (p.success, p.successSoftBg, p.successBorder)
         : lp.status == LessonStatus.inProgress
-            ? (p.primary, p.primarySoftBg, p.primarySoftBorder)
-            : (p.textSecondary, p.surfaceMuted, p.border);
+        ? (p.primary, p.primarySoftBg, p.primarySoftBorder)
+        : (p.textSecondary, p.surfaceMuted, p.border);
 
     return ScholaCard(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1177,7 +1241,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                     style: TextStyle(fontSize: 12, color: p.textMuted),
                   ),
                   AuditAttributionPill(
-                    who: ecs.teachers
+                    who:
+                        ecs.teachers
                             .where((t) => t.id == lp.effectiveTeacherId)
                             .firstOrNull
                             ?.name ??
@@ -1199,10 +1264,14 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                       selected: lp.status,
                       onChanged: (nextStatus) async {
                         final count = nextStatus == LessonStatus.taught
-                            ? (lp.lessonsDelivered < 2 ? 2 : lp.lessonsDelivered)
+                            ? (lp.lessonsDelivered < 2
+                                  ? 2
+                                  : lp.lessonsDelivered)
                             : nextStatus == LessonStatus.inProgress
-                                ? (lp.lessonsDelivered < 1 ? 1 : lp.lessonsDelivered)
-                                : 0;
+                            ? (lp.lessonsDelivered < 1
+                                  ? 1
+                                  : lp.lessonsDelivered)
+                            : 0;
                         await ref
                             .read(schoolEcsProvider.notifier)
                             .updateLessonPlanStatus(
@@ -1228,10 +1297,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                       },
                       options: LessonStatus.values
                           .map(
-                            (st) => ScholaSegmentOption(
-                              value: st,
-                              label: st.label,
-                            ),
+                            (st) =>
+                                ScholaSegmentOption(value: st, label: st.label),
                           )
                           .toList(),
                     ),
@@ -1249,7 +1316,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                     OutlinedButton.icon(
                       onPressed: () => _openAssignToTimetableDialog(lp),
                       icon: const Icon(Icons.calendar_month_outlined, size: 15),
-                      label: Text(slot != null ? 'Reassign Slot' : 'Assign to Timetable'),
+                      label: Text(
+                        slot != null ? 'Reassign Slot' : 'Assign to Timetable',
+                      ),
                     ),
                   if (canEdit)
                     IconButton(
@@ -1269,7 +1338,11 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                     IconButton(
                       tooltip: 'Delete Lesson',
                       onPressed: () => _confirmDeleteLesson(lp),
-                      icon: Icon(Icons.delete_outline, size: 18, color: p.danger),
+                      icon: Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color: p.danger,
+                      ),
                     ),
                 ],
               ),

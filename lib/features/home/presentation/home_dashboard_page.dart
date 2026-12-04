@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/ecs_providers.dart';
+import '../../../core/i18n/i18n.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/admin_ai_briefing_card.dart';
@@ -30,8 +31,11 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
   String _teacherDayFilter = 'Wed';
   bool _checklistExpanded = false;
 
+  String tr(String en) => translate(ref.read(langProvider), en);
+
   @override
   Widget build(BuildContext context) {
+    ref.watch(langProvider); // rebuild when the language changes
     final p = context.schola;
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
@@ -1283,8 +1287,9 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                                                     context,
                                                     kind: ActionFeedbackKind
                                                         .success,
-                                                    message:
-                                                        'Diary signed off.',
+                                                    message: tr(
+                                                      'Diary signed off.',
+                                                    ),
                                                   );
                                                 }),
                                           style: FilledButton.styleFrom(
@@ -1293,7 +1298,9 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                                             ),
                                           ),
                                           child: Text(
-                                            isBusy ? 'Saving...' : 'Sign Off',
+                                            isBusy
+                                                ? tr('Saving...')
+                                                : tr('Sign Off'),
                                           ),
                                         ),
                                       ],

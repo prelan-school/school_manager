@@ -4,6 +4,9 @@ import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/i18n/i18n.dart';
+import '../../../core/platform/web_io.dart';
+import '../../../core/utils/csv.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/learner.dart';
 import '../domain/learner_longitudinal_system.dart';
@@ -27,8 +30,11 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
     super.dispose();
   }
 
+  String tr(String en) => translate(ref.read(langProvider), en);
+
   @override
   Widget build(BuildContext context) {
+    ref.watch(langProvider); // rebuild when the language changes
     final p = context.schola;
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
@@ -37,13 +43,14 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
 
     final scopedLearners = role == PortalRole.parent
         ? ecs.learners
-            .where((l) => user?.linkedLearnerIds.contains(l.id) ?? false)
-            .toList()
+              .where((l) => user?.linkedLearnerIds.contains(l.id) ?? false)
+              .toList()
         : ecs.learners.where((l) {
             final matchClass =
                 _classroomId == 'all' || l.classroomId == _classroomId;
             final q = _search.trim().toLowerCase();
-            final matchSearch = q.isEmpty ||
+            final matchSearch =
+                q.isEmpty ||
                 l.name.toLowerCase().contains(q) ||
                 l.admissionNo.toLowerCase().contains(q);
             return matchClass && matchSearch;
@@ -52,11 +59,40 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
     return ScholaPageContainer(
       children: [
         ScholaSectionHeader(
-          title: role == PortalRole.parent ? 'My Children' : 'Learners Directory',
+          title: role == PortalRole.parent
+              ? tr('My Children')
+              : 'Learners Directory',
           subtitle: role == PortalRole.parent
               ? 'Select a linked child to view full academic progress, attendance, and diary notes.'
               : 'Search enrolled learners, monitor attendance and mastery, and open student portfolios.',
           actions: [
+            if (role == PortalRole.admin)
+              OutlinedButton.icon(
+                onPressed: () {
+                  String className(String id) =>
+                      ecs.classrooms
+                          .where((c) => c.id == id)
+                          .map((c) => c.name)
+                          .firstOrNull ??
+                      id;
+                  final csv = toCsv<LearnerEntity>(scopedLearners, [
+                    CsvColumn('Admission No', (l) => l.admissionNo),
+                    CsvColumn('Name', (l) => l.name),
+                    CsvColumn('Class', (l) => className(l.classroomId)),
+                    CsvColumn('Status', (l) => l.enrollmentStatus),
+                    CsvColumn('Registered', (l) => l.registeredAt),
+                    CsvColumn('Parent/Guardian', (l) => l.parentName),
+                    CsvColumn('Parent Email', (l) => l.parentEmail),
+                    CsvColumn('Guardian Phone', (l) => l.guardianPhone),
+                  ]);
+                  downloadTextFile(
+                    'learners-${DateTime.now().toIso8601String().substring(0, 10)}.csv',
+                    csv,
+                  );
+                },
+                icon: const Icon(Icons.download_outlined, size: 15),
+                label: const Text('Export CSV'),
+              ),
             if (role != PortalRole.parent) ...[
               SizedBox(
                 width: 220,
@@ -85,9 +121,7 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                   key: ValueKey(('dd_25', _classroomId)),
                   initialValue: _classroomId,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Classroom',
-                  ),
+                  decoration: const InputDecoration(labelText: 'Classroom'),
                   items: [
                     const DropdownMenuItem(
                       value: 'all',
@@ -123,7 +157,8 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
             message: role == PortalRole.parent
                 ? 'Ask your school administrator to link your guardian account to a learner profile in Schema Studio.'
                 : 'Try adjusting your classroom filter or search query.',
-            action: (_classroomId != 'all' || _search.trim().isNotEmpty) &&
+            action:
+                (_classroomId != 'all' || _search.trim().isNotEmpty) &&
                     role != PortalRole.parent
                 ? OutlinedButton.icon(
                     onPressed: () {
@@ -155,13 +190,13 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                   final location = learner.locationId == null
                       ? null
                       : ecs.locations
-                          .where((loc) => loc.id == learner.locationId)
-                          .firstOrNull;
+                            .where((loc) => loc.id == learner.locationId)
+                            .firstOrNull;
                   final classTeacher = classroom?.classTeacherId == null
                       ? null
                       : ecs.teachers
-                          .where((t) => t.id == classroom!.classTeacherId)
-                          .firstOrNull;
+                            .where((t) => t.id == classroom!.classTeacherId)
+                            .firstOrNull;
                   final report = LearnerLongitudinalSystem.buildReport(
                     ecs,
                     learner.id,
@@ -170,7 +205,8 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                       preset: TimeframePreset.sinceRegistration,
                     ),
                   );
-                  final isSelectedChild = role == PortalRole.parent &&
+                  final isSelectedChild =
+                      role == PortalRole.parent &&
                       selectedParentLearnerId == learner.id;
                   final isActive = learner.enrollmentStatus == 'Active';
 
@@ -278,9 +314,12 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                                 onPressed: () {
                                   if (role == PortalRole.parent) {
                                     ref
-                                        .read(selectedParentLearnerIdProvider
-                                            .notifier)
-                                        .state = learner.id;
+                                            .read(
+                                              selectedParentLearnerIdProvider
+                                                  .notifier,
+                                            )
+                                            .state =
+                                        learner.id;
                                   }
                                   PortalNavigator.go(
                                     context,

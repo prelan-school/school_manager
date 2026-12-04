@@ -6,6 +6,9 @@ import '../../../app/router.dart';
 import '../../../core/ecs/dynamic_field_factory.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/i18n/i18n.dart';
+import '../../../core/platform/web_io.dart';
+import '../../../core/utils/print_report.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/analytics_charts.dart';
 import '../../admin_dashboard/domain/syllabus_coverage_system.dart';
@@ -38,8 +41,9 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
   Future<void> _pickCustomDateRange(LearnerEntity learner) async {
     final initialStart =
         DateTime.tryParse(_customFrom ?? learner.registeredAt) ??
-            DateTime(2026, 9, 1);
-    final initialEnd = DateTime.tryParse(
+        DateTime(2026, 9, 1);
+    final initialEnd =
+        DateTime.tryParse(
           _customTo ?? LearnerLongitudinalSystem.referenceToday,
         ) ??
         DateTime(2026, 11, 25);
@@ -133,7 +137,8 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
   ) async {
     final nameCtrl = TextEditingController(text: learner.name);
     var status = learner.enrollmentStatus;
-    String? selectedLocationId = locations.any((l) => l.id == learner.locationId)
+    String? selectedLocationId =
+        locations.any((l) => l.id == learner.locationId)
         ? learner.locationId
         : null;
     final parentCtrl = TextEditingController(text: learner.parentName);
@@ -214,7 +219,8 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                         ],
                         onChanged: isSubmitting
                             ? null
-                            : (v) => setModalState(() => selectedLocationId = v),
+                            : (v) =>
+                                  setModalState(() => selectedLocationId = v),
                       ),
                     ],
                     const SizedBox(height: 12),
@@ -259,7 +265,11 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                         ),
                         child: Row(
                           children: [
-                            Icon(Icons.error_outline, size: 16, color: p.danger),
+                            Icon(
+                              Icons.error_outline,
+                              size: 16,
+                              color: p.danger,
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -404,28 +414,26 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                                         'Teacher',
                                         style: TextStyle(fontSize: 11),
                                       ),
-                                      selected: widgets[i]
-                                          .allowedRoles
+                                      selected: widgets[i].allowedRoles
                                           .contains(PortalRole.teacher),
                                       onSelected: (_) =>
                                           notifier.togglePageWidgetRole(
-                                        widgets[i].id,
-                                        PortalRole.teacher,
-                                      ),
+                                            widgets[i].id,
+                                            PortalRole.teacher,
+                                          ),
                                     ),
                                     FilterChip(
                                       label: const Text(
                                         'Parent',
                                         style: TextStyle(fontSize: 11),
                                       ),
-                                      selected: widgets[i]
-                                          .allowedRoles
+                                      selected: widgets[i].allowedRoles
                                           .contains(PortalRole.parent),
                                       onSelected: (_) =>
                                           notifier.togglePageWidgetRole(
-                                        widgets[i].id,
-                                        PortalRole.parent,
-                                      ),
+                                            widgets[i].id,
+                                            PortalRole.parent,
+                                          ),
                                     ),
                                     IconButton(
                                       icon: const Icon(
@@ -435,9 +443,9 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                                       onPressed: i == 0
                                           ? null
                                           : () => notifier.movePageWidget(
-                                                widgets[i].id,
-                                                -1,
-                                              ),
+                                              widgets[i].id,
+                                              -1,
+                                            ),
                                     ),
                                     IconButton(
                                       icon: const Icon(
@@ -447,9 +455,9 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                                       onPressed: i == widgets.length - 1
                                           ? null
                                           : () => notifier.movePageWidget(
-                                                widgets[i].id,
-                                                1,
-                                              ),
+                                              widgets[i].id,
+                                              1,
+                                            ),
                                     ),
                                   ],
                                 ),
@@ -474,22 +482,26 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
     );
   }
 
+  String tr(String en) => translate(ref.read(langProvider), en);
+
   @override
   Widget build(BuildContext context) {
+    ref.watch(langProvider); // rebuild when the language changes
     final p = context.schola;
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final ecs = ref.watch(schoolEcsProvider);
     final selectedParentChildId = ref.watch(selectedParentLearnerIdProvider);
 
-    final effectiveLearnerId = role == PortalRole.parent &&
+    final effectiveLearnerId =
+        role == PortalRole.parent &&
             (user?.linkedLearnerIds.isNotEmpty ?? false)
         ? (user!.linkedLearnerIds.contains(widget.learnerId)
-            ? widget.learnerId
-            : (selectedParentChildId != null &&
-                    user.linkedLearnerIds.contains(selectedParentChildId)
-                ? selectedParentChildId
-                : user.linkedLearnerIds.first))
+              ? widget.learnerId
+              : (selectedParentChildId != null &&
+                        user.linkedLearnerIds.contains(selectedParentChildId)
+                    ? selectedParentChildId
+                    : user.linkedLearnerIds.first))
         : widget.learnerId;
 
     final report = LearnerLongitudinalSystem.buildReport(
@@ -502,7 +514,10 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
         toDate: _customTo,
       ),
     );
-    final activeWidgets = LearnerLongitudinalSystem.getWidgetsForRole(ecs, role);
+    final activeWidgets = LearnerLongitudinalSystem.getWidgetsForRole(
+      ecs,
+      role,
+    );
 
     if (report == null) {
       return ScholaPageContainer(
@@ -528,18 +543,19 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
     final location = report.learner.locationId == null
         ? null
         : ecs.locations
-            .where((loc) => loc.id == report.learner.locationId)
-            .firstOrNull;
+              .where((loc) => loc.id == report.learner.locationId)
+              .firstOrNull;
     final classTeacher = classroom?.classTeacherId == null
         ? null
         : ecs.teachers
-            .where((t) => t.id == classroom!.classTeacherId)
-            .firstOrNull;
+              .where((t) => t.id == classroom!.classTeacherId)
+              .firstOrNull;
     final teacherId =
         user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara';
     final learnerFields = ecs.dynamicFields
         .where(
-          (f) => f.targetEntityType == EntityType.learner && f.isVisibleTo(role),
+          (f) =>
+              f.targetEntityType == EntityType.learner && f.isVisibleTo(role),
         )
         .toList();
 
@@ -562,8 +578,9 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
       }
     }
 
-    final visibleWidgets =
-        activeWidgets.where((w) => matchesSegment(w.id)).toList();
+    final visibleWidgets = activeWidgets
+        .where((w) => matchesSegment(w.id))
+        .toList();
 
     return ScholaPageContainer(
       children: [
@@ -643,7 +660,21 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                       OutlinedButton.icon(
                         onPressed: () => _openExportReportDialog(ecs, report),
                         icon: const Icon(Icons.description_outlined, size: 16),
-                        label: const Text('Export Report'),
+                        label: Text(tr('Export Report')),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => printHtml(
+                          markdownToPrintableHtml(
+                            LearnerReportFormatter.toMarkdown(ecs, report),
+                            title:
+                                'Term Progress Report · ${report.learner.name}',
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.picture_as_pdf_outlined,
+                          size: 16,
+                        ),
+                        label: Text(tr('Print / Save as PDF')),
                       ),
                       if (role == PortalRole.admin) ...[
                         FilledButton.icon(
@@ -698,7 +729,8 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                           .map(
                             (tp) => ScholaSegmentOption(
                               value: tp,
-                              label: tp == TimeframePreset.custom &&
+                              label:
+                                  tp == TimeframePreset.custom &&
                                       _preset == TimeframePreset.custom &&
                                       _customFrom != null &&
                                       _customTo != null
@@ -736,7 +768,10 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                       selected: _sectionSegment,
                       onChanged: (seg) => setState(() => _sectionSegment = seg),
                       options: const [
-                        ScholaSegmentOption(value: 'all', label: 'All Sections'),
+                        ScholaSegmentOption(
+                          value: 'all',
+                          label: 'All Sections',
+                        ),
                         ScholaSegmentOption(
                           value: 'overview',
                           label: 'Overview & Timetable',
@@ -812,7 +847,8 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
     final diaryFields = ecs.dynamicFields
         .where(
           (f) =>
-              f.targetEntityType == EntityType.diaryEntry && f.isVisibleTo(role),
+              f.targetEntityType == EntityType.diaryEntry &&
+              f.isVisibleTo(role),
         )
         .toList();
     final assessFields = ecs.dynamicFields
@@ -828,1026 +864,1030 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
       padding: const EdgeInsets.all(20),
       child: switch (widgetId) {
         PageWidgetId.learnerOverview => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              LayoutBuilder(
-                builder: (ctx, constraints) {
-                  final cols = constraints.maxWidth >= 680
-                      ? 4
-                      : (constraints.maxWidth >= 380 ? 2 : 1);
-                  final width = (constraints.maxWidth - (cols - 1) * 12) / cols;
-                  return Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      SizedBox(
-                        width: width,
-                        child: _kpi('Registered', report.learner.registeredAt, p),
-                      ),
-                      SizedBox(
-                        width: width,
-                        child: _kpi(
-                          'Avg Assessment',
-                          report.averageScore != null
-                              ? '${report.averageScore}%'
-                              : '—',
-                          p,
-                        ),
-                      ),
-                      SizedBox(
-                        width: width,
-                        child: _kpi(
-                          'Attendance Rate',
-                          report.attendanceRate != null
-                              ? '${report.attendanceRate}%'
-                              : '—',
-                          p,
-                        ),
-                      ),
-                      SizedBox(
-                        width: width,
-                        child: _kpi(
-                          'Awards / Logs',
-                          '${report.awardsCount} / ${report.diary.length}',
-                          p,
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-              DynamicFieldReadout(
-                fields: learnerFields,
-                values: report.learner.customFields,
-                role: role,
-              ),
-            ],
-          ),
-        PageWidgetId.learnerTimeline => Builder(
-            builder: (context) {
-              final filteredTimeline = report.timeline
-                  .where(
-                    (e) =>
-                        _timelineFilter == 'all' ||
-                        e.category == _timelineFilter,
-                  )
-                  .toList();
-              final learnerLogs = ecs.auditLogs
-                  .where((log) => log.learnerId == report.learner.id)
-                  .toList();
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      Text(
-                        'Unified Longitudinal Timeline (${filteredTimeline.length} events)',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: ScholaSegmentedSwitch<String>(
-                          compact: true,
-                          selected: _timelineFilter,
-                          onChanged: (cat) =>
-                              setState(() => _timelineFilter = cat),
-                          options: const [
-                            ScholaSegmentOption(value: 'all', label: 'All'),
-                            ScholaSegmentOption(
-                              value: 'assessment',
-                              label: 'Assessments',
-                            ),
-                            ScholaSegmentOption(value: 'diary', label: 'Diary'),
-                            ScholaSegmentOption(
-                              value: 'attendance',
-                              label: 'Attendance',
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Divider(height: 1, color: p.divider),
-                  const SizedBox(height: 12),
-                  if (filteredTimeline.isEmpty)
-                    ScholaEmptyState(
-                      icon: Icons.timeline_outlined,
-                      title: 'No timeline events in range',
-                      message: _timelineFilter == 'all'
-                          ? 'Try expanding the selected time period above.'
-                          : 'No $_timelineFilter events recorded for this period.',
-                      action: _timelineFilter != 'all'
-                          ? OutlinedButton.icon(
-                              onPressed: () =>
-                                  setState(() => _timelineFilter = 'all'),
-                              icon: const Icon(
-                                Icons.filter_alt_off_outlined,
-                                size: 15,
-                              ),
-                              label: const Text('Show All Events'),
-                            )
-                          : null,
-                    )
-                  else
-                    ...filteredTimeline.map(
-                      (ev) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '${ev.date} · ${ev.category.toUpperCase()}',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: p.textMuted,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                  Text(
-                                    ev.title,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: p.textPrimary,
-                                    ),
-                                  ),
-                                  if (ev.detail.isNotEmpty)
-                                    Text(
-                                      ev.detail,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: p.textSecondary,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              flex: 0,
-                              child: Text(
-                                ev.meta,
-                                textAlign: TextAlign.end,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: p.textPrimary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LayoutBuilder(
+              builder: (ctx, constraints) {
+                final cols = constraints.maxWidth >= 680
+                    ? 4
+                    : (constraints.maxWidth >= 380 ? 2 : 1);
+                final width = (constraints.maxWidth - (cols - 1) * 12) / cols;
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    SizedBox(
+                      width: width,
+                      child: _kpi('Registered', report.learner.registeredAt, p),
+                    ),
+                    SizedBox(
+                      width: width,
+                      child: _kpi(
+                        'Avg Assessment',
+                        report.averageScore != null
+                            ? '${report.averageScore}%'
+                            : '—',
+                        p,
                       ),
                     ),
-                  if (role != PortalRole.parent) ...[
-                    const SizedBox(height: 12),
-                    ScholaCollapsibleSection(
-                      icon: Icons.history_edu_outlined,
-                      title: 'Audit Events (Learner Scope)',
-                      subtitle:
-                          'Tracked staff and parent actions for this learner.',
-                      badgeText: '${learnerLogs.length} Logs',
-                      initiallyExpanded: false,
-                      child: learnerLogs.isEmpty
-                          ? Text(
-                              'No tracked learner-specific audit events yet.',
-                              style: TextStyle(fontSize: 12, color: p.textMuted),
-                            )
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: learnerLogs
-                                  .take(12)
-                                  .map(
-                                    (log) => Padding(
-                                      padding: const EdgeInsets.only(bottom: 8),
-                                      child: Wrap(
-                                        spacing: 8,
-                                        runSpacing: 4,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          AuditAttributionPill(
-                                            who:
-                                                '${log.actorName} (${log.actorRole})',
-                                            when: log.timestamp
-                                                .replaceFirst('T', ' '),
-                                          ),
-                                          Text(
-                                            '${log.action} ${log.entityType.replaceAll('_', ' ')}: ${log.detail}',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color: p.textSecondary,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                            ),
+                    SizedBox(
+                      width: width,
+                      child: _kpi(
+                        'Attendance Rate',
+                        report.attendanceRate != null
+                            ? '${report.attendanceRate}%'
+                            : '—',
+                        p,
+                      ),
+                    ),
+                    SizedBox(
+                      width: width,
+                      child: _kpi(
+                        'Awards / Logs',
+                        '${report.awardsCount} / ${report.diary.length}',
+                        p,
+                      ),
                     ),
                   ],
-                ],
-              );
-            },
-          ),
-        PageWidgetId.learnerAssessments => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Assessment Book & Subject Progression',
+                );
+              },
+            ),
+            DynamicFieldReadout(
+              fields: learnerFields,
+              values: report.learner.customFields,
+              role: role,
+            ),
+          ],
+        ),
+        PageWidgetId.learnerTimeline => Builder(
+          builder: (context) {
+            final filteredTimeline = report.timeline
+                .where(
+                  (e) =>
+                      _timelineFilter == 'all' || e.category == _timelineFilter,
+                )
+                .toList();
+            final learnerLogs = ecs.auditLogs
+                .where((log) => log.learnerId == report.learner.id)
+                .toList();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    Text(
+                      'Unified Longitudinal Timeline (${filteredTimeline.length} events)',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                         color: p.textPrimary,
                       ),
                     ),
-                  ),
-                  if (canLog) ...[
-                    const SizedBox(width: 8),
-                    FilledButton.tonalIcon(
-                      onPressed: () => showAssessmentEntryDialog(
-                        context: context,
-                        ref: ref,
-                        role: role,
-                        teacherId: teacherId,
-                        initialLearnerId: report.learner.id,
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: ScholaSegmentedSwitch<String>(
+                        compact: true,
+                        selected: _timelineFilter,
+                        onChanged: (cat) =>
+                            setState(() => _timelineFilter = cat),
+                        options: const [
+                          ScholaSegmentOption(value: 'all', label: 'All'),
+                          ScholaSegmentOption(
+                            value: 'assessment',
+                            label: 'Assessments',
+                          ),
+                          ScholaSegmentOption(value: 'diary', label: 'Diary'),
+                          ScholaSegmentOption(
+                            value: 'attendance',
+                            label: 'Attendance',
+                          ),
+                        ],
                       ),
-                      icon: const Icon(Icons.add, size: 15),
-                      label: const Text('Record Assessment'),
                     ),
                   ],
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (report.assessments.isEmpty)
-                ScholaEmptyState(
-                  icon: Icons.assessment_outlined,
-                  title: 'No assessments in selected timeframe',
-                  message: canLog
-                      ? 'Record an evaluation or adjust the time period above to inspect subject progression.'
-                      : 'No assessment records match this time period yet.',
-                  action: canLog
-                      ? OutlinedButton.icon(
-                          onPressed: () => showAssessmentEntryDialog(
-                            context: context,
-                            ref: ref,
-                            role: role,
-                            teacherId: teacherId,
-                            initialLearnerId: report.learner.id,
-                          ),
-                          icon: const Icon(Icons.add, size: 15),
-                          label: const Text('Record Assessment'),
-                        )
-                      : null,
-                )
-              else ...[
-                Builder(
-                  builder: (context) {
-                    final progression =
-                        LearnerLongitudinalSystem.computeSubjectProgression(
-                      ecs,
-                      report.learner.id,
-                      report.fromDate,
-                      report.toDate,
-                    );
-                    final candles =
-                        SyllabusCoverageSystem.buildScoreCandlesticks(
-                      ecs,
-                      report.assessments,
-                    );
-                    final chronoAssessments = [...report.assessments]
-                      ..sort((a, b) => a.date.compareTo(b.date));
-                    final trendPoints = chronoAssessments
-                        .map(
-                          (a) => TrendPoint(
-                            label: a.date.length >= 10
-                                ? a.date.substring(5)
-                                : a.date,
-                            value: a.scorePercent.toDouble(),
-                          ),
-                        )
-                        .toList();
-                    final barData = progression
-                        .map(
-                          (series) => MetricBarDatum(
-                            label: series.subjectName.split(' ').first,
-                            primaryValue: series.latestScore.toDouble(),
-                            secondaryValue:
-                                series.points.first.scorePercent.toDouble(),
-                          ),
-                        )
-                        .toList();
-
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        LayoutBuilder(
-                          builder: (ctx, c) {
-                            final wide = c.maxWidth >= 820;
-                            final pie = MasteryBreakdownChart(
-                              title: 'Mastery Distribution (Pie Chart)',
-                              exceedingCount: report.assessments
-                                  .where(
-                                      (a) => a.mastery == MasteryLevel.exceeding)
-                                  .length,
-                              meetingCount: report.assessments
-                                  .where(
-                                      (a) => a.mastery == MasteryLevel.meeting)
-                                  .length,
-                              approachingCount: report.assessments
-                                  .where((a) =>
-                                      a.mastery == MasteryLevel.approaching)
-                                  .length,
-                              developingCount: report.assessments
-                                  .where((a) =>
-                                      a.mastery == MasteryLevel.developing)
-                                  .length,
-                            );
-                            final bar = GranularBarChart(
-                              title:
-                                  'Subject Baseline vs Latest Score (Bar Chart)',
-                              primaryLabel: 'Latest %',
-                              secondaryLabel: 'Baseline %',
-                              primaryColor: p.primary,
-                              secondaryColor: p.textMuted,
-                              maxY: 100,
-                              unitSuffix: '%',
-                              data: barData,
-                            );
-                            if (wide) {
-                              return Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(child: pie),
-                                  const SizedBox(width: 14),
-                                  Expanded(child: bar),
-                                ],
-                              );
-                            }
-                            return Column(
-                              children: [pie, const SizedBox(height: 14), bar],
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 14),
-                        LayoutBuilder(
-                          builder: (ctx, c) {
-                            final wide = c.maxWidth >= 820;
-                            final candle = ScoreCandlestickChart(
-                              title:
-                                  'Subject Open-Close & Score Range (Candlestick)',
-                              candles: candles,
-                            );
-                            final line = MetricTrendLineChart(
-                              title: 'Score Progression Timeline (Line Chart)',
-                              points: trendPoints,
-                              lineColor: const Color(0xFF7C3AED),
-                            );
-                            if (wide) {
-                              return Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(child: candle),
-                                  const SizedBox(width: 14),
-                                  Expanded(child: line),
-                                ],
-                              );
-                            }
-                            return Column(
-                              children: [
-                                candle,
-                                const SizedBox(height: 14),
-                                line,
-                              ],
-                            );
-                          },
-                        ),
-                      ],
-                    );
-                  },
                 ),
-                const SizedBox(height: 14),
-                ...LearnerLongitudinalSystem.computeSubjectProgression(
-                  ecs,
-                  report.learner.id,
-                  report.fromDate,
-                  report.toDate,
-                ).map((series) {
-                  final deltaText = series.delta == 0
-                      ? 'Steady'
-                      : (series.delta > 0
-                          ? '+${series.delta}%'
-                          : '${series.delta}%');
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: p.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                series.subjectName,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.textPrimary,
-                                ),
-                              ),
+                const SizedBox(height: 12),
+                Divider(height: 1, color: p.divider),
+                const SizedBox(height: 12),
+                if (filteredTimeline.isEmpty)
+                  ScholaEmptyState(
+                    icon: Icons.timeline_outlined,
+                    title: 'No timeline events in range',
+                    message: _timelineFilter == 'all'
+                        ? 'Try expanding the selected time period above.'
+                        : 'No $_timelineFilter events recorded for this period.',
+                    action: _timelineFilter != 'all'
+                        ? OutlinedButton.icon(
+                            onPressed: () =>
+                                setState(() => _timelineFilter = 'all'),
+                            icon: const Icon(
+                              Icons.filter_alt_off_outlined,
+                              size: 15,
                             ),
-                            Text(
-                              'Latest ${series.latestScore}% · $deltaText',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: series.delta >= 0 ? p.success : p.warning,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        ...series.points.map(
-                          (pt) => Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              children: [
-                                SizedBox(
-                                  width: 84,
-                                  child: Text(
-                                    pt.date,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: p.textMuted,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(4),
-                                    child: LinearProgressIndicator(
-                                      value: (pt.scorePercent / 100)
-                                          .clamp(0.0, 1.0),
-                                      minHeight: 8,
-                                      backgroundColor: p.surfaceMuted,
-                                      color: p.primary,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                SizedBox(
-                                  width: 42,
-                                  child: Text(
-                                    '${pt.scorePercent}%',
-                                    textAlign: TextAlign.end,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.textPrimary,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-                const SizedBox(height: 4),
-                ...report.assessments.map((a) {
-                  final sub = ecs.substrands
-                      .where((s) => s.id == a.substrandId)
-                      .firstOrNull;
-                  final assessor =
-                      ecs.teachers.where((t) => t.id == a.teacherId).firstOrNull;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              '${sub?.code ?? ''} ${sub?.title ?? ''} · ${a.mastery.label} (${a.scorePercent}%)',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                            AuditAttributionPill(
-                              who: assessor?.name ?? a.teacherId,
-                              when: a.date,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          a.performanceComment,
-                          style: TextStyle(fontSize: 12, color: p.textSecondary),
-                        ),
-                        DynamicFieldReadout(
-                          fields: assessFields,
-                          values: a.customFields,
-                          role: role,
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              ],
-              Builder(
-                builder: (context) {
-                  final cbeReport = buildLearnerCbeReport(ecs, report.learner.id);
-                  if (cbeReport == null ||
-                      !cbeReport.subjects.any((s) => s.strands.isNotEmpty)) {
-                    return const SizedBox.shrink();
-                  }
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: ScholaCollapsibleSection(
-                      icon: Icons.menu_book_outlined,
-                      title: 'CBE Scheme Portfolio',
-                      subtitle:
-                          '${cbeReport.proficientRate}% Proficient across assessed substrands',
-                      badgeText:
-                          '${cbeReport.assessedCount}/${cbeReport.totalSubstrands}',
-                      initiallyExpanded: false,
-                      child: Column(
+                            label: const Text('Show All Events'),
+                          )
+                        : null,
+                  )
+                else
+                  ...filteredTimeline.map(
+                    (ev) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: cbeReport.subjects
-                            .where((s) => s.strands.isNotEmpty)
-                            .map((subj) {
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
+                        children: [
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '${subj.subjectName} (${subj.assessedCount}/${subj.totalSubstrands})',
+                                  '${ev.date} · ${ev.category.toUpperCase()}',
                                   style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
+                                    fontSize: 11,
+                                    color: p.textMuted,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  ev.title,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
                                     color: p.textPrimary,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
-                                ...subj.strands.expand(
-                                  (st) => st.substrands.map((sub) {
-                                    final asm = sub.assessment;
-                                    return Padding(
-                                      padding: const EdgeInsets.only(bottom: 3),
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              '${st.strandCode} · ${sub.substrandCode} ${sub.substrandTitle}',
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 11.5,
-                                                color: p.textSecondary,
-                                              ),
-                                            ),
-                                          ),
-                                          Text(
-                                            asm != null
-                                                ? '${asm.mastery.shortCode} (${asm.scorePercent}%)'
-                                                : 'Pending',
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: asm != null
-                                                  ? p.primary
-                                                  : p.textMuted,
-                                              fontFeatures: const [
-                                                FontFeature.tabularFigures(),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                  }),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-        PageWidgetId.learnerDiary => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'School Diary & Dynamic Awards',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                  ),
-                  if (canLog) ...[
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () => showDiaryEntryDialog(
-                        context: context,
-                        ref: ref,
-                        role: role,
-                        teacherId: teacherId,
-                        initialLearnerId: report.learner.id,
-                      ),
-                      icon: const Icon(Icons.add, size: 15),
-                      label: const Text('Add Diary Entry'),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 10),
-              if (report.diary.isEmpty)
-                ScholaEmptyState(
-                  icon: Icons.book_outlined,
-                  title: 'No diary entries in this timeframe',
-                  message: canLog
-                      ? 'Log a homework task, reading log, or observation for this learner.'
-                      : 'No diary notes have been recorded for this period yet.',
-                  action: canLog
-                      ? OutlinedButton.icon(
-                          onPressed: () => showDiaryEntryDialog(
-                            context: context,
-                            ref: ref,
-                            role: role,
-                            teacherId: teacherId,
-                            initialLearnerId: report.learner.id,
-                          ),
-                          icon: const Icon(Icons.add, size: 15),
-                          label: const Text('Add Diary Entry'),
-                        )
-                      : null,
-                )
-              else ...[
-                if (report.diary
-                    .any((d) => d.customFields['reading_minutes'] is num)) ...[
-                  GranularBarChart(
-                    title: 'Home Reading Minutes Trend (Bar Chart)',
-                    primaryLabel: 'Reading Minutes',
-                    primaryColor: const Color(0xFF10B981),
-                    unitSuffix: 'm',
-                    data: ([...report.diary]
-                          ..sort((a, b) => a.date.compareTo(b.date)))
-                        .map(
-                          (d) => MetricBarDatum(
-                            label: d.date.length >= 10
-                                ? d.date.substring(5)
-                                : d.date,
-                            primaryValue:
-                                ((d.customFields['reading_minutes'] as num?) ?? 0)
-                                    .toDouble(),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                ...report.diary.map(
-                  (d) {
-                    final logger = ecs.teachers
-                        .where((t) => t.id == d.teacherId)
-                        .firstOrNull;
-                    final subj = ecs.subjects
-                        .where((s) => s.id == d.subjectId)
-                        .firstOrNull;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Wrap(
-                                  spacing: 8,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    Text(
-                                      d.homeworkSummary,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.textPrimary,
-                                      ),
+                                if (ev.detail.isNotEmpty)
+                                  Text(
+                                    ev.detail,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: p.textSecondary,
                                     ),
-                                    AuditAttributionPill(
-                                      who: logger?.name ?? d.teacherId,
-                                      when: d.date,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (role == PortalRole.parent) ...[
-                                const SizedBox(width: 8),
-                                FilledButton.tonal(
-                                  onPressed: isBusy
-                                      ? null
-                                      : () => runLockedAction(() async {
-                                            final wasSigned =
-                                                d.parentAcknowledged;
-                                            await ref
-                                                .read(schoolEcsProvider.notifier)
-                                                .toggleDiaryAcknowledgment(d.id);
-                                            if (!context.mounted) return;
-                                            showActionSnackBar(
-                                              context,
-                                              kind: wasSigned
-                                                  ? ActionFeedbackKind.info
-                                                  : ActionFeedbackKind.success,
-                                              message: wasSigned
-                                                  ? 'Diary sign-off reopened.'
-                                                  : 'Diary signed off.',
-                                            );
-                                          }),
-                                  child: Text(
-                                    isBusy
-                                        ? 'Saving...'
-                                        : (d.parentAcknowledged
-                                            ? 'Signed'
-                                            : 'Sign Off'),
-                                    style: const TextStyle(fontSize: 11),
                                   ),
-                                ),
                               ],
-                            ],
+                            ),
                           ),
-                          if (subj != null ||
-                              (d.coreCompetency?.isNotEmpty ?? false) ||
-                              (d.coreValue?.isNotEmpty ?? false) ||
-                              (d.pciFocus?.isNotEmpty ?? false)) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              [
-                                if (subj != null) subj.name,
-                                if (d.coreCompetency?.isNotEmpty ?? false)
-                                  'Competency: ${d.coreCompetency}',
-                                if (d.coreValue?.isNotEmpty ?? false)
-                                  'Value: ${d.coreValue}',
-                                if (d.pciFocus?.isNotEmpty ?? false)
-                                  'PCI: ${d.pciFocus}',
-                              ].join(' · '),
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: p.indigo,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                          if (d.cslActivity != null && d.cslActivity!.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 3),
-                              child: Text(
-                                'CSL Home Activity: ${d.cslActivity}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: p.textSecondary,
-                                ),
-                              ),
-                            ),
-                          if (d.teacherNote.isNotEmpty)
-                            Text(
-                              d.teacherNote,
+                          const SizedBox(width: 10),
+                          Flexible(
+                            flex: 0,
+                            child: Text(
+                              ev.meta,
+                              textAlign: TextAlign.end,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: p.textSecondary,
+                                fontWeight: FontWeight.w600,
+                                color: p.textPrimary,
                               ),
                             ),
-                          if (d.parentComment != null &&
-                              d.parentComment!.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 3),
-                              child: Text(
-                                'Guardian PE&E Note: ${d.parentComment}',
-                                style: TextStyle(fontSize: 12, color: p.success),
-                              ),
-                            ),
-                          DynamicFieldReadout(
-                            fields: diaryFields,
-                            values: d.customFields,
-                            role: role,
                           ),
                         ],
                       ),
-                    );
-                  },
-                ),
-              ],
-            ],
-          ),
-        PageWidgetId.learnerAttendance => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Class Register History',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: p.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (report.attendance.isEmpty)
-                const ScholaEmptyState(
-                  icon: Icons.fact_check_outlined,
-                  title: 'No attendance records in timeframe',
-                  message:
-                      'Try expanding the selected time period or recording attendance in Class Register.',
-                )
-              else ...[
-                GranularBarChart(
-                  title: 'Attendance Status Breakdown (Bar Chart)',
-                  primaryLabel: 'Days Recorded',
-                  primaryColor: const Color(0xFF0284C7),
-                  data: AttendanceStatus.values
-                      .map(
-                        (st) => MetricBarDatum(
-                          label: st.label,
-                          primaryValue: report.attendance
-                              .where((r) => r.status == st)
-                              .length
-                              .toDouble(),
-                        ),
-                      )
-                      .toList(),
-                ),
-                const SizedBox(height: 12),
-                ...report.attendance.map(
-                  (r) {
-                    final marker = ecs.teachers
-                        .where((t) => t.id == r.teacherId)
-                        .firstOrNull;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            '${r.status.label} · ${r.remark.isEmpty ? 'Daily roll' : r.remark}',
-                            style: TextStyle(fontSize: 12, color: p.textPrimary),
+                    ),
+                  ),
+                if (role != PortalRole.parent) ...[
+                  const SizedBox(height: 12),
+                  ScholaCollapsibleSection(
+                    icon: Icons.history_edu_outlined,
+                    title: 'Audit Events (Learner Scope)',
+                    subtitle:
+                        'Tracked staff and parent actions for this learner.',
+                    badgeText: '${learnerLogs.length} Logs',
+                    initiallyExpanded: false,
+                    child: learnerLogs.isEmpty
+                        ? Text(
+                            'No tracked learner-specific audit events yet.',
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: learnerLogs
+                                .take(12)
+                                .map(
+                                  (log) => Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        AuditAttributionPill(
+                                          who:
+                                              '${log.actorName} (${log.actorRole})',
+                                          when: log.timestamp.replaceFirst(
+                                            'T',
+                                            ' ',
+                                          ),
+                                        ),
+                                        Text(
+                                          '${log.action} ${log.entityType.replaceAll('_', ' ')}: ${log.detail}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: p.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                                .toList(),
                           ),
-                          AuditAttributionPill(
-                            who: marker?.name ?? r.teacherId,
-                            when: r.date,
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
+                  ),
+                ],
               ],
-            ],
-          ),
-        PageWidgetId.learnerTimetable => Builder(
-            builder: (context) {
-              final dayOrder = {
-                for (final d in ecs.scheduleDays)
-                  d.code.toLowerCase(): d.order,
-              };
-              final sortedSlots = ecs.timetableSlots
-                  .where((s) => s.classroomId == report.learner.classroomId)
-                  .toList()
-                ..sort((a, b) {
-                  final da = dayOrder[a.day.toLowerCase()] ?? 99;
-                  final db = dayOrder[b.day.toLowerCase()] ?? 99;
-                  return da != db
-                      ? da.compareTo(db)
-                      : a.period.compareTo(b.period);
-                });
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Weekly Class Timetable',
+            );
+          },
+        ),
+        PageWidgetId.learnerAssessments => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Assessment Book & Subject Progression',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                       color: p.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  if (sortedSlots.isEmpty)
-                    const ScholaEmptyState(
-                      icon: Icons.schedule_outlined,
-                      title: 'No timetable slots scheduled',
-                      message:
-                          'Assign weekly periods to this classroom from the Timetable module.',
-                    )
-                  else
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: sortedSlots.map((slot) {
-                        final subj = ecs.subjects
-                            .where((s) => s.id == slot.subjectId)
-                            .firstOrNull;
-                        final plan = ecs.lessonPlans
-                            .where(
-                              (lp) =>
-                                  lp.id == slot.lessonPlanId ||
-                                  lp.timetableSlotId == slot.id,
-                            )
-                            .firstOrNull;
-                        final suffix = plan != null ? ' · ${plan.title}' : '';
-                        return ScholaBadge(
-                          label:
-                              '${slot.day} P${slot.period} (${slot.timeRange}): ${subj?.name ?? ''} · ${slot.room}$suffix',
-                          foreground: p.textPrimary,
-                          background: p.surfaceSubtle,
-                          borderColor: p.border,
+                ),
+                if (canLog) ...[
+                  const SizedBox(width: 8),
+                  FilledButton.tonalIcon(
+                    onPressed: () => showAssessmentEntryDialog(
+                      context: context,
+                      ref: ref,
+                      role: role,
+                      teacherId: teacherId,
+                      initialLearnerId: report.learner.id,
+                    ),
+                    icon: const Icon(Icons.add, size: 15),
+                    label: const Text('Record Assessment'),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (report.assessments.isEmpty)
+              ScholaEmptyState(
+                icon: Icons.assessment_outlined,
+                title: 'No assessments in selected timeframe',
+                message: canLog
+                    ? 'Record an evaluation or adjust the time period above to inspect subject progression.'
+                    : 'No assessment records match this time period yet.',
+                action: canLog
+                    ? OutlinedButton.icon(
+                        onPressed: () => showAssessmentEntryDialog(
+                          context: context,
+                          ref: ref,
+                          role: role,
+                          teacherId: teacherId,
+                          initialLearnerId: report.learner.id,
+                        ),
+                        icon: const Icon(Icons.add, size: 15),
+                        label: const Text('Record Assessment'),
+                      )
+                    : null,
+              )
+            else ...[
+              Builder(
+                builder: (context) {
+                  final progression =
+                      LearnerLongitudinalSystem.computeSubjectProgression(
+                        ecs,
+                        report.learner.id,
+                        report.fromDate,
+                        report.toDate,
+                      );
+                  final candles = SyllabusCoverageSystem.buildScoreCandlesticks(
+                    ecs,
+                    report.assessments,
+                  );
+                  final chronoAssessments = [...report.assessments]
+                    ..sort((a, b) => a.date.compareTo(b.date));
+                  final trendPoints = chronoAssessments
+                      .map(
+                        (a) => TrendPoint(
+                          label: a.date.length >= 10
+                              ? a.date.substring(5)
+                              : a.date,
+                          value: a.scorePercent.toDouble(),
+                        ),
+                      )
+                      .toList();
+                  final barData = progression
+                      .map(
+                        (series) => MetricBarDatum(
+                          label: series.subjectName.split(' ').first,
+                          primaryValue: series.latestScore.toDouble(),
+                          secondaryValue: series.points.first.scorePercent
+                              .toDouble(),
+                        ),
+                      )
+                      .toList();
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      LayoutBuilder(
+                        builder: (ctx, c) {
+                          final wide = c.maxWidth >= 820;
+                          final pie = MasteryBreakdownChart(
+                            title: 'Mastery Distribution (Pie Chart)',
+                            exceedingCount: report.assessments
+                                .where(
+                                  (a) => a.mastery == MasteryLevel.exceeding,
+                                )
+                                .length,
+                            meetingCount: report.assessments
+                                .where((a) => a.mastery == MasteryLevel.meeting)
+                                .length,
+                            approachingCount: report.assessments
+                                .where(
+                                  (a) => a.mastery == MasteryLevel.approaching,
+                                )
+                                .length,
+                            developingCount: report.assessments
+                                .where(
+                                  (a) => a.mastery == MasteryLevel.developing,
+                                )
+                                .length,
+                          );
+                          final bar = GranularBarChart(
+                            title:
+                                'Subject Baseline vs Latest Score (Bar Chart)',
+                            primaryLabel: 'Latest %',
+                            secondaryLabel: 'Baseline %',
+                            primaryColor: p.primary,
+                            secondaryColor: p.textMuted,
+                            maxY: 100,
+                            unitSuffix: '%',
+                            data: barData,
+                          );
+                          if (wide) {
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(child: pie),
+                                const SizedBox(width: 14),
+                                Expanded(child: bar),
+                              ],
+                            );
+                          }
+                          return Column(
+                            children: [pie, const SizedBox(height: 14), bar],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      LayoutBuilder(
+                        builder: (ctx, c) {
+                          final wide = c.maxWidth >= 820;
+                          final candle = ScoreCandlestickChart(
+                            title:
+                                'Subject Open-Close & Score Range (Candlestick)',
+                            candles: candles,
+                          );
+                          final line = MetricTrendLineChart(
+                            title: 'Score Progression Timeline (Line Chart)',
+                            points: trendPoints,
+                            lineColor: const Color(0xFF7C3AED),
+                          );
+                          if (wide) {
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(child: candle),
+                                const SizedBox(width: 14),
+                                Expanded(child: line),
+                              ],
+                            );
+                          }
+                          return Column(
+                            children: [
+                              candle,
+                              const SizedBox(height: 14),
+                              line,
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+              ...LearnerLongitudinalSystem.computeSubjectProgression(
+                ecs,
+                report.learner.id,
+                report.fromDate,
+                report.toDate,
+              ).map((series) {
+                final deltaText = series.delta == 0
+                    ? 'Steady'
+                    : (series.delta > 0
+                          ? '+${series.delta}%'
+                          : '${series.delta}%');
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: p.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              series.subjectName,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            'Latest ${series.latestScore}% · $deltaText',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: series.delta >= 0 ? p.success : p.warning,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ...series.points.map(
+                        (pt) => Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 84,
+                                child: Text(
+                                  pt.date,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: p.textMuted,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: LinearProgressIndicator(
+                                    value: (pt.scorePercent / 100).clamp(
+                                      0.0,
+                                      1.0,
+                                    ),
+                                    minHeight: 8,
+                                    backgroundColor: p.surfaceMuted,
+                                    color: p.primary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              SizedBox(
+                                width: 42,
+                                child: Text(
+                                  '${pt.scorePercent}%',
+                                  textAlign: TextAlign.end,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              const SizedBox(height: 4),
+              ...report.assessments.map((a) {
+                final sub = ecs.substrands
+                    .where((s) => s.id == a.substrandId)
+                    .firstOrNull;
+                final assessor = ecs.teachers
+                    .where((t) => t.id == a.teacherId)
+                    .firstOrNull;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            '${sub?.code ?? ''} ${sub?.title ?? ''} · ${a.mastery.label} (${a.scorePercent}%)',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          AuditAttributionPill(
+                            who: assessor?.name ?? a.teacherId,
+                            when: a.date,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        a.performanceComment,
+                        style: TextStyle(fontSize: 12, color: p.textSecondary),
+                      ),
+                      DynamicFieldReadout(
+                        fields: assessFields,
+                        values: a.customFields,
+                        role: role,
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+            Builder(
+              builder: (context) {
+                final cbeReport = buildLearnerCbeReport(ecs, report.learner.id);
+                if (cbeReport == null ||
+                    !cbeReport.subjects.any((s) => s.strands.isNotEmpty)) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: ScholaCollapsibleSection(
+                    icon: Icons.menu_book_outlined,
+                    title: 'CBE Scheme Portfolio',
+                    subtitle:
+                        '${cbeReport.proficientRate}% Proficient across assessed substrands',
+                    badgeText:
+                        '${cbeReport.assessedCount}/${cbeReport.totalSubstrands}',
+                    initiallyExpanded: false,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: cbeReport.subjects.where((s) => s.strands.isNotEmpty).map((
+                        subj,
+                      ) {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${subj.subjectName} (${subj.assessedCount}/${subj.totalSubstrands})',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              ...subj.strands.expand(
+                                (st) => st.substrands.map((sub) {
+                                  final asm = sub.assessment;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 3),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${st.strandCode} · ${sub.substrandCode} ${sub.substrandTitle}',
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: p.textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          asm != null
+                                              ? '${asm.mastery.shortCode} (${asm.scorePercent}%)'
+                                              : 'Pending',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: asm != null
+                                                ? p.primary
+                                                : p.textMuted,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }),
+                              ),
+                            ],
+                          ),
                         );
                       }).toList(),
                     ),
-                ],
-              );
-            },
-          ),
-        PageWidgetId.learnerEnrollment => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Registration & Confidential Staff Health Note',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: p.textPrimary,
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+        PageWidgetId.learnerDiary => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'School Diary & Dynamic Awards',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Guardian: ${report.learner.parentName} · ${report.learner.guardianPhone} (${report.learner.enrollmentStatus})',
-                style: TextStyle(fontSize: 13, color: p.textPrimary),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Staff Note: ${report.learner.internalHealthNote}',
-                style: TextStyle(fontSize: 12.5, color: p.textSecondary),
-              ),
-              DynamicFieldReadout(
-                fields: learnerFields,
-                values: report.learner.customFields,
-                role: role,
-              ),
+                if (canLog) ...[
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => showDiaryEntryDialog(
+                      context: context,
+                      ref: ref,
+                      role: role,
+                      teacherId: teacherId,
+                      initialLearnerId: report.learner.id,
+                    ),
+                    icon: const Icon(Icons.add, size: 15),
+                    label: const Text('Add Diary Entry'),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (report.diary.isEmpty)
+              ScholaEmptyState(
+                icon: Icons.book_outlined,
+                title: 'No diary entries in this timeframe',
+                message: canLog
+                    ? 'Log a homework task, reading log, or observation for this learner.'
+                    : 'No diary notes have been recorded for this period yet.',
+                action: canLog
+                    ? OutlinedButton.icon(
+                        onPressed: () => showDiaryEntryDialog(
+                          context: context,
+                          ref: ref,
+                          role: role,
+                          teacherId: teacherId,
+                          initialLearnerId: report.learner.id,
+                        ),
+                        icon: const Icon(Icons.add, size: 15),
+                        label: const Text('Add Diary Entry'),
+                      )
+                    : null,
+              )
+            else ...[
+              if (report.diary.any(
+                (d) => d.customFields['reading_minutes'] is num,
+              )) ...[
+                GranularBarChart(
+                  title: 'Home Reading Minutes Trend (Bar Chart)',
+                  primaryLabel: 'Reading Minutes',
+                  primaryColor: const Color(0xFF10B981),
+                  unitSuffix: 'm',
+                  data:
+                      ([...report.diary]
+                            ..sort((a, b) => a.date.compareTo(b.date)))
+                          .map(
+                            (d) => MetricBarDatum(
+                              label: d.date.length >= 10
+                                  ? d.date.substring(5)
+                                  : d.date,
+                              primaryValue:
+                                  ((d.customFields['reading_minutes']
+                                              as num?) ??
+                                          0)
+                                      .toDouble(),
+                            ),
+                          )
+                          .toList(),
+                ),
+                const SizedBox(height: 12),
+              ],
+              ...report.diary.map((d) {
+                final logger = ecs.teachers
+                    .where((t) => t.id == d.teacherId)
+                    .firstOrNull;
+                final subj = ecs.subjects
+                    .where((s) => s.id == d.subjectId)
+                    .firstOrNull;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  d.homeworkSummary,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                AuditAttributionPill(
+                                  who: logger?.name ?? d.teacherId,
+                                  when: d.date,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (role == PortalRole.parent) ...[
+                            const SizedBox(width: 8),
+                            FilledButton.tonal(
+                              onPressed: isBusy
+                                  ? null
+                                  : () => runLockedAction(() async {
+                                      final wasSigned = d.parentAcknowledged;
+                                      await ref
+                                          .read(schoolEcsProvider.notifier)
+                                          .toggleDiaryAcknowledgment(d.id);
+                                      if (!context.mounted) return;
+                                      showActionSnackBar(
+                                        context,
+                                        kind: wasSigned
+                                            ? ActionFeedbackKind.info
+                                            : ActionFeedbackKind.success,
+                                        message: wasSigned
+                                            ? tr('Diary sign-off reopened.')
+                                            : tr('Diary signed off.'),
+                                      );
+                                    }),
+                              child: Text(
+                                isBusy
+                                    ? tr('Saving...')
+                                    : (d.parentAcknowledged
+                                          ? tr('Signed')
+                                          : tr('Sign Off')),
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (subj != null ||
+                          (d.coreCompetency?.isNotEmpty ?? false) ||
+                          (d.coreValue?.isNotEmpty ?? false) ||
+                          (d.pciFocus?.isNotEmpty ?? false)) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          [
+                            if (subj != null) subj.name,
+                            if (d.coreCompetency?.isNotEmpty ?? false)
+                              'Competency: ${d.coreCompetency}',
+                            if (d.coreValue?.isNotEmpty ?? false)
+                              'Value: ${d.coreValue}',
+                            if (d.pciFocus?.isNotEmpty ?? false)
+                              'PCI: ${d.pciFocus}',
+                          ].join(' · '),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: p.indigo,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                      if (d.cslActivity != null && d.cslActivity!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(
+                            'CSL Home Activity: ${d.cslActivity}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ),
+                      if (d.teacherNote.isNotEmpty)
+                        Text(
+                          d.teacherNote,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      if (d.parentComment != null &&
+                          d.parentComment!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(
+                            'Guardian PE&E Note: ${d.parentComment}',
+                            style: TextStyle(fontSize: 12, color: p.success),
+                          ),
+                        ),
+                      DynamicFieldReadout(
+                        fields: diaryFields,
+                        values: d.customFields,
+                        role: role,
+                      ),
+                    ],
+                  ),
+                );
+              }),
             ],
-          ),
+          ],
+        ),
+        PageWidgetId.learnerAttendance => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Class Register History',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: p.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (report.attendance.isEmpty)
+              const ScholaEmptyState(
+                icon: Icons.fact_check_outlined,
+                title: 'No attendance records in timeframe',
+                message:
+                    'Try expanding the selected time period or recording attendance in Class Register.',
+              )
+            else ...[
+              GranularBarChart(
+                title: 'Attendance Status Breakdown (Bar Chart)',
+                primaryLabel: 'Days Recorded',
+                primaryColor: const Color(0xFF0284C7),
+                data: AttendanceStatus.values
+                    .map(
+                      (st) => MetricBarDatum(
+                        label: st.label,
+                        primaryValue: report.attendance
+                            .where((r) => r.status == st)
+                            .length
+                            .toDouble(),
+                      ),
+                    )
+                    .toList(),
+              ),
+              const SizedBox(height: 12),
+              ...report.attendance.map((r) {
+                final marker = ecs.teachers
+                    .where((t) => t.id == r.teacherId)
+                    .firstOrNull;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '${r.status.label} · ${r.remark.isEmpty ? 'Daily roll' : r.remark}',
+                        style: TextStyle(fontSize: 12, color: p.textPrimary),
+                      ),
+                      AuditAttributionPill(
+                        who: marker?.name ?? r.teacherId,
+                        when: r.date,
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ],
+        ),
+        PageWidgetId.learnerTimetable => Builder(
+          builder: (context) {
+            final dayOrder = {
+              for (final d in ecs.scheduleDays) d.code.toLowerCase(): d.order,
+            };
+            final sortedSlots =
+                ecs.timetableSlots
+                    .where((s) => s.classroomId == report.learner.classroomId)
+                    .toList()
+                  ..sort((a, b) {
+                    final da = dayOrder[a.day.toLowerCase()] ?? 99;
+                    final db = dayOrder[b.day.toLowerCase()] ?? 99;
+                    return da != db
+                        ? da.compareTo(db)
+                        : a.period.compareTo(b.period);
+                  });
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Weekly Class Timetable',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (sortedSlots.isEmpty)
+                  const ScholaEmptyState(
+                    icon: Icons.schedule_outlined,
+                    title: 'No timetable slots scheduled',
+                    message:
+                        'Assign weekly periods to this classroom from the Timetable module.',
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: sortedSlots.map((slot) {
+                      final subj = ecs.subjects
+                          .where((s) => s.id == slot.subjectId)
+                          .firstOrNull;
+                      final plan = ecs.lessonPlans
+                          .where(
+                            (lp) =>
+                                lp.id == slot.lessonPlanId ||
+                                lp.timetableSlotId == slot.id,
+                          )
+                          .firstOrNull;
+                      final suffix = plan != null ? ' · ${plan.title}' : '';
+                      return ScholaBadge(
+                        label:
+                            '${slot.day} P${slot.period} (${slot.timeRange}): ${subj?.name ?? ''} · ${slot.room}$suffix',
+                        foreground: p.textPrimary,
+                        background: p.surfaceSubtle,
+                        borderColor: p.border,
+                      );
+                    }).toList(),
+                  ),
+              ],
+            );
+          },
+        ),
+        PageWidgetId.learnerEnrollment => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Registration & Confidential Staff Health Note',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: p.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Guardian: ${report.learner.parentName} · ${report.learner.guardianPhone} (${report.learner.enrollmentStatus})',
+              style: TextStyle(fontSize: 13, color: p.textPrimary),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Staff Note: ${report.learner.internalHealthNote}',
+              style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+            ),
+            DynamicFieldReadout(
+              fields: learnerFields,
+              values: report.learner.customFields,
+              role: role,
+            ),
+          ],
+        ),
       },
     );
   }

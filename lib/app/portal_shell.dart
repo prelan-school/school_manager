@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:schola_ecs/features/learners/domain/learner.dart';
 import '../core/ecs/ecs_providers.dart';
+import '../core/i18n/i18n.dart';
 import '../core/ecs/school_entity.dart';
 import '../core/widgets/action_feedback.dart';
 import '../features/auth/data/firebase_auth_repository.dart';
@@ -161,8 +162,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         : widget.currentPath.startsWith(item.path);
   }
 
+  String _tr(String en) => translate(ref.read(langProvider), en);
+
   @override
   Widget build(BuildContext context) {
+    ref.watch(langProvider); // rebuild shell when the language changes
     final p = context.schola;
     final user = ref.watch(currentUserProvider).value;
     final firebaseReady = ref.watch(firebaseReadyProvider);
@@ -377,7 +381,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   const SizedBox(width: 10),
                   Flexible(
                     child: Text(
-                      activeItem.labelFor(role),
+                      _tr(activeItem.labelFor(role)),
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 13.5,
@@ -508,6 +512,31 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   ),
                 ),
               ),
+              Tooltip(
+                message: _tr('Switch language'),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => ref.read(langProvider.notifier).toggle(),
+                  child: Container(
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: p.inputBorder),
+                    ),
+                    child: Text(
+                      ref.read(langProvider) == Lang.en ? 'SW' : 'EN',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               const SizedBox(width: 8),
               if (firebaseReady && user != null && !user.isDemoMode) ...[
                 Tooltip(
@@ -563,7 +592,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         if (isSm) ...[
                           const SizedBox(width: 6),
                           Text(
-                            'Sign Out',
+                            _tr('Sign Out'),
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -782,7 +811,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Text(
-                                    item.labelFor(role),
+                                    _tr(item.labelFor(role)),
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontSize: 13,
@@ -804,7 +833,10 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 3),
                       child: collapsed
-                          ? Tooltip(message: item.labelFor(role), child: tile)
+                          ? Tooltip(
+                              message: _tr(item.labelFor(role)),
+                              child: tile,
+                            )
                           : tile,
                     );
                   }),
@@ -1192,14 +1224,14 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         selectedIndex: parentSelected,
         onDestinationSelected: (idx) =>
             PortalNavigator.go(context, idx == 1 ? '/learners' : '/'),
-        destinations: const [
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            label: 'School Events',
+            icon: const Icon(Icons.home_outlined),
+            label: _tr('School Events'),
           ),
           NavigationDestination(
-            icon: Icon(Icons.people_outline),
-            label: 'Child Details',
+            icon: const Icon(Icons.people_outline),
+            label: _tr('Child Details'),
           ),
         ],
       );

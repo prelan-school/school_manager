@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:schola_ecs/features/assessment_books/domain/assessment_entry.dart';
@@ -7,13 +8,15 @@ import '../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
 import '../../features/class_register/domain/attendance_record.dart';
 import '../../features/lesson_plans/domain/lesson_plan.dart';
 import '../ecs/ecs_seed_data.dart';
+import '../ecs/early_warning.dart';
 import '../ecs/school_entity.dart';
+import '../ecs/snapshot_pseudonymizer.dart';
 
 class AdminAiBriefingCard extends StatefulWidget {
   const AdminAiBriefingCard({
     super.key,
     required this.ecsState,
-    this.apiBaseUrl = '',
+    this.apiBaseUrl = const String.fromEnvironment('API_BASE_URL'),
   });
 
   final SchoolEcsState ecsState;
@@ -175,6 +178,11 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
           )
           .toList(),
       'alertsContext': {
+        'earlyWarningLearners': detectEarlyWarnings(
+          learners: state.learners,
+          assessments: state.assessments,
+          attendanceRecords: state.attendanceRecords,
+        ).map((f) => {'learner': f.learnerName, 'reasons': f.reasons}).toList(),
         'pendingParentDiarySignoffs': pendingDiaries,
         'lowMasteryAssessments': lowMastery,
         'attendanceOrUniformFlags': attendanceIssues,
@@ -306,18 +314,30 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
       _loading = true;
     });
     try {
+      final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (idToken == null) {
+        throw StateError('Not signed in with Firebase; using local digest.');
+      }
+      final pseudo = SnapshotPseudonymizer(
+        widget.ecsState.learners.map((l) => l.name),
+      );
       final uri = Uri.parse('${widget.apiBaseUrl}/api/admin/ai-summary');
       final response = await http.post(
         uri,
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $idToken',
+        },
         body: jsonEncode({
-          'role': 'admin',
-          'snapshot': _buildSnapshot(widget.ecsState),
+          'snapshot': pseudo.pseudonymize(_buildSnapshot(widget.ecsState)),
         }),
       );
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-        final summary = decoded['summary'] as Map<String, dynamic>?;
+        final rawSummary = decoded['summary'];
+        final summary = rawSummary == null
+            ? null
+            : Map<String, dynamic>.from(pseudo.restore(rawSummary) as Map);
         if (summary != null && mounted) {
           setState(() {
             _apiSummary = summary;

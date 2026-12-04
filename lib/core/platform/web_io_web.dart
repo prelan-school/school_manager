@@ -1,0 +1,53 @@
+import 'dart:js_interop';
+import 'package:web/web.dart' as web;
+
+void downloadTextFile(
+  String filename,
+  String text, {
+  String mime = 'text/csv;charset=utf-8',
+}) {
+  final blob = web.Blob([text.toJS].toJS, web.BlobPropertyBag(type: mime));
+  final url = web.URL.createObjectURL(blob);
+  final anchor = web.document.createElement('a') as web.HTMLAnchorElement
+    ..href = url
+    ..download = filename;
+  web.document.body?.append(anchor);
+  anchor.click();
+  anchor.remove();
+  web.URL.revokeObjectURL(url);
+}
+
+/// Opens the browser print dialog for a full HTML document (hidden iframe,
+/// no pop-up blockers). "Save as PDF" there produces a vector PDF.
+void printHtml(String html) {
+  final blob = web.Blob([html.toJS].toJS, web.BlobPropertyBag(type: 'text/html'));
+  final url = web.URL.createObjectURL(blob);
+  final iframe = web.document.createElement('iframe') as web.HTMLIFrameElement
+    ..style.cssText =
+        'position:fixed;right:0;bottom:0;width:0;height:0;border:0;'
+    ..src = url;
+  iframe.onload = (web.Event _) {
+    iframe.contentWindow?.print();
+    Future<void>.delayed(const Duration(seconds: 60), () {
+      iframe.remove();
+      web.URL.revokeObjectURL(url);
+    });
+  }.toJS;
+  web.document.body?.append(iframe);
+}
+
+String? readLocal(String key) {
+  try {
+    return web.window.localStorage.getItem(key);
+  } catch (_) {
+    return null;
+  }
+}
+
+void writeLocal(String key, String value) {
+  try {
+    web.window.localStorage.setItem(key, value);
+  } catch (_) {
+    // storage unavailable
+  }
+}

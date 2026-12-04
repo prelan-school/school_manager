@@ -21,8 +21,9 @@ Future<void> showDiaryEntryDialog({
   }
   var selectedLearnerId = initialLearnerId ?? state.learners.first.id;
   String? selectedTemplateId;
-  String? selectedSubjectId =
-      state.subjects.isNotEmpty ? state.subjects.first.id : null;
+  String? selectedSubjectId = state.subjects.isNotEmpty
+      ? state.subjects.first.id
+      : null;
   String? selectedStrandId;
   String? selectedSubstrandId;
   var selectedCompetency = CbeCurriculumReference.coreCompetencies.first;
@@ -30,11 +31,15 @@ Future<void> showDiaryEntryDialog({
   var selectedPci = CbeCurriculumReference.pertinentContemporaryIssues.first;
 
   final initialStrand = state.strands
-      .where((s) => selectedSubjectId == null || s.subjectId == selectedSubjectId)
+      .where(
+        (s) => selectedSubjectId == null || s.subjectId == selectedSubjectId,
+      )
       .firstOrNull;
   selectedStrandId = initialStrand?.id;
   selectedSubstrandId = state.substrands
-      .where((sub) => selectedStrandId != null && sub.strandId == selectedStrandId)
+      .where(
+        (sub) => selectedStrandId != null && sub.strandId == selectedStrandId,
+      )
       .firstOrNull
       ?.id;
 
@@ -56,10 +61,18 @@ Future<void> showDiaryEntryDialog({
       return StatefulBuilder(
         builder: (ctx, setState) {
           final matchingStrands = state.strands
-              .where((s) => selectedSubjectId == null || s.subjectId == selectedSubjectId)
+              .where(
+                (s) =>
+                    selectedSubjectId == null ||
+                    s.subjectId == selectedSubjectId,
+              )
               .toList();
           final matchingSubstrands = state.substrands
-              .where((sub) => selectedStrandId != null && sub.strandId == selectedStrandId)
+              .where(
+                (sub) =>
+                    selectedStrandId != null &&
+                    sub.strandId == selectedStrandId,
+              )
               .toList();
 
           return AlertDialog(
@@ -76,7 +89,8 @@ Future<void> showDiaryEntryDialog({
                       initialValue: selectedTemplateId,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Load Preexisting KICD CBE Template (Optional)',
+                        labelText:
+                            'Load Preexisting KICD CBE Template (Optional)',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -108,7 +122,9 @@ Future<void> showDiaryEntryDialog({
                           if (tpl == null) {
                             return;
                           }
-                          if (state.subjects.any((s) => s.id == tpl.subjectId)) {
+                          if (state.subjects.any(
+                            (s) => s.id == tpl.subjectId,
+                          )) {
                             selectedSubjectId = tpl.subjectId;
                             final str = state.strands
                                 .where((s) => s.subjectId == selectedSubjectId)
@@ -117,9 +133,11 @@ Future<void> showDiaryEntryDialog({
                             selectedSubstrandId = selectedStrandId == null
                                 ? null
                                 : state.substrands
-                                    .where((sb) => sb.strandId == selectedStrandId)
-                                    .firstOrNull
-                                    ?.id;
+                                      .where(
+                                        (sb) => sb.strandId == selectedStrandId,
+                                      )
+                                      .firstOrNull
+                                      ?.id;
                           }
                           selectedCompetency = tpl.coreCompetency;
                           selectedValue = tpl.coreValue;
@@ -175,7 +193,10 @@ Future<void> showDiaryEntryDialog({
                         const SizedBox(width: 10),
                         Expanded(
                           child: DropdownButtonFormField<String?>(
-                            key: ValueKey(('dd_subj_single', selectedSubjectId)),
+                            key: ValueKey((
+                              'dd_subj_single',
+                              selectedSubjectId,
+                            )),
                             initialValue: selectedSubjectId,
                             isExpanded: true,
                             decoration: const InputDecoration(
@@ -191,7 +212,10 @@ Future<void> showDiaryEntryDialog({
                               ...state.subjects.map(
                                 (s) => DropdownMenuItem<String?>(
                                   value: s.id,
-                                  child: Text(s.name, overflow: TextOverflow.ellipsis),
+                                  child: Text(
+                                    s.name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ),
                             ],
@@ -205,9 +229,12 @@ Future<void> showDiaryEntryDialog({
                                 selectedSubstrandId = selectedStrandId == null
                                     ? null
                                     : state.substrands
-                                        .where((sb) => sb.strandId == selectedStrandId)
-                                        .firstOrNull
-                                        ?.id;
+                                          .where(
+                                            (sb) =>
+                                                sb.strandId == selectedStrandId,
+                                          )
+                                          .firstOrNull
+                                          ?.id;
                               });
                             },
                           ),
@@ -220,8 +247,14 @@ Future<void> showDiaryEntryDialog({
                         children: [
                           Expanded(
                             child: DropdownButtonFormField<String?>(
-                              key: ValueKey(('dd_str_single', selectedStrandId)),
-                              initialValue: matchingStrands.any((s) => s.id == selectedStrandId)
+                              key: ValueKey((
+                                'dd_str_single',
+                                selectedStrandId,
+                              )),
+                              initialValue:
+                                  matchingStrands.any(
+                                    (s) => s.id == selectedStrandId,
+                                  )
                                   ? selectedStrandId
                                   : null,
                               isExpanded: true,
@@ -238,7 +271,10 @@ Future<void> showDiaryEntryDialog({
                                 ...matchingStrands.map(
                                   (s) => DropdownMenuItem<String?>(
                                     value: s.id,
-                                    child: Text('${s.code}: ${s.title}', overflow: TextOverflow.ellipsis),
+                                    child: Text(
+                                      '${s.code}: ${s.title}',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -248,9 +284,9 @@ Future<void> showDiaryEntryDialog({
                                   selectedSubstrandId = v == null
                                       ? null
                                       : state.substrands
-                                          .where((sb) => sb.strandId == v)
-                                          .firstOrNull
-                                          ?.id;
+                                            .where((sb) => sb.strandId == v)
+                                            .firstOrNull
+                                            ?.id;
                                 });
                               },
                             ),
@@ -258,8 +294,14 @@ Future<void> showDiaryEntryDialog({
                           const SizedBox(width: 10),
                           Expanded(
                             child: DropdownButtonFormField<String?>(
-                              key: ValueKey(('dd_sub_single', selectedSubstrandId)),
-                              initialValue: matchingSubstrands.any((s) => s.id == selectedSubstrandId)
+                              key: ValueKey((
+                                'dd_sub_single',
+                                selectedSubstrandId,
+                              )),
+                              initialValue:
+                                  matchingSubstrands.any(
+                                    (s) => s.id == selectedSubstrandId,
+                                  )
                                   ? selectedSubstrandId
                                   : null,
                               isExpanded: true,
@@ -276,11 +318,15 @@ Future<void> showDiaryEntryDialog({
                                 ...matchingSubstrands.map(
                                   (sb) => DropdownMenuItem<String?>(
                                     value: sb.id,
-                                    child: Text('${sb.code}: ${sb.title}', overflow: TextOverflow.ellipsis),
+                                    child: Text(
+                                      '${sb.code}: ${sb.title}',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ),
                               ],
-                              onChanged: (v) => setState(() => selectedSubstrandId = v),
+                              onChanged: (v) =>
+                                  setState(() => selectedSubstrandId = v),
                             ),
                           ),
                         ],
@@ -327,7 +373,10 @@ Future<void> showDiaryEntryDialog({
                                 .map(
                                   (v) => DropdownMenuItem(
                                     value: v,
-                                    child: Text(v, overflow: TextOverflow.ellipsis),
+                                    child: Text(
+                                      v,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 )
                                 .toList(),
@@ -349,11 +398,15 @@ Future<void> showDiaryEntryDialog({
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
-                            items: CbeCurriculumReference.pertinentContemporaryIssues
+                            items: CbeCurriculumReference
+                                .pertinentContemporaryIssues
                                 .map(
                                   (p) => DropdownMenuItem(
                                     value: p,
-                                    child: Text(p, overflow: TextOverflow.ellipsis),
+                                    child: Text(
+                                      p,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 )
                                 .toList(),
@@ -404,7 +457,10 @@ Future<void> showDiaryEntryDialog({
                       const SizedBox(height: 8),
                       Text(
                         error!,
-                        style: TextStyle(color: ctx.schola.danger, fontSize: 12),
+                        style: TextStyle(
+                          color: ctx.schola.danger,
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ],
@@ -413,7 +469,9 @@ Future<void> showDiaryEntryDialog({
             ),
             actions: [
               TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
+                onPressed: isSubmitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
@@ -421,7 +479,9 @@ Future<void> showDiaryEntryDialog({
                     ? null
                     : () async {
                         if (hwCtrl.text.trim().isEmpty) {
-                          setState(() => error = 'Homework summary is required.');
+                          setState(
+                            () => error = 'Homework summary is required.',
+                          );
                           return;
                         }
                         setState(() {
@@ -429,8 +489,12 @@ Future<void> showDiaryEntryDialog({
                           isSubmitting = true;
                         });
                         try {
-                          final learner = state.learners.firstWhere((l) => l.id == selectedLearnerId);
-                          await ref.read(schoolEcsProvider.notifier).addDiaryEntry(
+                          final learner = state.learners.firstWhere(
+                            (l) => l.id == selectedLearnerId,
+                          );
+                          await ref
+                              .read(schoolEcsProvider.notifier)
+                              .addDiaryEntry(
                                 DiaryEntryEntity(
                                   id: 'dry_${DateTime.now().millisecondsSinceEpoch}',
                                   learnerId: learner.id,
@@ -449,7 +513,9 @@ Future<void> showDiaryEntryDialog({
                                       : null,
                                   teacherNote: noteCtrl.text.trim(),
                                   parentAcknowledged: false,
-                                  customFields: Map<String, dynamic>.from(customValues),
+                                  customFields: Map<String, dynamic>.from(
+                                    customValues,
+                                  ),
                                 ),
                               );
                           if (dialogCtx.mounted) {
@@ -459,7 +525,8 @@ Future<void> showDiaryEntryDialog({
                             showActionSnackBar(
                               context,
                               kind: ActionFeedbackKind.success,
-                              message: 'CBE diary entry logged for ${learner.name}.',
+                              message:
+                                  'CBE diary entry logged for ${learner.name}.',
                             );
                           }
                         } catch (e) {
@@ -469,7 +536,9 @@ Future<void> showDiaryEntryDialog({
                           });
                         }
                       },
-                child: Text(isSubmitting ? 'Publishing...' : 'Publish Diary Entry'),
+                child: Text(
+                  isSubmitting ? 'Publishing...' : 'Publish Diary Entry',
+                ),
               ),
             ],
           );
@@ -526,7 +595,10 @@ Future<void> showAddDiaryFieldDialog({
                           .map(
                             (t) => DropdownMenuItem(
                               value: t,
-                              child: Text(t.key, overflow: TextOverflow.ellipsis),
+                              child: Text(
+                                t.key,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           )
                           .toList(),
@@ -538,36 +610,45 @@ Future<void> showAddDiaryFieldDialog({
                         }
                       },
                     ),
-                  if (fieldType == DynamicFieldType.select) ...[
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: optsCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Options (comma-separated)',
-                        border: OutlineInputBorder(),
-                        isDense: true,
+                    if (fieldType == DynamicFieldType.select) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: optsCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Options (comma-separated)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
                       ),
+                    ],
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Visible in Parent Portal',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      value: parentVisible,
+                      onChanged: (v) =>
+                          setState(() => parentVisible = v ?? true),
                     ),
-                  ],
-                  const SizedBox(height: 8),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Visible in Parent Portal', style: TextStyle(fontSize: 13)),
-                    value: parentVisible,
-                    onChanged: (v) => setState(() => parentVisible = v ?? true),
-                  ),
-                  if (error != null)
-                    Text(
-                      error!,
-                      style: TextStyle(color: ctx.schola.danger, fontSize: 12),
-                    ),
+                    if (error != null)
+                      Text(
+                        error!,
+                        style: TextStyle(
+                          color: ctx.schola.danger,
+                          fontSize: 12,
+                        ),
+                      ),
                   ],
                 ),
               ),
             ),
             actions: [
               TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
+                onPressed: isSubmitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
@@ -585,7 +666,9 @@ Future<void> showAddDiaryFieldDialog({
                         });
                         try {
                           final fieldLabel = labelCtrl.text.trim();
-                          await ref.read(schoolEcsProvider.notifier).registerDynamicField(
+                          await ref
+                              .read(schoolEcsProvider.notifier)
+                              .registerDynamicField(
                                 DynamicFieldDefinition(
                                   id: 'fld_${DateTime.now().millisecondsSinceEpoch}',
                                   targetEntityType: EntityType.diaryEntry,
@@ -594,15 +677,25 @@ Future<void> showAddDiaryFieldDialog({
                                   fieldType: fieldType,
                                   options: fieldType == DynamicFieldType.select
                                       ? optsCtrl.text
-                                          .split(',')
-                                          .map((e) => e.trim())
-                                          .where((e) => e.isNotEmpty)
-                                          .toList()
+                                            .split(',')
+                                            .map((e) => e.trim())
+                                            .where((e) => e.isNotEmpty)
+                                            .toList()
                                       : const [],
                                   visibleTo: parentVisible
-                                      ? const [PortalRole.admin, PortalRole.teacher, PortalRole.parent]
-                                      : const [PortalRole.admin, PortalRole.teacher],
-                                  editableBy: const [PortalRole.admin, PortalRole.teacher],
+                                      ? const [
+                                          PortalRole.admin,
+                                          PortalRole.teacher,
+                                          PortalRole.parent,
+                                        ]
+                                      : const [
+                                          PortalRole.admin,
+                                          PortalRole.teacher,
+                                        ],
+                                  editableBy: const [
+                                    PortalRole.admin,
+                                    PortalRole.teacher,
+                                  ],
                                   description: 'Custom diary field',
                                 ),
                               );
@@ -613,7 +706,8 @@ Future<void> showAddDiaryFieldDialog({
                             showActionSnackBar(
                               context,
                               kind: ActionFeedbackKind.success,
-                              message: 'Custom diary field "$fieldLabel" added.',
+                              message:
+                                  'Custom diary field "$fieldLabel" added.',
                             );
                           }
                         } catch (e) {
@@ -645,8 +739,9 @@ Future<void> showBroadcastDiaryDialog({
   }
   var selectedClassroomId = state.classrooms.first.id;
   String? selectedTemplateId;
-  String? selectedSubjectId =
-      state.subjects.isNotEmpty ? state.subjects.first.id : null;
+  String? selectedSubjectId = state.subjects.isNotEmpty
+      ? state.subjects.first.id
+      : null;
   String? selectedStrandId;
   String? selectedSubstrandId;
   var selectedCompetency = CbeCurriculumReference.coreCompetencies.first;
@@ -654,17 +749,19 @@ Future<void> showBroadcastDiaryDialog({
   var selectedPci = CbeCurriculumReference.pertinentContemporaryIssues.first;
 
   final initialStrand = state.strands
-      .where((s) =>
-          (selectedSubjectId == null || s.subjectId == selectedSubjectId) &&
-          s.classroomId == selectedClassroomId)
+      .where(
+        (s) =>
+            (selectedSubjectId == null || s.subjectId == selectedSubjectId) &&
+            s.classroomId == selectedClassroomId,
+      )
       .firstOrNull;
   selectedStrandId = initialStrand?.id;
   selectedSubstrandId = selectedStrandId == null
       ? null
       : state.substrands
-          .where((sb) => sb.strandId == selectedStrandId)
-          .firstOrNull
-          ?.id;
+            .where((sb) => sb.strandId == selectedStrandId)
+            .firstOrNull
+            ?.id;
 
   final dateCtrl = TextEditingController(text: '2026-11-25');
   final hwCtrl = TextEditingController();
@@ -687,10 +784,17 @@ Future<void> showBroadcastDiaryDialog({
               .where((l) => l.classroomId == selectedClassroomId)
               .length;
           final matchingStrands = state.strands
-              .where((s) => selectedSubjectId == null || s.subjectId == selectedSubjectId)
+              .where(
+                (s) =>
+                    selectedSubjectId == null ||
+                    s.subjectId == selectedSubjectId,
+              )
               .toList();
           final matchingSubstrands = state.substrands
-              .where((sb) => selectedStrandId != null && sb.strandId == selectedStrandId)
+              .where(
+                (sb) =>
+                    selectedStrandId != null && sb.strandId == selectedStrandId,
+              )
               .toList();
 
           return AlertDialog(
@@ -707,7 +811,8 @@ Future<void> showBroadcastDiaryDialog({
                       initialValue: selectedTemplateId,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Load Preexisting KICD CBE Template (Optional)',
+                        labelText:
+                            'Load Preexisting KICD CBE Template (Optional)',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -739,7 +844,9 @@ Future<void> showBroadcastDiaryDialog({
                           if (tpl == null) {
                             return;
                           }
-                          if (state.subjects.any((s) => s.id == tpl.subjectId)) {
+                          if (state.subjects.any(
+                            (s) => s.id == tpl.subjectId,
+                          )) {
                             selectedSubjectId = tpl.subjectId;
                             final str = state.strands
                                 .where((s) => s.subjectId == selectedSubjectId)
@@ -748,9 +855,11 @@ Future<void> showBroadcastDiaryDialog({
                             selectedSubstrandId = selectedStrandId == null
                                 ? null
                                 : state.substrands
-                                    .where((sb) => sb.strandId == selectedStrandId)
-                                    .firstOrNull
-                                    ?.id;
+                                      .where(
+                                        (sb) => sb.strandId == selectedStrandId,
+                                      )
+                                      .firstOrNull
+                                      ?.id;
                           }
                           selectedCompetency = tpl.coreCompetency;
                           selectedValue = tpl.coreValue;
@@ -775,7 +884,10 @@ Future<void> showBroadcastDiaryDialog({
                           .map(
                             (c) => DropdownMenuItem(
                               value: c.id,
-                              child: Text(c.name, overflow: TextOverflow.ellipsis),
+                              child: Text(
+                                c.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           )
                           .toList(),
@@ -790,7 +902,10 @@ Future<void> showBroadcastDiaryDialog({
                     const SizedBox(height: 6),
                     Text(
                       'Will publish one CBE diary log to $targetCount learner${targetCount == 1 ? '' : 's'} in this class.',
-                      style: TextStyle(fontSize: 12, color: ctx.schola.textMuted),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: ctx.schola.textMuted,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     Row(
@@ -824,7 +939,10 @@ Future<void> showBroadcastDiaryDialog({
                               ...state.subjects.map(
                                 (s) => DropdownMenuItem<String?>(
                                   value: s.id,
-                                  child: Text(s.name, overflow: TextOverflow.ellipsis),
+                                  child: Text(
+                                    s.name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ),
                             ],
@@ -838,9 +956,12 @@ Future<void> showBroadcastDiaryDialog({
                                 selectedSubstrandId = selectedStrandId == null
                                     ? null
                                     : state.substrands
-                                        .where((sb) => sb.strandId == selectedStrandId)
-                                        .firstOrNull
-                                        ?.id;
+                                          .where(
+                                            (sb) =>
+                                                sb.strandId == selectedStrandId,
+                                          )
+                                          .firstOrNull
+                                          ?.id;
                               });
                             },
                           ),
@@ -854,7 +975,10 @@ Future<void> showBroadcastDiaryDialog({
                           Expanded(
                             child: DropdownButtonFormField<String?>(
                               key: ValueKey(('dd_str_bc', selectedStrandId)),
-                              initialValue: matchingStrands.any((s) => s.id == selectedStrandId)
+                              initialValue:
+                                  matchingStrands.any(
+                                    (s) => s.id == selectedStrandId,
+                                  )
                                   ? selectedStrandId
                                   : null,
                               isExpanded: true,
@@ -871,7 +995,10 @@ Future<void> showBroadcastDiaryDialog({
                                 ...matchingStrands.map(
                                   (s) => DropdownMenuItem<String?>(
                                     value: s.id,
-                                    child: Text('${s.code}: ${s.title}', overflow: TextOverflow.ellipsis),
+                                    child: Text(
+                                      '${s.code}: ${s.title}',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -881,9 +1008,9 @@ Future<void> showBroadcastDiaryDialog({
                                   selectedSubstrandId = v == null
                                       ? null
                                       : state.substrands
-                                          .where((sb) => sb.strandId == v)
-                                          .firstOrNull
-                                          ?.id;
+                                            .where((sb) => sb.strandId == v)
+                                            .firstOrNull
+                                            ?.id;
                                 });
                               },
                             ),
@@ -892,7 +1019,10 @@ Future<void> showBroadcastDiaryDialog({
                           Expanded(
                             child: DropdownButtonFormField<String?>(
                               key: ValueKey(('dd_sub_bc', selectedSubstrandId)),
-                              initialValue: matchingSubstrands.any((s) => s.id == selectedSubstrandId)
+                              initialValue:
+                                  matchingSubstrands.any(
+                                    (s) => s.id == selectedSubstrandId,
+                                  )
                                   ? selectedSubstrandId
                                   : null,
                               isExpanded: true,
@@ -909,11 +1039,15 @@ Future<void> showBroadcastDiaryDialog({
                                 ...matchingSubstrands.map(
                                   (sb) => DropdownMenuItem<String?>(
                                     value: sb.id,
-                                    child: Text('${sb.code}: ${sb.title}', overflow: TextOverflow.ellipsis),
+                                    child: Text(
+                                      '${sb.code}: ${sb.title}',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ),
                               ],
-                              onChanged: (v) => setState(() => selectedSubstrandId = v),
+                              onChanged: (v) =>
+                                  setState(() => selectedSubstrandId = v),
                             ),
                           ),
                         ],
@@ -960,7 +1094,10 @@ Future<void> showBroadcastDiaryDialog({
                                 .map(
                                   (v) => DropdownMenuItem(
                                     value: v,
-                                    child: Text(v, overflow: TextOverflow.ellipsis),
+                                    child: Text(
+                                      v,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 )
                                 .toList(),
@@ -982,11 +1119,15 @@ Future<void> showBroadcastDiaryDialog({
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
-                            items: CbeCurriculumReference.pertinentContemporaryIssues
+                            items: CbeCurriculumReference
+                                .pertinentContemporaryIssues
                                 .map(
                                   (p) => DropdownMenuItem(
                                     value: p,
-                                    child: Text(p, overflow: TextOverflow.ellipsis),
+                                    child: Text(
+                                      p,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 )
                                 .toList(),
@@ -1037,7 +1178,10 @@ Future<void> showBroadcastDiaryDialog({
                       const SizedBox(height: 8),
                       Text(
                         error!,
-                        style: TextStyle(color: ctx.schola.danger, fontSize: 12),
+                        style: TextStyle(
+                          color: ctx.schola.danger,
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ],
@@ -1046,7 +1190,9 @@ Future<void> showBroadcastDiaryDialog({
             ),
             actions: [
               TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
+                onPressed: isSubmitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
@@ -1054,7 +1200,9 @@ Future<void> showBroadcastDiaryDialog({
                     ? null
                     : () async {
                         if (hwCtrl.text.trim().isEmpty) {
-                          setState(() => error = 'Homework summary is required.');
+                          setState(
+                            () => error = 'Homework summary is required.',
+                          );
                           return;
                         }
                         setState(() {
@@ -1086,7 +1234,8 @@ Future<void> showBroadcastDiaryDialog({
                             showActionSnackBar(
                               context,
                               kind: ActionFeedbackKind.success,
-                              message: 'CBE broadcast published to $count learners.',
+                              message:
+                                  'CBE broadcast published to $count learners.',
                             );
                           }
                         } catch (e) {
@@ -1096,7 +1245,11 @@ Future<void> showBroadcastDiaryDialog({
                           });
                         }
                       },
-                child: Text(isSubmitting ? 'Publishing...' : 'Publish to $targetCount Learners'),
+                child: Text(
+                  isSubmitting
+                      ? 'Publishing...'
+                      : 'Publish to $targetCount Learners',
+                ),
               ),
             ],
           );
