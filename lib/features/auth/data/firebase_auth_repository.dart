@@ -572,7 +572,8 @@ class FirebaseAuthRepository implements AuthRepository {
     required List<String> linkedLearnerIds,
     String? invitedBy,
     String starterPassword = defaultSeedPassword,
-    bool sendResetLink = false,
+    // Setup email is sent automatically; pass false only to suppress it.
+    bool sendResetLink = true,
   }) async {
     final normalizedEmail = email.trim().toLowerCase();
     final trimmedName = displayName.trim();

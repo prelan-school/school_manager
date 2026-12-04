@@ -41,11 +41,9 @@ Future<bool> initializeScholaFirebase() async {
     if (kIsWeb) {
       try {
         final uri = Uri.base.resolve('/__/firebase/init.json');
-
         final response = await http
             .get(uri)
             .timeout(const Duration(seconds: 5));
-
         if (response.statusCode == 200 &&
             response.body.trimLeft().startsWith('{')) {
           final jsonMap = jsonDecode(response.body);

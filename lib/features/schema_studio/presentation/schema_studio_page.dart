@@ -26,7 +26,6 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     final nameCtrl = TextEditingController(text: existing?.displayName ?? '');
     final starterPassCtrl = TextEditingController(text: defaultSeedPassword);
     var obscureStarterPass = false;
-    var sendResetLink = false;
     var role = existing?.role ?? PortalRole.parent;
     var teacherId =
         existing?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara';
@@ -92,20 +91,11 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                       ),
                       if (firebaseReady) ...[
                         const SizedBox(height: 4),
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          value: sendResetLink,
-                          onChanged: (checked) => setModalState(
-                            () => sendResetLink = checked ?? false,
-                          ),
-                          title: Text(
-                            'Also attempt to email a password reset link (optional)',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: p.textSecondary,
-                            ),
+                        Text(
+                          'A password setup email will be sent to this address as soon as you register the account, so they can set their own password and sign in.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: p.textSecondary,
                           ),
                         ),
                       ],
@@ -272,22 +262,21 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                               ? linkedIds.toList()
                               : const [],
                           starterPassword: starterPassword,
-                          sendResetLink: sendResetLink,
                         );
                         if (res.alreadyExistsInAuth) {
                           feedbackMessage = res.linkError != null
-                              ? 'Updated invite for ${emailCtrl.text.trim()} (existing login); reset email failed (${res.linkError}).'
-                              : 'Registered role invite for ${emailCtrl.text.trim()}. They can sign in with their existing password.';
+                              ? 'Updated invite for ${emailCtrl.text.trim()} (existing login); the password email could not be sent (${res.linkError}).'
+                              : 'Registered role invite for ${emailCtrl.text.trim()} and emailed them a password link.';
                           if (res.linkError != null) {
                             feedbackKind = ActionFeedbackKind.warning;
                           }
                         } else if (res.linkError != null) {
                           feedbackMessage =
-                              'Registered ${emailCtrl.text.trim()} with starter password $starterPassword. Optional reset email failed.';
+                              'Registered ${emailCtrl.text.trim()}, but the setup email could not be sent. Share the starter password $starterPassword instead.';
                           feedbackKind = ActionFeedbackKind.warning;
                         } else if (res.linkSent) {
                           feedbackMessage =
-                              'Registered ${emailCtrl.text.trim()} with starter password $starterPassword and requested a reset link.';
+                              'Registered ${emailCtrl.text.trim()} and emailed them a link to set their password and sign in.';
                         } else {
                           feedbackMessage =
                               'Registered ${emailCtrl.text.trim()} with starter password $starterPassword.';
