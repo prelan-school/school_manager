@@ -379,301 +379,283 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 10),
           child: Row(
-            mainAxisSize: MainAxisSize.max,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Flexible(
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    if (!showPersistentSidebar) ...[
-                      IconButton(
-                        tooltip: 'Open Navigation Menu',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () =>
-                            _scaffoldKey.currentState?.openDrawer(),
-                        icon: Icon(Icons.menu, size: 20, color: p.textPrimary),
-                      ),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => PortalNavigator.go(context, '/'),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 26,
-                              height: 26,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF1D4ED8),
-                                borderRadius: BorderRadius.circular(7),
-                              ),
-                              child: const Icon(
-                                Icons.school_outlined,
-                                color: Colors.white,
-                                size: 15,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Schola',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                          ],
+              if (!showPersistentSidebar) ...[
+                IconButton(
+                  tooltip: 'Open Navigation Menu',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                  icon: Icon(Icons.menu, size: 20, color: p.textPrimary),
+                ),
+                const SizedBox(width: 6),
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => PortalNavigator.go(context, '/'),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1D4ED8),
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: const Icon(
+                          Icons.school_outlined,
+                          color: Colors.white,
+                          size: 15,
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Schola',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isSm) ...[
+                  const SizedBox(width: 10),
+                  Text('/', style: TextStyle(color: p.textMuted)),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      _tr(activeItem.labelFor(role)),
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ] else ...[
+                IconButton(
+                  tooltip: _sidebarCollapsed
+                      ? 'Expand Sidebar'
+                      : 'Collapse Sidebar',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () =>
+                      setState(() => _sidebarCollapsed = !_sidebarCollapsed),
+                  icon: Icon(
+                    _sidebarCollapsed
+                        ? Icons.menu_open
+                        : Icons.view_sidebar_outlined,
+                    size: 19,
+                    color: p.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  activeItem.group.label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: p.textMuted,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(Icons.chevron_right, size: 16, color: p.textMuted),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    activeItem.labelFor(role),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+              const Spacer(),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _showQuickJumpDialog(context),
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isSm ? 12 : 9,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.max,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    spacing: 20,
+                    children: [
+                      Icon(Icons.search, size: 15, color: p.textMuted),
                       if (isSm) ...[
-                        const SizedBox(width: 10),
-                        Text('/', style: TextStyle(color: p.textMuted)),
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: Text(
-                            _tr(activeItem.labelFor(role)),
-                            overflow: TextOverflow.ellipsis,
+                        const SizedBox(width: 6),
+                        Text(
+                          'Quick Jump',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Ctrl K',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                            color: p.textMuted,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              Tooltip(
+                message: isDark
+                    ? 'Switch to Light Mode'
+                    : 'Switch to Dark Mode',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () {
+                    final nextDark = !isDark;
+                    ref.read(themeModeProvider.notifier).state = nextDark
+                        ? ThemeMode.dark
+                        : ThemeMode.light;
+
+                    // showActionSnackBar(
+                    //   context,
+                    //   kind: ActionFeedbackKind.info,
+                    //   duration: const Duration(seconds: 2),
+                    //   message: nextDark
+                    //       ? 'Switched to Dark Mode.'
+                    //       : 'Switched to Light Mode.',
+                    // );
+                  },
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: p.inputBorder),
+                    ),
+                    child: Icon(
+                      isDark
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
+                      size: 17,
+                      color: isDark ? const Color(0xFFF59E0B) : p.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+              // Tooltip(
+              //   message: _tr('Switch language'),
+              //   child: InkWell(
+              //     borderRadius: BorderRadius.circular(8),
+              //     onTap: () => ref.read(langProvider.notifier).toggle(),
+              //     child: Container(
+              //       height: 36,
+              //       padding: const EdgeInsets.symmetric(horizontal: 10),
+              //       alignment: Alignment.center,
+              //       decoration: BoxDecoration(
+              //         color: p.surface,
+              //         borderRadius: BorderRadius.circular(8),
+              //         border: Border.all(color: p.inputBorder),
+              //       ),
+              //       child: Text(
+              //         ref.read(langProvider) == Lang.en ? 'SW' : 'EN',
+              //         style: TextStyle(
+              //           fontSize: 12,
+              //           fontWeight: FontWeight.w700,
+              //           color: p.textSecondary,
+              //         ),
+              //       ),
+              //     ),
+              //   ),
+              // ),
+              const SizedBox(width: 8),
+              if (firebaseReady && user != null && !user.isDemoMode) ...[
+                Tooltip(
+                  message: 'Update Password',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _showChangePasswordDialog(context),
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: p.surface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: p.inputBorder),
+                      ),
+                      child: Icon(
+                        Icons.key_outlined,
+                        size: 17,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              if (user != null)
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () async {
+                    ref.read(demoSessionProvider.notifier).state = null;
+                    if (firebaseReady && !user.isDemoMode) {
+                      await FirebaseAuthRepository(
+                        ref.read(activeFirebaseAuthProvider),
+                        ref.read(activeFirestoreProvider),
+                      ).signOut();
+                    }
+                    if (context.mounted) {
+                      PortalNavigator.go(context, '/login');
+                    }
+                  },
+                  child: Container(
+                    height: 36,
+                    padding: EdgeInsets.symmetric(horizontal: isSm ? 12 : 10),
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: p.inputBorder),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.logout, size: 15, color: p.textSecondary),
+                        if (isSm) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            _tr('Sign Out'),
                             style: TextStyle(
-                              fontSize: 13.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: p.textSecondary,
                             ),
                           ),
-                        ),
+                        ],
                       ],
-                    ] else ...[
-                      IconButton(
-                        tooltip: _sidebarCollapsed
-                            ? 'Expand Sidebar'
-                            : 'Collapse Sidebar',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => setState(
-                          () => _sidebarCollapsed = !_sidebarCollapsed,
-                        ),
-                        icon: Icon(
-                          _sidebarCollapsed
-                              ? Icons.menu_open
-                              : Icons.view_sidebar_outlined,
-                          size: 19,
-                          color: p.textSecondary,
-                        ),
-                      ),
-                      Text(
-                        activeItem.group.label,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: p.textMuted,
-                        ),
-                      ),
-                      Icon(Icons.chevron_right, size: 16, color: p.textMuted),
-                      Flexible(
-                        child: Text(
-                          activeItem.labelFor(role),
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              Flexible(
-                child: Row(
-                  spacing: 12,
-                  children: [
-                    InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => _showQuickJumpDialog(context),
-                      child: Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: isSm ? 12 : 9,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.surfaceSubtle,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: p.border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.max,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          spacing: 20,
-                          children: [
-                            Icon(Icons.search, size: 15, color: p.textMuted),
-                            if (isSm) ...[
-                              Text(
-                                'Quick Jump',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: p.textSecondary,
-                                ),
-                              ),
-                              Text(
-                                'Ctrl K',
-                                style: TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 11,
-                                  color: p.textMuted,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
                     ),
-                    Tooltip(
-                      message: isDark
-                          ? 'Switch to Light Mode'
-                          : 'Switch to Dark Mode',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () {
-                          final nextDark = !isDark;
-                          ref.read(themeModeProvider.notifier).state = nextDark
-                              ? ThemeMode.dark
-                              : ThemeMode.light;
-
-                          // showActionSnackBar(
-                          //   context,
-                          //   kind: ActionFeedbackKind.info,
-                          //   duration: const Duration(seconds: 2),
-                          //   message: nextDark
-                          //       ? 'Switched to Dark Mode.'
-                          //       : 'Switched to Light Mode.',
-                          // );
-                        },
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: p.surface,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: p.inputBorder),
-                          ),
-                          child: Icon(
-                            isDark
-                                ? Icons.light_mode_outlined
-                                : Icons.dark_mode_outlined,
-                            size: 17,
-                            color: isDark
-                                ? const Color(0xFFF59E0B)
-                                : p.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                    // Tooltip(
-                    //   message: _tr('Switch language'),
-                    //   child: InkWell(
-                    //     borderRadius: BorderRadius.circular(8),
-                    //     onTap: () => ref.read(langProvider.notifier).toggle(),
-                    //     child: Container(
-                    //       height: 36,
-                    //       padding: const EdgeInsets.symmetric(horizontal: 10),
-                    //       alignment: Alignment.center,
-                    //       decoration: BoxDecoration(
-                    //         color: p.surface,
-                    //         borderRadius: BorderRadius.circular(8),
-                    //         border: Border.all(color: p.inputBorder),
-                    //       ),
-                    //       child: Text(
-                    //         ref.read(langProvider) == Lang.en ? 'SW' : 'EN',
-                    //         style: TextStyle(
-                    //           fontSize: 12,
-                    //           fontWeight: FontWeight.w700,
-                    //           color: p.textSecondary,
-                    //         ),
-                    //       ),
-                    //     ),
-                    //   ),
-                    // ),
-
-                    if (firebaseReady && user != null && !user.isDemoMode) ...[
-                      Tooltip(
-                        message: 'Update Password',
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () => _showChangePasswordDialog(context),
-                          child: Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: p.surface,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: p.inputBorder),
-                            ),
-                            child: Icon(
-                              Icons.key_outlined,
-                              size: 17,
-                              color: p.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (user != null)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () async {
-                          ref.read(demoSessionProvider.notifier).state = null;
-                          if (firebaseReady && !user.isDemoMode) {
-                            await FirebaseAuthRepository(
-                              ref.read(activeFirebaseAuthProvider),
-                              ref.read(activeFirestoreProvider),
-                            ).signOut();
-                          }
-                          if (context.mounted) {
-                            PortalNavigator.go(context, '/login');
-                          }
-                        },
-                        child: Container(
-                          height: 36,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: isSm ? 12 : 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: p.surface,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: p.inputBorder),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.logout,
-                                size: 15,
-                                color: p.textSecondary,
-                              ),
-                              if (isSm) ...[
-                                const SizedBox(width: 6),
-                                Text(
-                                  _tr('Sign Out'),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: p.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      )
-                    else
-                      FilledButton.icon(
-                        onPressed: () => PortalNavigator.go(context, '/login'),
-                        icon: const Icon(Icons.login, size: 15),
-                        label: const Text('Sign In'),
-                      ),
-                  ],
+                  ),
+                )
+              else
+                FilledButton.icon(
+                  onPressed: () => PortalNavigator.go(context, '/login'),
+                  icon: const Icon(Icons.login, size: 15),
+                  label: const Text('Sign In'),
                 ),
-              ),
             ],
           ),
         ),
