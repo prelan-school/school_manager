@@ -72,6 +72,7 @@ Future<bool> initializeScholaFirebase() async {
                   storageBucket: storageBucket.isEmpty ? null : storageBucket,
                 ),
               );
+
               return true;
             }
           }
