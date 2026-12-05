@@ -2,14 +2,23 @@ import 'dart:math' show Random;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
+import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
+import '../../../core/utils/auth_errors.dart';
+import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../auth/domain/auth_user.dart';
 
+/// `fields` = custom fields & learner page layout; `users` = register staff,
+/// parents and admins and link guardians to learners ("Users & Access").
+enum SchemaStudioView { fields, users }
+
 class SchemaStudioPage extends ConsumerStatefulWidget {
-  const SchemaStudioPage({super.key});
+  const SchemaStudioPage({super.key, this.view = SchemaStudioView.fields});
+
+  final SchemaStudioView view;
 
   @override
   ConsumerState<SchemaStudioPage> createState() => _SchemaStudioPageState();
@@ -19,6 +28,61 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
   EntityType? _filterEntityType;
   bool _showArchived = false;
   bool _seeding = false;
+
+  Future<void> _importStaff() async {
+    final firebaseReady = ref.read(firebaseReadyProvider);
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    await showCsvImportDialog(
+      context: context,
+      title: 'Import Teachers (CSV)',
+      subtitle: firebaseReady
+          ? 'Columns: name, email; optional: subjects (separate several with ;). Each teacher is registered and emailed a link to set their password.'
+          : 'Columns: name, email; optional: subjects (separate several with ;). Demo mode: teacher records are created but no emails are sent.',
+      noun: 'teacher',
+      templateCsv: staffCsvTemplate,
+      templateFileName: 'teachers-template.csv',
+      onImport: (csv) async {
+        final ecs = ref.read(schoolEcsProvider);
+        final existing = (ref.read(allUsersStreamProvider).value ?? const [])
+            .map((u) => u.email)
+            .toSet();
+        final plan = planStaffImport(ecs, csv, existingEmails: existing);
+        final errors = [...plan.errors];
+        var imported = 0;
+        final repo = firebaseReady
+            ? FirebaseAuthRepository(
+                ref.read(activeFirebaseAuthProvider),
+                ref.read(activeFirestoreProvider),
+              )
+            : null;
+        for (final row in plan.rows) {
+          final t = row.teacher;
+          try {
+            if (repo != null) {
+              // Creates the login, writes the user record and emails the
+              // password-setup link (sendResetLink defaults to true).
+              final res = await repo.registerInvitedUserByAdmin(
+                email: t.email,
+                displayName: t.name,
+                role: PortalRole.teacher,
+                teacherId: t.id,
+                linkedLearnerIds: const [],
+                starterPassword: _generateOneTimePassword(),
+              );
+              if (res.linkError != null) {
+                errors.add('${t.email}: registered, but the setup email failed (${res.linkError}). Use the reset-link button on their row.');
+              }
+            }
+            await notifier.upsertTeacher(t);
+            imported++;
+          } catch (e) {
+            errors.add('${t.email}: $e');
+          }
+        }
+        return CsvImportOutcome(imported, errors);
+      },
+    );
+  }
 
   Future<void> _openUserLinkDialog({AuthUser? existing}) async {
     final ecs = ref.read(schoolEcsProvider);
@@ -250,6 +314,49 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                     );
                     return;
                   }
+                  // Lock-out guard: never demote the last administrator.
+                  if (existing != null &&
+                      existing.role == PortalRole.admin &&
+                      role != PortalRole.admin) {
+                    final users = ref.read(allUsersStreamProvider).value ??
+                        const <AuthUser>[];
+                    final hasOtherAdmin = users.any(
+                      (u) => u.uid != existing.uid && u.role == PortalRole.admin,
+                    );
+                    if (!hasOtherAdmin) {
+                      setModalState(
+                        () => error =
+                            'At least one administrator account must remain. Promote another admin first.',
+                      );
+                      return;
+                    }
+                  }
+                  // Already registered: send a fresh setup email instead of a dead end.
+                  if (existing == null && firebaseReady) {
+                    final typed = emailCtrl.text.trim().toLowerCase();
+                    final users = ref.read(allUsersStreamProvider).value ??
+                        const <AuthUser>[];
+                    if (users.any((u) => u.email.toLowerCase() == typed)) {
+                      try {
+                        await FirebaseAuthRepository(
+                          ref.read(activeFirebaseAuthProvider),
+                          ref.read(activeFirestoreProvider),
+                        ).sendPasswordResetEmail(typed);
+                        if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                        if (mounted) {
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.success,
+                            message:
+                                '$typed was already registered, so a fresh password setup email was sent.',
+                          );
+                        }
+                      } catch (e) {
+                        setModalState(() => error = describeAuthEmailError(e));
+                      }
+                      return;
+                    }
+                  }
                   try {
                     String feedbackMessage =
                         'Saved user & guardian links for ${emailCtrl.text.trim()}.';
@@ -281,8 +388,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                           }
                         } else if (res.linkError != null) {
                           feedbackMessage =
-                              'Registered ${emailCtrl.text.trim()}, but the setup email could not be sent. Use "Reset Link" on their row to resend it.';
-                          feedbackKind = ActionFeedbackKind.warning;
+                              'Registered ${emailCtrl.text.trim()}, but the setup email could not be sent (${res.linkError}). Use "Reset Link" on their row to resend it.';
+                          feedbackKind = ActionFeedbackKind.error;
                         } else if (res.linkSent) {
                           feedbackMessage =
                               'Registered ${emailCtrl.text.trim()} and emailed them a link to set their password and sign in.';
@@ -625,6 +732,9 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     final sortedWidgets = [...ecs.pageWidgets]
       ..sort((a, b) => a.order.compareTo(b.order));
 
+    final showUsers = widget.view == SchemaStudioView.users;
+    final showFields = !showUsers;
+
     return ScholaPageContainer(
       children: [
         if (ecs.syncError != null) ...[
@@ -641,12 +751,15 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
           const SizedBox(height: 12),
         ],
         ScholaSectionHeader(
-          title: 'Custom Fields, Layout & Users',
-          subtitle: isAdmin
-              ? 'Manage custom field schemas, archived fields, learner page widgets, and guardian account links.'
-              : 'Read-only directory of custom fields and learner page widgets.',
+          title: showUsers ? 'Users & Access' : 'Custom Fields & Terms',
+          subtitle: showUsers
+              ? 'Register administrators, teachers and parents, link guardians to their children, and resend password setup emails.'
+              : (isAdmin
+                  ? 'Manage custom field schemas, archived fields and learner page widgets.'
+                  : 'Read-only directory of custom fields and learner page widgets.'),
           actions: isAdmin
               ? [
+                  if (showFields)
                   OutlinedButton.icon(
                     onPressed: _seeding
                         ? null
@@ -684,6 +797,13 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                     icon: const Icon(Icons.cloud_upload_outlined, size: 16),
                     label: Text(_seeding ? 'Loading...' : 'Load Starter Data'),
                   ),
+                  if (showUsers)
+                  OutlinedButton.icon(
+                    onPressed: () => _importStaff(),
+                    icon: const Icon(Icons.group_add_outlined, size: 16),
+                    label: const Text('Import Staff CSV'),
+                  ),
+                  if (showFields)
                   FilledButton.icon(
                     onPressed: () => _showFieldDialog(),
                     icon: const Icon(Icons.add, size: 16),
@@ -692,6 +812,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                 ]
               : const [],
         ),
+        if (showFields) ...[
         const SizedBox(height: 16),
         ScholaCollapsibleSection(
           icon: Icons.tune_outlined,
@@ -1092,7 +1213,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
             ],
           ),
         ),
-        if (isAdmin) ...[
+        ],
+        if (isAdmin && showUsers) ...[
           const SizedBox(height: 16),
           ScholaCollapsibleSection(
             icon: Icons.manage_accounts_outlined,
@@ -1102,7 +1224,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
             badgeText: usersAsync.value != null
                 ? '${usersAsync.value!.length} accounts'
                 : null,
-            initiallyExpanded: false,
+            initiallyExpanded: true,
             trailing: FilledButton.icon(
               onPressed: () => _openUserLinkDialog(),
               icon: const Icon(Icons.person_add_alt_1, size: 15),
@@ -1228,7 +1350,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                       showActionSnackBar(
                                         context,
                                         kind: ActionFeedbackKind.error,
-                                        message: 'Unable to send link: $e',
+                                        message: 'Unable to send link: ${describeAuthEmailError(e)}',
                                       );
                                     }
                                   }

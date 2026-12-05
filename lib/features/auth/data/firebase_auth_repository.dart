@@ -1,3 +1,4 @@
+import '../../../core/utils/auth_errors.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -614,7 +615,7 @@ class FirebaseAuthRepository implements AuthRepository {
             await workerAuth.sendPasswordResetEmail(email: normalizedEmail);
             linkSent = true;
           } catch (mailErr) {
-            linkError = mailErr.toString();
+            linkError = describeAuthEmailError(mailErr);
           }
         }
       } on FirebaseAuthException catch (e) {
@@ -625,7 +626,7 @@ class FirebaseAuthRepository implements AuthRepository {
               await workerAuth.sendPasswordResetEmail(email: normalizedEmail);
               linkSent = true;
             } catch (mailErr) {
-              linkError = mailErr.toString();
+              linkError = describeAuthEmailError(mailErr);
             }
           }
         } else {

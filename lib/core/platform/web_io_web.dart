@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'package:web/web.dart' as web;
 
@@ -34,6 +35,28 @@ void printHtml(String html) {
     });
   }.toJS;
   web.document.body?.append(iframe);
+}
+
+/// Opens the browser file chooser for a .csv and returns its text
+/// (null if nothing was chosen or reading failed).
+Future<String?> pickTextFile() {
+  final completer = Completer<String?>();
+  final input = web.document.createElement('input') as web.HTMLInputElement
+    ..type = 'file'
+    ..accept = '.csv,text/csv';
+  input.onchange = (web.Event _) {
+    final file = input.files?.item(0);
+    if (file == null) {
+      completer.complete(null);
+      return;
+    }
+    file.text().toDart.then(
+          (t) => completer.complete(t.toDart),
+          onError: (Object _) => completer.complete(null),
+        );
+  }.toJS;
+  input.click();
+  return completer.future;
 }
 
 String? readLocal(String key) {

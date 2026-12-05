@@ -9,6 +9,8 @@ void downloadTextFile(
 
 void printHtml(String html) {}
 
+Future<String?> pickTextFile() async => null;
+
 String? readLocal(String key) => _memory[key];
 
 void writeLocal(String key, String value) {

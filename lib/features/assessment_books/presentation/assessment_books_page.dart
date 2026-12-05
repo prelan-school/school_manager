@@ -4,7 +4,9 @@ import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/dynamic_field_factory.dart';
 import '../../../core/ecs/ecs_providers.dart';
+import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/assessment_entry.dart';
@@ -203,6 +205,35 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
           subtitle:
               'Competency-based evaluations aligned directly with Scheme Strands & Substrands.',
           actions: [
+            if (!isParent)
+              OutlinedButton.icon(
+                onPressed: isBusy
+                    ? null
+                    : () => showCsvImportDialog(
+                        context: context,
+                        title: 'Import Assessment Scores (CSV)',
+                        subtitle:
+                            'Columns: admission_no, substrand_code, date (YYYY-MM-DD), score (0–100); optional: mastery (EE/ME/AE/BE), type, comment. Scores are recorded under the signed-in teacher (first teacher for admins).',
+                        noun: 'assessment',
+                        templateCsv: assessmentCsvTemplate,
+                        templateFileName: 'assessment-scores-template.csv',
+                        onImport: (csv) async {
+                          final plan = planAssessmentImport(
+                            ecs,
+                            csv,
+                            teacherId: teacherIdToUse,
+                          );
+                          final saved = plan.entries.isEmpty
+                              ? 0
+                              : await notifier.importAssessmentEntries(
+                                  plan.entries,
+                                );
+                          return CsvImportOutcome(saved, plan.errors);
+                        },
+                      ),
+                icon: const Icon(Icons.upload_file_outlined, size: 16),
+                label: const Text('Import Scores CSV'),
+              ),
             if (!isParent)
               FilledButton.icon(
                 onPressed: isBusy

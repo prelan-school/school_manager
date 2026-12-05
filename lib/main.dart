@@ -90,6 +90,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final firebaseInitialized = await initializeScholaFirebase();
+
   if (firebaseInitialized) {
     try {
       firestoreForDatabase(

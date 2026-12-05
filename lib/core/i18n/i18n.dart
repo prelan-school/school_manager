@@ -22,6 +22,24 @@ const Map<String, String> swTranslations = {
   'Diary signed off.': 'Shajara imesainiwa.',
   'Diary sign-off reopened.': 'Usaini wa shajara umefunguliwa tena.',
   'Export Report': 'Hamisha Ripoti',
+  // Sign-in page
+  'Sign In to Your Account': 'Ingia kwenye Akaunti Yako',
+  'Reset Your Password': 'Weka Upya Nenosiri Lako',
+  'For registered administrators, teachers, and parents.':
+      'Kwa wasimamizi, walimu na wazazi waliosajiliwa.',
+  'Request a Firebase password reset link for your registered email.':
+      'Omba kiungo cha kuweka upya nenosiri kwa barua pepe yako uliyosajili.',
+  'Email Address *': 'Barua Pepe *',
+  'Password *': 'Nenosiri *',
+  'Enter password': 'Weka nenosiri',
+  'Show password': 'Onyesha nenosiri',
+  'Hide password': 'Ficha nenosiri',
+  'Back to Sign In': 'Rudi kwenye Kuingia',
+  'Please wait...': 'Tafadhali subiri...',
+  'Send Reset Link': 'Tuma Kiungo cha Kuweka Upya',
+  'Sign In': 'Ingia',
+  'Continue with Google': 'Endelea na Google',
+  'Forgot / reset password?': 'Umesahau / weka upya nenosiri?',
   'Print / Save as PDF': 'Chapisha / Hifadhi kama PDF',
 };
 

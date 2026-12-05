@@ -24,27 +24,26 @@ Future<void> showAssessmentEntryDialog({
       showActionSnackBar(
         context,
         kind: ActionFeedbackKind.warning,
-        message:
-            'Add at least one learner and subject in School Setup before recording assessments.',
+        message: 'Add at least one learner and subject in School Setup before recording assessments.',
       );
     }
     return;
   }
 
-  var selectedLearnerId =
-      existingEntry?.learnerId ?? initialLearnerId ?? state.learners.first.id;
-  var selectedSubjectId =
-      existingEntry?.subjectId ?? initialSubjectId ?? state.subjects.first.id;
-  var selectedStrandId =
-      existingEntry?.strandId ??
+  var selectedLearnerId = existingEntry?.learnerId ??
+      initialLearnerId ??
+      state.learners.first.id;
+  var selectedSubjectId = existingEntry?.subjectId ??
+      initialSubjectId ??
+      state.subjects.first.id;
+  var selectedStrandId = existingEntry?.strandId ??
       initialStrandId ??
       state.strands
           .where((s) => s.subjectId == selectedSubjectId)
           .firstOrNull
           ?.id ??
       '';
-  var selectedSubstrandId =
-      existingEntry?.substrandId ??
+  var selectedSubstrandId = existingEntry?.substrandId ??
       initialSubstrandId ??
       state.substrands
           .where((sub) => sub.strandId == selectedStrandId)
@@ -91,8 +90,8 @@ Future<void> showAssessmentEntryDialog({
           final strands = classStrands.isNotEmpty
               ? classStrands
               : state.strands
-                    .where((s) => s.subjectId == selectedSubjectId)
-                    .toList();
+                  .where((s) => s.subjectId == selectedSubjectId)
+                  .toList();
           if (!strands.any((s) => s.id == selectedStrandId)) {
             selectedStrandId = strands.firstOrNull?.id ?? '';
           }
@@ -108,8 +107,8 @@ Future<void> showAssessmentEntryDialog({
           final learnerCls = learner == null
               ? null
               : state.classrooms
-                    .where((c) => c.id == learner.classroomId)
-                    .firstOrNull;
+                  .where((c) => c.id == learner.classroomId)
+                  .firstOrNull;
 
           return AlertDialog(
             title: Text(
@@ -189,13 +188,8 @@ Future<void> showAssessmentEntryDialog({
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
-                      key: ValueKey((
-                        'dd_16',
-                        selectedStrandId.isEmpty ? null : selectedStrandId,
-                      )),
-                      initialValue: selectedStrandId.isEmpty
-                          ? null
-                          : selectedStrandId,
+                      key: ValueKey(('dd_16', selectedStrandId.isEmpty ? null : selectedStrandId)),
+                      initialValue: selectedStrandId.isEmpty ? null : selectedStrandId,
                       isExpanded: true,
                       decoration: InputDecoration(
                         labelText: classStrands.isNotEmpty
@@ -227,12 +221,9 @@ Future<void> showAssessmentEntryDialog({
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
-                      key: ValueKey((
-                        'dd_17',
-                        selectedSubstrandId.isEmpty
-                            ? null
-                            : selectedSubstrandId,
-                      )),
+                      key: ValueKey(('dd_17', selectedSubstrandId.isEmpty
+                          ? null
+                          : selectedSubstrandId)),
                       initialValue: selectedSubstrandId.isEmpty
                           ? null
                           : selectedSubstrandId,
@@ -271,9 +262,7 @@ Future<void> showAssessmentEntryDialog({
                         decoration: BoxDecoration(
                           color: ctx.schola.primarySoftBg,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: ctx.schola.primarySoftBorder,
-                          ),
+                          border: Border.all(color: ctx.schola.primarySoftBorder),
                         ),
                         child: Text(
                           'Outcome: ${activeSubstrand.learningOutcome}',
@@ -401,9 +390,8 @@ Future<void> showAssessmentEntryDialog({
             ),
             actions: [
               TextButton(
-                onPressed: isSubmitting
-                    ? null
-                    : () => Navigator.of(dialogCtx).pop(),
+                onPressed:
+                    isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
@@ -457,9 +445,8 @@ Future<void> showAssessmentEntryDialog({
                                             .clamp(0, 100),
                                     performanceComment: commentCtrl.text.trim(),
                                     assessmentType: assessmentType,
-                                    customFields: Map<String, dynamic>.from(
-                                      customValues,
-                                    ),
+                                    customFields:
+                                        Map<String, dynamic>.from(customValues),
                                   ),
                                 );
                           }

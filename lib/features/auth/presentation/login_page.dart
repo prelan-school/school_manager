@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
+import '../../../core/i18n/i18n.dart';
 import '../data/firebase_auth_repository.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
@@ -201,8 +202,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
+  String tr(String en) => translate(ref.read(langProvider), en);
+
   @override
   Widget build(BuildContext context) {
+    ref.watch(langProvider); // rebuild when the language changes
     final p = context.schola;
     final authWarning = ref.watch(firebaseAuthSyncWarningProvider);
     final isDark = ref.watch(themeModeProvider) == ThemeMode.dark;
@@ -224,6 +228,37 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Tooltip(
+                      message: tr('Switch language'),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => ref.read(langProvider.notifier).toggle(),
+                        child: Container(
+                          height: 36,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: p.inputBorder),
+                          ),
+                          child: Text(
+                            ref.read(langProvider) == Lang.en
+                                ? 'Kiswahili'
+                                : 'English',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   Align(
                     alignment: Alignment.centerRight,
                     child: Tooltip(
@@ -472,7 +507,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'Continue with Google',
+                  tr('Continue with Google'),
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -496,8 +531,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 children: [
                   Text(
                     _isResetMode
-                        ? 'Reset Your Password'
-                        : 'Sign In to Your Account',
+                        ? tr('Reset Your Password')
+                        : tr('Sign In to Your Account'),
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -507,8 +542,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   const SizedBox(height: 2),
                   Text(
                     _isResetMode
-                        ? 'Request a Firebase password reset link for your registered email.'
-                        : 'For registered administrators, teachers, and parents.',
+                        ? tr('Request a Firebase password reset link for your registered email.')
+                        : tr('For registered administrators, teachers, and parents.'),
                     style: TextStyle(
                       fontSize: 12,
                       color: p.textMuted,
@@ -528,9 +563,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             _info = null;
                           });
                         },
-                  child: const Text(
-                    'Forgot / reset password?',
-                    style: TextStyle(fontSize: 12),
+                  child: Text(
+                    tr('Forgot / reset password?'),
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
             ],
@@ -566,10 +601,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 _submitForm();
               }
             },
-            decoration: const InputDecoration(
-              labelText: 'Email Address *',
+            decoration: InputDecoration(
+              labelText: tr('Email Address *'),
               hintText: 'name@school.edu',
-              prefixIcon: Icon(Icons.mail_outline, size: 18),
+              prefixIcon: const Icon(Icons.mail_outline, size: 18),
             ),
           ),
           if (!_isResetMode) ...[
@@ -584,12 +619,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 }
               },
               decoration: InputDecoration(
-                labelText: 'Password *',
-                hintText: 'Enter password',
+                labelText: tr('Password *'),
+                hintText: tr('Enter password'),
                 prefixIcon: const Icon(Icons.lock_outline, size: 18),
                 suffixIcon: IconButton(
                   tooltip:
-                      _obscurePassword ? 'Show password' : 'Hide password',
+                      _obscurePassword ? tr('Show password') : tr('Hide password'),
                   icon: Icon(
                     _obscurePassword
                         ? Icons.visibility_outlined
@@ -656,7 +691,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             _error = null;
                           });
                         },
-                  child: const Text('Back to Sign In'),
+                  child: Text(tr('Back to Sign In')),
                 ),
               FilledButton(
                 onPressed: _loading ? null : _submitForm,
@@ -668,8 +703,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 ),
                 child: Text(
                   _loading
-                      ? 'Please wait...'
-                      : (_isResetMode ? 'Send Reset Link' : 'Sign In'),
+                      ? tr('Please wait...')
+                      : (_isResetMode ? tr('Send Reset Link') : tr('Sign In')),
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,

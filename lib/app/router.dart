@@ -57,6 +57,7 @@ String? evaluatePortalRedirect({
   final isAdminOnlyRoute =
       location.startsWith('/coverage') ||
       location.startsWith('/schema') ||
+      location.startsWith('/users') ||
       location.startsWith('/parents') ||
       location.startsWith('/classrooms') ||
       location.startsWith('/setup');
@@ -210,6 +211,9 @@ class PortalRouterDelegate extends RouterDelegate<String>
     }
     if (path == '/schema') {
       return const SchemaStudioPage();
+    }
+    if (path == '/users') {
+      return const SchemaStudioPage(view: SchemaStudioView.users);
     }
     if (path == '/setup') {
       return const SchoolSetupPage();

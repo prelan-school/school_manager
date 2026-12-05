@@ -15,6 +15,24 @@ import 'audit_log.dart';
 import 'ecs_seed_data.dart';
 import 'school_entity.dart';
 
+/// Optional history window for staff sessions: pass
+/// `--dart-define=HISTORY_DAYS=180` to load only recent attendance/diary live.
+/// Default 0 = load everything (needed for "since registration" reports).
+const int _historyDays = int.fromEnvironment('HISTORY_DAYS', defaultValue: 0);
+
+Query<Map<String, dynamic>> _historyQuery(
+  FirebaseFirestore db,
+  String collection,
+) {
+  final Query<Map<String, dynamic>> base = db.collection(collection);
+  if (_historyDays <= 0) return base;
+  final cutoff = DateTime.now()
+      .subtract(const Duration(days: _historyDays))
+      .toIso8601String()
+      .substring(0, 10);
+  return base.where('date', isGreaterThanOrEqualTo: cutoff);
+}
+
 class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   SchoolEcsNotifier({
     required this.useFirestore,
@@ -392,7 +410,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       );
     });
 
-    listenCol('diary_entries', db.collection('diary_entries').snapshots(),
+    listenCol('diary_entries', _historyQuery(db, 'diary_entries').snapshots(),
         (snap) {
       final entries = snap.docs
           .map((d) => DiaryEntryEntity.fromMap(d.id, d.data()))
@@ -424,7 +442,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
     listenCol(
       'attendance_records',
-      db.collection('attendance_records').snapshots(),
+      _historyQuery(db, 'attendance_records').snapshots(),
       (snap) {
         final items = snap.docs
             .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
@@ -877,6 +895,31 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       detail: 'Added substrand under ${strand?.code ?? substrand.strandId} (${cls?.name ?? strand?.classroomId ?? ''})',
       classroomId: strand?.classroomId,
     );
+  }
+
+  /// Saves many assessment entries at once (CSV import): one state update,
+  /// chunked Firestore batches, and a single audit summary entry.
+  Future<int> importAssessmentEntries(List<AssessmentEntryEntity> entries) async {
+    if (entries.isEmpty) return 0;
+    state = state.copyWith(assessments: [...entries, ...state.assessments]);
+    await _writeFirestore((db) async {
+      for (var i = 0; i < entries.length; i += 400) {
+        final chunk = entries.skip(i).take(400);
+        final batch = db.batch();
+        for (final e in chunk) {
+          batch.set(db.collection('assessment_entries').doc(e.id), e.toMap());
+        }
+        await batch.commit();
+      }
+    });
+    await _recordAudit(
+      action: 'imported',
+      entityType: 'assessment_entry',
+      entityId: 'bulk_import',
+      targetLabel: 'CSV import',
+      detail: '${entries.length} assessment${entries.length == 1 ? '' : 's'} imported from CSV',
+    );
+    return entries.length;
   }
 
   Future<void> addAssessmentEntry(AssessmentEntryEntity entry) async {
