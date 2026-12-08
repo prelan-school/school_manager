@@ -131,95 +131,147 @@ class _ClassroomAnalyticsPageState
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Classroom Analytics · ${selected.classroom.name}',
+          title: 'Classrooms & Homeroom Mapping',
           subtitle:
-              'Room ${selected.classroom.roomCode} · Class Teacher: ${selected.classTeacher?.name ?? 'Unassigned'}',
+              '${selected.classroom.name} (${selected.classroom.gradeLevel}) · Room ${selected.classroom.roomCode} · Class Teacher: ${selected.classTeacher?.name ?? 'Unassigned'}',
           actions: [
-            SizedBox(
-              width: 220,
-              child: DropdownButtonFormField<String>(
-                key: ValueKey(('dd_2', activeId)),
-                initialValue: activeId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Select Classroom',
-                ),
-                items: matrix
-                    .map(
-                      (m) => DropdownMenuItem<String>(
-                        value: m.classroom.id,
-                        child: Text(
-                          m.classroom.name,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) {
-                    setState(() {
-                      _selectedId = v;
-                    });
-                    _loadClassroomData(v);
-                  }
-                },
-              ),
+            OutlinedButton.icon(
+              onPressed: () => PortalNavigator.go(context, '/timetable'),
+              icon: const Icon(Icons.schedule_outlined, size: 16),
+              label: const Text('Timetable'),
             ),
-            SizedBox(
-              width: 210,
-              child: DropdownButtonFormField<String>(
-                key: ValueKey((
-                  'dd_3',
-                  ecs.teachers.any(
-                        (t) => t.id == selected.classroom.classTeacherId,
-                      )
-                      ? selected.classroom.classTeacherId
-                      : null,
-                )),
-                initialValue:
-                    ecs.teachers.any(
-                      (t) => t.id == selected.classroom.classTeacherId,
-                    )
-                    ? selected.classroom.classTeacherId
-                    : null,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Assign Class Teacher',
-                ),
-                items: ecs.teachers
-                    .map(
-                      (t) => DropdownMenuItem<String>(
-                        value: t.id,
-                        child: Text(t.name, overflow: TextOverflow.ellipsis),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (tid) async {
-                  if (tid != null) {
-                    await notifier.assignClassTeacher(
-                      classroomId: selected.classroom.id,
-                      teacherId: tid,
-                    );
-                    if (!context.mounted) {
-                      return;
-                    }
-                    final tName =
-                        ecs.teachers
-                            .where((t) => t.id == tid)
-                            .firstOrNull
-                            ?.name ??
-                        'Teacher';
-                    showActionSnackBar(
-                      context,
-                      kind: ActionFeedbackKind.success,
-                      message:
-                          'Assigned $tName as Class Teacher for ${selected.classroom.name}.',
-                    );
-                  }
-                },
-              ),
+            OutlinedButton.icon(
+              onPressed: () => PortalNavigator.go(context, '/register'),
+              icon: const Icon(Icons.fact_check_outlined, size: 16),
+              label: const Text('Class Register'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => PortalNavigator.go(context, '/schemes'),
+              icon: const Icon(Icons.account_tree_outlined, size: 16),
+              label: const Text('Schemes'),
             ),
           ],
+        ),
+        const SizedBox(height: 16),
+        ScholaCard(
+          padding: const EdgeInsets.all(14),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 240,
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_2', activeId)),
+                      initialValue: activeId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Active Classroom Stream',
+                      ),
+                      items: matrix
+                          .map(
+                            (m) => DropdownMenuItem<String>(
+                              value: m.classroom.id,
+                              child: Text(
+                                m.classroom.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() {
+                            _selectedId = v;
+                          });
+                          _loadClassroomData(v);
+                        }
+                      },
+                    ),
+                  ),
+                  SizedBox(
+                    width: 240,
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey((
+                        'dd_3',
+                        ecs.teachers.any(
+                              (t) => t.id == selected.classroom.classTeacherId,
+                            )
+                            ? selected.classroom.classTeacherId
+                            : null,
+                      )),
+                      initialValue:
+                          ecs.teachers.any(
+                            (t) => t.id == selected.classroom.classTeacherId,
+                          )
+                          ? selected.classroom.classTeacherId
+                          : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Assigned Homeroom Teacher',
+                      ),
+                      items: ecs.teachers
+                          .map(
+                            (t) => DropdownMenuItem<String>(
+                              value: t.id,
+                              child: Text(t.name, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (tid) async {
+                        if (tid != null) {
+                          await notifier.assignClassTeacher(
+                            classroomId: selected.classroom.id,
+                            teacherId: tid,
+                          );
+                          if (!context.mounted) {
+                            return;
+                          }
+                          final tName =
+                              ecs.teachers
+                                  .where((t) => t.id == tid)
+                                  .firstOrNull
+                                  ?.name ??
+                              'Teacher';
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.success,
+                            message:
+                                'Assigned $tName as Class Teacher for ${selected.classroom.name}.',
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ScholaBadge(
+                    label: 'Room ${selected.classroom.roomCode}',
+                    foreground: p.primary,
+                    background: p.primarySoftBg,
+                    borderColor: p.primarySoftBorder,
+                  ),
+                  ScholaBadge(
+                    label: '${selected.teacherSlices.length} Teaching Staff',
+                    foreground: p.textSecondary,
+                    background: p.surfaceMuted,
+                    borderColor: p.border,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 16),
         LayoutBuilder(
@@ -491,9 +543,9 @@ class _ClassroomAnalyticsPageState
         ScholaCollapsibleSection(
           key: ValueKey(('cls_lessons_audit', selected.classroom.id)),
           icon: Icons.history_edu_outlined,
-          title: 'Lesson Plans & Classroom Audit Feed',
+          title: 'Lesson Delivery & Activity Log',
           subtitle:
-              'Who taught each registered lesson and recent stream events.',
+              'Who taught each registered lesson and recent stream activity.',
           badgeText: '${selected.lessons.length} plans',
           initiallyExpanded: false,
           child: Column(
@@ -571,7 +623,7 @@ class _ClassroomAnalyticsPageState
               if (classAuditLogs.isNotEmpty) ...[
                 Divider(height: 22, color: p.border),
                 Text(
-                  'Classroom Who & When Activity Feed',
+                  'Recent Classroom Activity',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,

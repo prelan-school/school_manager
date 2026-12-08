@@ -786,20 +786,23 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
 
           return StatefulBuilder(
             builder: (innerCtx, setModalState) => AlertDialog(
-              title: const Text('Manage Schedule Days & Class Mapping'),
+              title: const Text('Schedule Days & Classroom Mapping'),
               content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 600),
+                constraints: const BoxConstraints(maxWidth: 620),
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        'Add school days (e.g. Sat Clinic, Block Day) and toggle which classes come on each day.',
+                        'Configure school days (e.g. Mon–Fri, Sat Clinic, Block Day) and toggle which class streams attend on each day.',
                         style: TextStyle(fontSize: 12, color: dp.textSecondary),
                       ),
                       const SizedBox(height: 12),
                       ...sortedDays.map((day) {
+                        final mappedCount = ecs.classrooms
+                            .where((c) => day.classroomIds.contains(c.id))
+                            .length;
                         return Container(
                           margin: const EdgeInsets.only(bottom: 10),
                           padding: const EdgeInsets.all(12),
@@ -813,14 +816,34 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                             children: [
                               Row(
                                 children: [
+                                  ScholaBadge(
+                                    label: '#${day.order} · ${day.code}',
+                                    foreground: dp.primary,
+                                    background: dp.primarySoftBg,
+                                    borderColor: dp.primarySoftBorder,
+                                  ),
+                                  const SizedBox(width: 8),
                                   Expanded(
-                                    child: Text(
-                                      '#${day.order} · ${day.code} — ${day.label} (${day.defaultTimeRange})',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 13,
-                                        color: dp.textPrimary,
-                                      ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          day.label,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13.5,
+                                            color: dp.textPrimary,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${day.defaultTimeRange} · $mappedCount of ${ecs.classrooms.length} classes active',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: dp.textMuted,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                   IconButton(
@@ -869,7 +892,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 8),
                               Wrap(
                                 spacing: 6,
                                 runSpacing: 6,
@@ -904,166 +927,203 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           ),
                         );
                       }),
-                      const Divider(height: 24),
-                      Text(
-                        editingDayId == null
-                            ? 'Add New Schedule Day'
-                            : 'Editing Schedule Day',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: dp.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 1,
-                            child: TextField(
-                              controller: codeCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Code (e.g. Sat) *',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            flex: 2,
-                            child: TextField(
-                              controller: labelCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Full Label (e.g. Saturday Clinic)',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            flex: 1,
-                            child: TextField(
-                              controller: orderCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(labelText: 'Order'),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: defaultTimeCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Default Period Time (HH:MM - HH:MM)',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'Map to Classrooms:',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: dp.textPrimary,
-                        ),
-                      ),
                       const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: ecs.classrooms.map((cls) {
-                          final active = selectedClasses.contains(cls.id);
-                          return FilterChip(
-                            label: Text(cls.name, style: const TextStyle(fontSize: 11)),
-                            selected: active,
-                            onSelected: (checked) {
-                              setModalState(() {
-                                if (checked) {
-                                  if (!selectedClasses.contains(cls.id)) {
-                                    selectedClasses.add(cls.id);
-                                  }
-                                } else {
-                                  selectedClasses.remove(cls.id);
-                                }
-                              });
-                            },
-                          );
-                        }).toList(),
-                      ),
-                      if (error != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          error!,
-                          style: TextStyle(
-                            color: dp.danger,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: dp.surfaceMuted,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: dp.border),
                         ),
-                      ],
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          FilledButton.icon(
-                            onPressed: () async {
-                              final code = codeCtrl.text.trim();
-                              final label = labelCtrl.text.trim();
-                              if (code.isEmpty || label.isEmpty) {
-                                setModalState(() {
-                                  error = 'Enter both a day code and full label.';
-                                });
-                                return;
-                              }
-                              final dayEntity = ScheduleDayEntity(
-                                id: editingDayId ??
-                                    'day_${DateTime.now().millisecondsSinceEpoch}',
-                                code: code,
-                                label: label,
-                                order: int.tryParse(orderCtrl.text) ??
-                                    (ecs.scheduleDays.length + 1),
-                                classroomIds: [...selectedClasses],
-                                defaultTimeRange: defaultTimeCtrl.text.trim().isEmpty
-                                    ? '08:00 - 08:45'
-                                    : defaultTimeCtrl.text.trim(),
-                              );
-                              final err = await notifier.upsertScheduleDay(dayEntity);
-                              if (err != null) {
-                                setModalState(() => error = err);
-                                return;
-                              }
-                              if (mounted) {
-                                showActionSnackBar(
-                                  context,
-                                  kind: ActionFeedbackKind.success,
-                                  message: 'Saved schedule day "${dayEntity.label}".',
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              editingDayId == null
+                                  ? 'Add New Schedule Day'
+                                  : 'Editing Schedule Day',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: dp.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  flex: 1,
+                                  child: TextField(
+                                    controller: codeCtrl,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Code (e.g. Sat) *',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  flex: 2,
+                                  child: TextField(
+                                    controller: labelCtrl,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Full Label (e.g. Saturday Clinic) *',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  flex: 1,
+                                  child: TextField(
+                                    controller: orderCtrl,
+                                    keyboardType: TextInputType.number,
+                                    decoration: const InputDecoration(labelText: 'Order'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: defaultTimeCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Default Period Time (HH:MM - HH:MM)',
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Map to Classrooms:',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: dp.textPrimary,
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () {
+                                    setModalState(() {
+                                      if (selectedClasses.length ==
+                                          ecs.classrooms.length) {
+                                        selectedClasses = [];
+                                      } else {
+                                        selectedClasses = ecs.classrooms
+                                            .map((c) => c.id)
+                                            .toList();
+                                      }
+                                    });
+                                  },
+                                  child: Text(
+                                    selectedClasses.length == ecs.classrooms.length
+                                        ? 'Clear All'
+                                        : 'Select All',
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: ecs.classrooms.map((cls) {
+                                final active = selectedClasses.contains(cls.id);
+                                return FilterChip(
+                                  label: Text(cls.name, style: const TextStyle(fontSize: 11)),
+                                  selected: active,
+                                  onSelected: (checked) {
+                                    setModalState(() {
+                                      if (checked) {
+                                        if (!selectedClasses.contains(cls.id)) {
+                                          selectedClasses.add(cls.id);
+                                        }
+                                      } else {
+                                        selectedClasses.remove(cls.id);
+                                      }
+                                    });
+                                  },
                                 );
-                              }
-                              setModalState(() {
-                                editingDayId = null;
-                                codeCtrl.clear();
-                                labelCtrl.clear();
-                                orderCtrl.text =
-                                    '${ref.read(schoolEcsProvider).scheduleDays.length + 1}';
-                                error = null;
-                              });
-                            },
-                            icon: const Icon(Icons.save_outlined, size: 16),
-                            label: Text(
-                              editingDayId == null ? 'Add Schedule Day' : 'Save Day',
+                              }).toList(),
                             ),
-                          ),
-                          if (editingDayId != null)
-                            OutlinedButton(
-                              onPressed: () {
-                                setModalState(() {
-                                  editingDayId = null;
-                                  codeCtrl.clear();
-                                  labelCtrl.clear();
-                                  error = null;
-                                });
-                              },
-                              child: const Text('Cancel Edit'),
+                            if (error != null) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                error!,
+                                style: TextStyle(
+                                  color: dp.danger,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                FilledButton.icon(
+                                  onPressed: () async {
+                                    final code = codeCtrl.text.trim();
+                                    final label = labelCtrl.text.trim();
+                                    if (code.isEmpty || label.isEmpty) {
+                                      setModalState(() {
+                                        error = 'Enter both a day code and full label.';
+                                      });
+                                      return;
+                                    }
+                                    final dayEntity = ScheduleDayEntity(
+                                      id: editingDayId ??
+                                          'day_${DateTime.now().millisecondsSinceEpoch}',
+                                      code: code,
+                                      label: label,
+                                      order: int.tryParse(orderCtrl.text) ??
+                                          (ecs.scheduleDays.length + 1),
+                                      classroomIds: [...selectedClasses],
+                                      defaultTimeRange: defaultTimeCtrl.text.trim().isEmpty
+                                          ? '08:00 - 08:45'
+                                          : defaultTimeCtrl.text.trim(),
+                                    );
+                                    final err = await notifier.upsertScheduleDay(dayEntity);
+                                    if (err != null) {
+                                      setModalState(() => error = err);
+                                      return;
+                                    }
+                                    if (mounted) {
+                                      showActionSnackBar(
+                                        context,
+                                        kind: ActionFeedbackKind.success,
+                                        message: 'Saved schedule day "${dayEntity.label}".',
+                                      );
+                                    }
+                                    setModalState(() {
+                                      editingDayId = null;
+                                      codeCtrl.clear();
+                                      labelCtrl.clear();
+                                      orderCtrl.text =
+                                          '${ref.read(schoolEcsProvider).scheduleDays.length + 1}';
+                                      error = null;
+                                    });
+                                  },
+                                  icon: const Icon(Icons.save_outlined, size: 16),
+                                  label: Text(
+                                    editingDayId == null ? 'Add Schedule Day' : 'Save Day',
+                                  ),
+                                ),
+                                if (editingDayId != null)
+                                  OutlinedButton(
+                                    onPressed: () {
+                                      setModalState(() {
+                                        editingDayId = null;
+                                        codeCtrl.clear();
+                                        labelCtrl.clear();
+                                        error = null;
+                                      });
+                                    },
+                                    child: const Text('Cancel Edit'),
+                                  ),
+                              ],
                             ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -1104,7 +1164,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
             streamText.isEmpty ? 'Stream' : streamText,
           );
           return AlertDialog(
-            title: const Text('Add Class Stream & Map Schedule Days'),
+            title: const Text('New Class Stream & Day Mapping'),
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
               child: SingleChildScrollView(
@@ -1314,75 +1374,123 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Weekly Timetable & Class Days',
+          title: 'Weekly Timetable & Day Mapping',
           subtitle:
-              'Admin manages schedule days per class, lesson slots, teacher times, and lesson plan bindings.',
+              'Configure active school days per class stream, assign periods, and bind registered lesson plans.',
           actions: [
-            ScholaSegmentedSwitch<_TimetableViewMode>(
-              selected: _viewMode,
-              onChanged: (v) {
-                setState(() => _viewMode = v);
-                if (v == _TimetableViewMode.allClassesMatrix) {
-                  _loadTimetableData();
-                }
-              },
-              options: const [
-                ScholaSegmentOption(
-                  value: _TimetableViewMode.classView,
-                  label: 'Class View',
-                ),
-                ScholaSegmentOption(
-                  value: _TimetableViewMode.allClassesMatrix,
-                  label: 'All Classes Active',
-                ),
-              ],
-            ),
-            if (_viewMode == _TimetableViewMode.classView)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 210),
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey(('dd_64', _classroomId)),
-                  initialValue: _classroomId,
-                  isExpanded: true,
-                  items: ecs.classrooms
-                      .map(
-                        (c) => DropdownMenuItem(
-                          value: c.id,
-                          child: Text(
-                            c.name,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() {
-                        _classroomId = v;
-                      });
-                      _loadTimetableData(classroomId: v);
-                    }
-                  },
-                ),
-              ),
             if (isAdmin) ...[
               OutlinedButton.icon(
                 onPressed: _openManageDaysDialog,
                 icon: const Icon(Icons.date_range_outlined, size: 16),
-                label: const Text('Manage Days'),
+                label: const Text('Day Mapping'),
               ),
               OutlinedButton.icon(
                 onPressed: _openCreateClassDialog,
                 icon: const Icon(Icons.meeting_room_outlined, size: 16),
-                label: const Text('Add Class'),
+                label: const Text('New Class Stream'),
               ),
               FilledButton.icon(
                 onPressed: () => _openSlotEditorDialog(),
                 icon: const Icon(Icons.add, size: 16),
-                label: const Text('Add Slot'),
+                label: const Text('Add Period Slot'),
               ),
             ],
           ],
+        ),
+        const SizedBox(height: 16),
+        ScholaCard(
+          padding: const EdgeInsets.all(14),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  ScholaSegmentedSwitch<_TimetableViewMode>(
+                    selected: _viewMode,
+                    onChanged: (v) {
+                      setState(() => _viewMode = v);
+                      if (v == _TimetableViewMode.allClassesMatrix) {
+                        _loadTimetableData();
+                      }
+                    },
+                    options: const [
+                      ScholaSegmentOption(
+                        value: _TimetableViewMode.classView,
+                        label: 'Single Class Schedule',
+                        icon: Icons.calendar_view_week_outlined,
+                      ),
+                      ScholaSegmentOption(
+                        value: _TimetableViewMode.allClassesMatrix,
+                        label: 'School-Wide Day Matrix',
+                        icon: Icons.grid_view_outlined,
+                      ),
+                    ],
+                  ),
+                  if (_viewMode == _TimetableViewMode.classView)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 230),
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey(('dd_64', _classroomId)),
+                        initialValue: _classroomId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Active Classroom',
+                        ),
+                        items: ecs.classrooms
+                            .map(
+                              (c) => DropdownMenuItem(
+                                value: c.id,
+                                child: Text(
+                                  c.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() {
+                              _classroomId = v;
+                            });
+                            _loadTimetableData(classroomId: v);
+                          }
+                        },
+                      ),
+                    ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ScholaBadge(
+                    label: '${mappedDays.length} Active Days',
+                    foreground: p.primary,
+                    background: p.primarySoftBg,
+                    borderColor: p.primarySoftBorder,
+                  ),
+                  ScholaBadge(
+                    label: '${slots.length} Periods',
+                    foreground: p.success,
+                    background: p.successSoftBg,
+                    borderColor: p.successBorder,
+                  ),
+                  ScholaBadge(
+                    label: '${unassignedLessons.length} Unassigned Plans',
+                    foreground: unassignedLessons.isEmpty ? p.textSecondary : p.warning,
+                    background: unassignedLessons.isEmpty ? p.surfaceMuted : p.warningSoftBg,
+                    borderColor: unassignedLessons.isEmpty ? p.border : p.warningBorder,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 16),
         if (_viewMode == _TimetableViewMode.allClassesMatrix)
@@ -1398,7 +1506,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                   ? FilledButton.icon(
                       onPressed: _openManageDaysDialog,
                       icon: const Icon(Icons.date_range_outlined, size: 16),
-                      label: const Text('Manage Days'),
+                      label: const Text('Configure Day Mapping'),
                     )
                   : null,
             )
@@ -1415,33 +1523,59 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 10,
+                      runSpacing: 8,
                       children: [
-                        Expanded(
-                          child: Text(
-                            '${day.label} (${day.code}) · Default ${day.defaultTimeRange}',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: p.textPrimary,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ScholaBadge(
+                              label: day.code.toUpperCase(),
+                              foreground: p.primary,
+                              background: p.primarySoftBg,
+                              borderColor: p.primarySoftBorder,
                             ),
-                          ),
+                            const SizedBox(width: 10),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  day.label,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  'Default ${day.defaultTimeRange} · ${daySlots.length} ${daySlots.length == 1 ? 'period' : 'periods'}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                         if (isAdmin)
-                          TextButton.icon(
+                          OutlinedButton.icon(
                             onPressed: () => _openSlotEditorDialog(
                               presetClassroomId: _classroomId,
                               presetDay: day.code,
                             ),
                             icon: const Icon(Icons.add, size: 15),
-                            label: Text('Add ${day.code} Slot'),
+                            label: Text('Add ${day.code} Period'),
                           ),
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    const Divider(height: 18),
                     if (daySlots.isEmpty)
                       Text(
-                        'No periods scheduled yet.',
+                        'No periods scheduled on ${day.label} yet.',
                         style: TextStyle(fontSize: 12, color: p.textMuted),
                       )
                     else
@@ -1466,7 +1600,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                             onTap: () => _openSlotDialog(slot, role),
                             borderRadius: BorderRadius.circular(10),
                             child: Container(
-                              width: 245,
+                              width: 255,
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: p.surfaceSubtle,
@@ -1480,17 +1614,33 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    'P${slot.period} · ${slot.timeRange}',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: p.textMuted,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        'P${slot.period} · ${slot.timeRange}',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: p.textMuted,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                      ScholaBadge(
+                                        label: plan != null ? 'Linked' : 'Open',
+                                        foreground: plan != null
+                                            ? p.primary
+                                            : p.textSecondary,
+                                        background: plan != null
+                                            ? p.primarySoftBg
+                                            : p.surfaceMuted,
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(height: 2),
+                                  const SizedBox(height: 6),
                                   Text(
                                     subj?.name ?? '',
                                     style: TextStyle(
@@ -1499,6 +1649,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                       color: p.textPrimary,
                                     ),
                                   ),
+                                  const SizedBox(height: 2),
                                   Text(
                                     '${tch?.name ?? ''} · Room ${slot.room}',
                                     style: TextStyle(
@@ -1510,8 +1661,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                     const Divider(height: 14),
                                     Text(
                                       '${plan.title} (${plan.status.label})',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 11,
+                                        fontSize: 11.5,
                                         color: p.primary,
                                         fontWeight: FontWeight.w600,
                                       ),
@@ -1531,17 +1684,17 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
           ScholaCollapsibleSection(
             key: ValueKey(('tt_unassigned', unassignedLessons.length)),
             icon: Icons.schedule_outlined,
-            title: 'Unassigned Registered Lessons',
+            title: 'Unassigned Lesson Plans',
             subtitle:
-                'Lessons registered in the Lessons Registry waiting for a timetable period.',
+                'Plans created in Lesson Plans waiting to be mapped to a timetable period.',
             badgeText: '${unassignedLessons.length}',
             initiallyExpanded: unassignedLessons.isNotEmpty,
             child: unassignedLessons.isEmpty
                 ? const ScholaEmptyState(
                     icon: Icons.event_available_outlined,
-                    title: 'All lessons placed',
+                    title: 'All lessons scheduled',
                     message:
-                        'Every registered lesson plan is currently mapped to a timetable slot.',
+                        'Every registered lesson plan is currently linked to a timetable period.',
                   )
                 : Wrap(
                     spacing: 10,
@@ -1598,7 +1751,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                   onPressed: () =>
                                       _openSlotEditorDialog(presetLesson: plan),
                                   icon: const Icon(Icons.schedule, size: 15),
-                                  label: const Text('Assign to Slot'),
+                                  label: const Text('Assign to Period'),
                                 ),
                               ],
                             ],
@@ -1625,21 +1778,62 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: days.map((day) {
+        final activeClassCount = ecs.classrooms
+            .where((c) => day.classroomIds.contains(c.id))
+            .length;
         return ScholaCard(
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '${day.label} (${day.code}) — Classes Active & Teacher Schedule',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: p.textPrimary,
-                ),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 6,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ScholaBadge(
+                        label: day.code.toUpperCase(),
+                        foreground: p.primary,
+                        background: p.primarySoftBg,
+                        borderColor: p.primarySoftBorder,
+                      ),
+                      const SizedBox(width: 10),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            day.label,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            'Default period window: ${day.defaultTimeRange}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: p.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  ScholaBadge(
+                    label: '$activeClassCount / ${ecs.classrooms.length} Classes Active',
+                    foreground: p.textSecondary,
+                    background: p.surfaceMuted,
+                    borderColor: p.border,
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
+              const Divider(height: 18),
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
@@ -1655,7 +1849,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                     ..sort((a, b) => a.period.compareTo(b.period));
 
                   return ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 260, maxWidth: 340),
+                    constraints: const BoxConstraints(minWidth: 265, maxWidth: 340),
                     child: Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -1675,52 +1869,70 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                   cls.name,
                                   style: TextStyle(
                                     fontWeight: FontWeight.w700,
-                                    fontSize: 13,
+                                    fontSize: 13.5,
                                     color: p.textPrimary,
                                   ),
                                 ),
                               ),
                               ScholaBadge(
-                                label: classIsOn ? 'Class ON' : 'Off Day',
+                                label: classIsOn ? 'Active' : 'Off Day',
                                 foreground: classIsOn ? p.success : p.textSecondary,
                                 background:
                                     classIsOn ? p.successSoftBg : p.surface,
                                 borderColor:
                                     classIsOn ? p.successBorder : p.border,
                               ),
+                              if (isAdmin) ...[
+                                const SizedBox(width: 4),
+                                IconButton(
+                                  tooltip: classIsOn
+                                      ? 'Mark ${cls.name} Off on ${day.code}'
+                                      : 'Turn ${cls.name} On for ${day.code}',
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(),
+                                  padding: const EdgeInsets.all(4),
+                                  icon: Icon(
+                                    classIsOn
+                                        ? Icons.toggle_on
+                                        : Icons.toggle_off_outlined,
+                                    size: 22,
+                                    color: classIsOn ? p.success : p.textMuted,
+                                  ),
+                                  onPressed: () async {
+                                    await notifier.toggleDayClassroomMapping(
+                                      day.id,
+                                      cls.id,
+                                    );
+                                    if (mounted) {
+                                      showActionSnackBar(
+                                        context,
+                                        kind: classIsOn
+                                            ? ActionFeedbackKind.info
+                                            : ActionFeedbackKind.success,
+                                        message: classIsOn
+                                            ? 'Marked ${cls.name} off on ${day.label}.'
+                                            : 'Enabled ${cls.name} on ${day.label}.',
+                                      );
+                                    }
+                                  },
+                                ),
+                              ],
                             ],
                           ),
                           const SizedBox(height: 8),
                           if (!classIsOn)
-                            if (isAdmin)
-                              OutlinedButton(
-                                onPressed: () async {
-                                  await notifier.toggleDayClassroomMapping(
-                                    day.id,
-                                    cls.id,
-                                  );
-                                  if (mounted) {
-                                    showActionSnackBar(
-                                      context,
-                                      kind: ActionFeedbackKind.success,
-                                      message:
-                                          'Enabled ${cls.name} on ${day.label}.',
-                                    );
-                                  }
-                                },
-                                child: const Text('Turn Class On'),
-                              )
-                            else
-                              Text(
-                                'Not scheduled on this day.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: p.textMuted,
-                                ),
-                              )
+                            Text(
+                              isAdmin
+                                  ? 'Off day — toggle switch above to map this class.'
+                                  : 'Not scheduled on this day.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textMuted,
+                              ),
+                            )
                           else if (dayClassSlots.isEmpty) ...[
                             Text(
-                              'Class is ON — no periods placed yet.',
+                              'Mapped active — no periods placed yet.',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: p.textMuted,
@@ -1734,7 +1946,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                   presetDay: day.code,
                                 ),
                                 icon: const Icon(Icons.add, size: 15),
-                                label: const Text('Add Slot'),
+                                label: const Text('Add Period'),
                               ),
                             ],
                           ] else ...[
@@ -1746,12 +1958,13 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                   .where((t) => t.id == sl.teacherId)
                                   .firstOrNull;
                               return InkWell(
+                                borderRadius: BorderRadius.circular(6),
                                 onTap: () => _openSlotDialog(
                                   sl,
                                   isAdmin ? PortalRole.admin : PortalRole.teacher,
                                 ),
                                 child: Padding(
-                                  padding: const EdgeInsets.only(bottom: 6),
+                                  padding: const EdgeInsets.symmetric(vertical: 3),
                                   child: Text(
                                     'P${sl.period} (${sl.timeRange}) · ${subj?.code ?? ''} · ${tch?.name ?? ''} · ${sl.room}',
                                     style: TextStyle(
@@ -1769,7 +1982,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                   presetDay: day.code,
                                 ),
                                 icon: const Icon(Icons.add, size: 15),
-                                label: const Text('Add Slot'),
+                                label: const Text('Add Period'),
                               ),
                           ],
                         ],

@@ -12,10 +12,10 @@ import 'app_theme.dart';
 import 'router.dart';
 
 enum _NavGroup {
-  today('Today'),
-  learners('Learners'),
-  planning('Planning'),
-  admin('School Admin');
+  today('Daily Operations'),
+  learners('Learner Progress'),
+  planning('Curriculum & Lessons'),
+  admin('Administration & Mapping');
 
   const _NavGroup(this.label);
   final String label;
@@ -28,12 +28,14 @@ class _NavItem {
     required this.icon,
     required this.group,
     required this.roles,
+    this.subtitle,
     this.parentLabel,
     this.parentPath,
   });
 
   final String path;
   final String label;
+  final String? subtitle;
   final String? parentLabel;
 
   /// When set, this item is shown indented beneath the item with that path.
@@ -47,10 +49,11 @@ class _NavItem {
 }
 
 const _navItems = [
-  // ── TODAY ──────────────────────────────────────────────
+  // ── DAILY OPERATIONS ───────────────────────────────────
   _NavItem(
     path: '/',
     label: 'Home & Calendar',
+    subtitle: 'Daily overview and school events',
     parentLabel: 'School Events & Calendar',
     icon: Icons.home_outlined,
     group: _NavGroup.today,
@@ -58,7 +61,8 @@ const _navItems = [
   ),
   _NavItem(
     path: '/timetable',
-    label: 'Timetable',
+    label: 'Timetable & Days',
+    subtitle: 'Class schedules and day mapping',
     icon: Icons.schedule_outlined,
     group: _NavGroup.today,
     roles: [PortalRole.admin, PortalRole.teacher],
@@ -66,14 +70,16 @@ const _navItems = [
   _NavItem(
     path: '/register',
     label: 'Class Register',
+    subtitle: 'Daily attendance roll call',
     icon: Icons.fact_check_outlined,
     group: _NavGroup.today,
     roles: [PortalRole.admin, PortalRole.teacher],
   ),
-  // ── LEARNERS ───────────────────────────────────────────
+  // ── LEARNER PROGRESS ───────────────────────────────────
   _NavItem(
     path: '/learners',
-    label: 'Learners',
+    label: 'Learners Directory',
+    subtitle: 'Profiles, growth, and records',
     parentLabel: "My Child's Details",
     icon: Icons.people_outline,
     group: _NavGroup.learners,
@@ -82,21 +88,24 @@ const _navItems = [
   _NavItem(
     path: '/diary',
     label: 'School Diary',
+    subtitle: 'Teacher notes and guardian sign-offs',
     icon: Icons.book_outlined,
     group: _NavGroup.learners,
     roles: [PortalRole.admin, PortalRole.teacher],
   ),
   _NavItem(
     path: '/assessments',
-    label: 'Assessments',
+    label: 'Assessment Books',
+    subtitle: 'Competency mastery and rubrics',
     icon: Icons.grading_outlined,
     group: _NavGroup.learners,
     roles: [PortalRole.admin, PortalRole.teacher],
   ),
-  // ── PLANNING ───────────────────────────────────────────
+  // ── CURRICULUM & LESSONS ───────────────────────────────
   _NavItem(
     path: '/schemes',
     label: 'Schemes of Work',
+    subtitle: 'Strands, substrands, and outcomes',
     icon: Icons.account_tree_outlined,
     group: _NavGroup.planning,
     roles: [PortalRole.admin, PortalRole.teacher],
@@ -104,28 +113,40 @@ const _navItems = [
   _NavItem(
     path: '/lessons',
     label: 'Lesson Plans',
+    subtitle: 'Lesson registry and slot links',
     icon: Icons.edit_calendar_outlined,
     group: _NavGroup.planning,
     roles: [PortalRole.admin, PortalRole.teacher],
   ),
-  // ── SCHOOL ADMIN ───────────────────────────────────────
+  // ── ADMINISTRATION & MAPPING ───────────────────────────
   _NavItem(
     path: '/coverage',
-    label: 'Coverage & Audit',
+    label: 'Coverage & Attribution',
+    subtitle: 'Pacing, staff load, and audit log',
     icon: Icons.analytics_outlined,
     group: _NavGroup.admin,
     roles: [PortalRole.admin],
   ),
   _NavItem(
     path: '/classrooms',
-    label: 'Classrooms',
+    label: 'Classrooms & Teachers',
+    subtitle: 'Stream drill-down and homerooms',
     icon: Icons.class_outlined,
+    group: _NavGroup.admin,
+    roles: [PortalRole.admin],
+  ),
+  _NavItem(
+    path: '/parents',
+    label: 'Families & Bus Zones',
+    subtitle: 'Guardian links and pickup routes',
+    icon: Icons.family_restroom_outlined,
     group: _NavGroup.admin,
     roles: [PortalRole.admin],
   ),
   _NavItem(
     path: '/setup',
     label: 'School Setup',
+    subtitle: 'Subjects, classes, staff, and archives',
     icon: Icons.handyman_outlined,
     group: _NavGroup.admin,
     roles: [PortalRole.admin],
@@ -133,23 +154,17 @@ const _navItems = [
   // School Setup sub-items
   _NavItem(
     path: '/users',
-    label: 'Users & Access',
+    label: 'Staff & Guardian Access',
+    subtitle: 'Accounts, roles, and child linking',
     icon: Icons.manage_accounts_outlined,
     group: _NavGroup.admin,
     parentPath: '/setup',
     roles: [PortalRole.admin],
   ),
   _NavItem(
-    path: '/parents',
-    label: 'Parents & Zones',
-    icon: Icons.family_restroom_outlined,
-    group: _NavGroup.admin,
-    parentPath: '/setup',
-    roles: [PortalRole.admin],
-  ),
-  _NavItem(
     path: '/schema',
-    label: 'Custom Fields & Terms',
+    label: 'Custom Fields & Layout',
+    subtitle: 'Extra fields and profile sections',
     icon: Icons.tune_outlined,
     group: _NavGroup.admin,
     parentPath: '/setup',
@@ -207,6 +222,30 @@ class _PortalShellState extends ConsumerState<PortalShell> {
   }
 
   String _tr(String en) => translate(ref.read(langProvider), en);
+
+  String _initialsFor(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'SC';
+    if (parts.length == 1) {
+      return parts.first.substring(0, parts.first.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  String _roleTitle(PortalRole role) {
+    switch (role) {
+      case PortalRole.admin:
+        return 'Administrator';
+      case PortalRole.teacher:
+        return 'Educator';
+      case PortalRole.parent:
+        return 'Parent Portal';
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -269,8 +308,13 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         drawer: showPersistentSidebar
             ? null
             : Drawer(
-                width: 280,
+                width: 300,
                 backgroundColor: p.surface,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.horizontal(
+                    right: Radius.circular(18),
+                  ),
+                ),
                 child: SafeArea(
                   child: _buildSidebarContent(
                     context: context,
@@ -282,6 +326,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     activeChildId: activeChildId,
                     collapsed: false,
                     inDrawer: true,
+                    isDark: isDark,
+                    firebaseReady: firebaseReady,
                   ),
                 ),
               ),
@@ -290,7 +336,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
             if (showPersistentSidebar)
               AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                width: _sidebarCollapsed ? 74 : 244,
+                width: _sidebarCollapsed ? 74 : 258,
                 decoration: BoxDecoration(
                   color: p.surface,
                   border: Border(right: BorderSide(color: p.border)),
@@ -307,6 +353,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     activeChildId: activeChildId,
                     collapsed: _sidebarCollapsed,
                     inDrawer: false,
+                    isDark: isDark,
+                    firebaseReady: firebaseReady,
                   ),
                 ),
               ),
@@ -395,16 +443,16 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        width: 26,
-                        height: 26,
+                        width: 28,
+                        height: 28,
                         decoration: BoxDecoration(
                           color: const Color(0xFF1D4ED8),
-                          borderRadius: BorderRadius.circular(7),
+                          borderRadius: BorderRadius.circular(8),
                         ),
                         child: const Icon(
                           Icons.school_outlined,
                           color: Colors.white,
-                          size: 15,
+                          size: 16,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -413,6 +461,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
                           color: p.textPrimary,
                         ),
                       ),
@@ -421,8 +470,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 ),
                 if (isSm) ...[
                   const SizedBox(width: 10),
-                  Text('/', style: TextStyle(color: p.textMuted)),
-                  const SizedBox(width: 10),
+                  Icon(Icons.chevron_right, size: 16, color: p.textMuted),
+                  const SizedBox(width: 6),
                   Flexible(
                     child: Text(
                       _tr(activeItem.labelFor(role)),
@@ -438,8 +487,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               ] else ...[
                 IconButton(
                   tooltip: _sidebarCollapsed
-                      ? 'Expand Sidebar'
-                      : 'Collapse Sidebar',
+                      ? 'Expand Navigation Sidebar'
+                      : 'Collapse Navigation Sidebar',
                   visualDensity: VisualDensity.compact,
                   onPressed: () =>
                       setState(() => _sidebarCollapsed = !_sidebarCollapsed),
@@ -452,20 +501,31 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  activeItem.group.label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: p.textMuted,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.surfaceMuted,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Text(
+                    activeItem.group.label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: p.textSecondary,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Icon(Icons.chevron_right, size: 16, color: p.textMuted),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    activeItem.labelFor(role),
+                    _tr(activeItem.labelFor(role)),
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 14,
@@ -476,49 +536,63 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 ),
               ],
               const Spacer(),
-              InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => _showQuickJumpDialog(context),
-                child: Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isSm ? 12 : 9,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.surfaceSubtle,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.max,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    spacing: 20,
-                    children: [
-                      Icon(Icons.search, size: 15, color: p.textMuted),
-                      if (isSm) ...[
-                        const SizedBox(width: 6),
-                        Text(
-                          'Quick Jump',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: p.textSecondary,
+              Tooltip(
+                message: 'Quick Jump (Ctrl+K)',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => _showQuickJumpDialog(context),
+                  child: Container(
+                    height: 36,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isSm ? 12 : 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: p.inputBorder),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.search, size: 15, color: p.textMuted),
+                        if (isSm) ...[
+                          const SizedBox(width: 7),
+                          Text(
+                            'Quick Jump',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: p.textSecondary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Ctrl K',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 11,
-                            color: p.textMuted,
+                          const SizedBox(width: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.surfaceMuted,
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Text(
+                              'Ctrl K',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: p.textMuted,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
               Tooltip(
                 message: isDark
                     ? 'Switch to Light Mode'
@@ -530,15 +604,6 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     ref.read(themeModeProvider.notifier).state = nextDark
                         ? ThemeMode.dark
                         : ThemeMode.light;
-
-                    // showActionSnackBar(
-                    //   context,
-                    //   kind: ActionFeedbackKind.info,
-                    //   duration: const Duration(seconds: 2),
-                    //   message: nextDark
-                    //       ? 'Switched to Dark Mode.'
-                    //       : 'Switched to Light Mode.',
-                    // );
                   },
                   child: Container(
                     width: 36,
@@ -558,31 +623,6 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   ),
                 ),
               ),
-              // Tooltip(
-              //   message: _tr('Switch language'),
-              //   child: InkWell(
-              //     borderRadius: BorderRadius.circular(8),
-              //     onTap: () => ref.read(langProvider.notifier).toggle(),
-              //     child: Container(
-              //       height: 36,
-              //       padding: const EdgeInsets.symmetric(horizontal: 10),
-              //       alignment: Alignment.center,
-              //       decoration: BoxDecoration(
-              //         color: p.surface,
-              //         borderRadius: BorderRadius.circular(8),
-              //         border: Border.all(color: p.inputBorder),
-              //       ),
-              //       child: Text(
-              //         ref.read(langProvider) == Lang.en ? 'SW' : 'EN',
-              //         style: TextStyle(
-              //           fontSize: 12,
-              //           fontWeight: FontWeight.w700,
-              //           color: p.textSecondary,
-              //         ),
-              //       ),
-              //     ),
-              //   ),
-              // ),
               const SizedBox(width: 8),
               if (firebaseReady && user != null && !user.isDemoMode) ...[
                 Tooltip(
@@ -609,44 +649,36 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 const SizedBox(width: 8),
               ],
               if (user != null)
-                InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () async {
-                    ref.read(demoSessionProvider.notifier).state = null;
-                    if (firebaseReady && !user.isDemoMode) {
-                      await FirebaseAuthRepository(
-                        ref.read(activeFirebaseAuthProvider),
-                        ref.read(activeFirestoreProvider),
-                      ).signOut();
-                    }
-                    if (context.mounted) {
-                      PortalNavigator.go(context, '/login');
-                    }
-                  },
-                  child: Container(
-                    height: 36,
-                    padding: EdgeInsets.symmetric(horizontal: isSm ? 12 : 10),
-                    decoration: BoxDecoration(
-                      color: p.surface,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: p.inputBorder),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.logout, size: 15, color: p.textSecondary),
-                        if (isSm) ...[
-                          const SizedBox(width: 6),
-                          Text(
-                            _tr('Sign Out'),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: p.textSecondary,
+                Tooltip(
+                  message: _tr('Sign Out'),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _handleSignOut(context, user, firebaseReady),
+                    child: Container(
+                      height: 36,
+                      padding: EdgeInsets.symmetric(horizontal: isSm ? 12 : 10),
+                      decoration: BoxDecoration(
+                        color: p.surface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: p.inputBorder),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.logout, size: 15, color: p.textSecondary),
+                          if (isSm) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              _tr('Sign Out'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: p.textSecondary,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 )
@@ -663,6 +695,23 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     );
   }
 
+  Future<void> _handleSignOut(
+    BuildContext context,
+    AuthUser user,
+    bool firebaseReady,
+  ) async {
+    ref.read(demoSessionProvider.notifier).state = null;
+    if (firebaseReady && !user.isDemoMode) {
+      await FirebaseAuthRepository(
+        ref.read(activeFirebaseAuthProvider),
+        ref.read(activeFirestoreProvider),
+      ).signOut();
+    }
+    if (context.mounted) {
+      PortalNavigator.go(context, '/login');
+    }
+  }
+
   Widget _buildSidebarContent({
     required BuildContext context,
     required ScholaPalette p,
@@ -673,69 +722,89 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     required String? activeChildId,
     required bool collapsed,
     required bool inDrawer,
+    required bool isDark,
+    required bool firebaseReady,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Brand Header
-        Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: collapsed ? 14 : 16,
-            vertical: 14,
+        Container(
+          padding: EdgeInsets.fromLTRB(
+            collapsed ? 12 : 16,
+            14,
+            collapsed ? 12 : 12,
+            14,
           ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () {
-              if (inDrawer) Navigator.pop(context);
-              PortalNavigator.go(context, '/');
-            },
-            child: Row(
-              mainAxisAlignment: collapsed
-                  ? MainAxisAlignment.center
-                  : MainAxisAlignment.start,
-              children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1D4ED8),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(
-                    Icons.school_outlined,
-                    color: Colors.white,
-                    size: 16,
-                  ),
-                ),
-                if (!collapsed) ...[
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Schola',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.3,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          '${role.label} Workspace',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11, color: p.textMuted),
-                        ),
-                      ],
+          decoration: BoxDecoration(
+            color: p.surfaceSubtle,
+            border: Border(bottom: BorderSide(color: p.divider)),
+          ),
+          child: Row(
+            mainAxisAlignment:
+                collapsed ? MainAxisAlignment.center : MainAxisAlignment.start,
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () {
+                  if (inDrawer) Navigator.pop(context);
+                  PortalNavigator.go(context, '/');
+                },
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1D4ED8),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: const Icon(
+                        Icons.school_outlined,
+                        color: Colors.white,
+                        size: 18,
+                      ),
                     ),
-                  ),
-                ],
-              ],
-            ),
+                    if (!collapsed) ...[
+                      const SizedBox(width: 10),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Schola',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            '${_roleTitle(role)} Workspace',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: p.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (!collapsed) const Spacer(),
+              if (inDrawer)
+                IconButton(
+                  tooltip: 'Close Menu',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => Navigator.pop(context),
+                  icon: Icon(Icons.close, size: 19, color: p.textSecondary),
+                ),
+            ],
           ),
         ),
-        Divider(height: 1, color: p.divider),
 
         // Parent Child Switcher (when Parent role and expanded)
         if (!collapsed &&
@@ -748,11 +817,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               initialValue: activeChildId,
               isExpanded: true,
               decoration: const InputDecoration(
-                labelText: 'Viewing Child',
+                labelText: 'Active Child Profile',
                 isDense: true,
                 contentPadding: EdgeInsets.symmetric(
                   horizontal: 10,
-                  vertical: 8,
+                  vertical: 9,
                 ),
               ),
               items: parentChildren
@@ -796,20 +865,20 @@ class _PortalShellState extends ConsumerState<PortalShell> {
           child: ListView(
             padding: EdgeInsets.symmetric(
               horizontal: collapsed ? 10 : 12,
-              vertical: 10,
+              vertical: 8,
             ),
             children: [
               for (final grp in _NavGroup.values)
                 if (items.any((i) => i.group == grp)) ...[
                   if (!collapsed)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+                      padding: const EdgeInsets.fromLTRB(10, 14, 10, 6),
                       child: Text(
                         grp.label.toUpperCase(),
                         style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.75,
                           color: p.textMuted,
                         ),
                       ),
@@ -827,11 +896,17 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         .toList();
                     final hasKids = kids.isNotEmpty;
                     final expanded = hasKids && _isExpanded(item, kids);
-                    final tile = Material(
-                      color: selected ? p.primarySoftBg : Colors.transparent,
-                      borderRadius: BorderRadius.circular(8),
+                    final childActive = hasKids && kids.any(_isSelected);
+
+                    final tileContent = Material(
+                      color: selected
+                          ? p.primarySoftBg
+                          : (childActive && !collapsed
+                              ? p.surfaceSubtle
+                              : Colors.transparent),
+                      borderRadius: BorderRadius.circular(9),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(9),
                         onTap: () {
                           if (hasKids) {
                             setState(() => _expandedParents.add(item.path));
@@ -841,14 +916,14 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         },
                         child: Container(
                           padding: EdgeInsets.fromLTRB(
-                            collapsed ? 0 : (isChild ? 28 : 10),
-                            isChild ? 7 : 9,
                             collapsed ? 0 : 10,
+                            isChild ? 7 : 9,
+                            collapsed ? 0 : 8,
                             isChild ? 7 : 9,
                           ),
                           decoration: selected
                               ? BoxDecoration(
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(9),
                                   border: Border.all(
                                     color: p.primarySoftBorder,
                                   ),
@@ -859,6 +934,17 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                 ? MainAxisAlignment.center
                                 : MainAxisAlignment.start,
                             children: [
+                              if (selected && !collapsed) ...[
+                                Container(
+                                  width: 3,
+                                  height: isChild ? 16 : 20,
+                                  decoration: BoxDecoration(
+                                    color: p.primary,
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
                               Icon(
                                 item.icon,
                                 size: isChild ? 16 : 18,
@@ -867,18 +953,36 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               if (!collapsed) ...[
                                 const SizedBox(width: 10),
                                 Expanded(
-                                  child: Text(
-                                    _tr(item.labelFor(role)),
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: isChild ? 12.5 : 13,
-                                      fontWeight: selected
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                      color: selected
-                                          ? p.primary
-                                          : p.textPrimary,
-                                    ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _tr(item.labelFor(role)),
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: isChild ? 12.5 : 13,
+                                          fontWeight: selected
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: selected
+                                              ? p.primary
+                                              : p.textPrimary,
+                                        ),
+                                      ),
+                                      if (inDrawer &&
+                                          item.subtitle != null &&
+                                          !isChild)
+                                        Text(
+                                          item.subtitle!,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            color: p.textMuted,
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
                                 if (hasKids)
@@ -893,14 +997,18 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                         _expandedParents.add(item.path);
                                       }
                                     }),
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(2),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(4),
+                                      decoration: BoxDecoration(
+                                        color: p.surfaceMuted,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
                                       child: Icon(
                                         expanded
-                                            ? Icons.expand_less
-                                            : Icons.expand_more,
-                                        size: 18,
-                                        color: p.textMuted,
+                                            ? Icons.keyboard_arrow_up
+                                            : Icons.keyboard_arrow_down,
+                                        size: 16,
+                                        color: p.textSecondary,
                                       ),
                                     ),
                                   ),
@@ -910,14 +1018,34 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         ),
                       ),
                     );
+
+                    final wrappedTile = (isChild && !collapsed)
+                        ? Padding(
+                            padding: const EdgeInsets.only(left: 16),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  left: BorderSide(
+                                    color:
+                                        selected ? p.primary : p.border,
+                                    width: selected ? 2 : 1.5,
+                                  ),
+                                ),
+                              ),
+                              padding: const EdgeInsets.only(left: 8),
+                              child: tileContent,
+                            ),
+                          )
+                        : tileContent;
+
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 3),
                       child: collapsed
                           ? Tooltip(
                               message: _tr(item.labelFor(role)),
-                              child: tile,
+                              child: wrappedTile,
                             )
-                          : tile,
+                          : wrappedTile,
                     );
                   }),
                 ],
@@ -925,34 +1053,132 @@ class _PortalShellState extends ConsumerState<PortalShell> {
           ),
         ),
 
-        // Sidebar Footer: User Profile Info
+        // Sidebar Footer: User Profile Card & Mobile Utilities
         Divider(height: 1, color: p.divider),
         if (!collapsed && user != null)
           Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  user.displayName,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: p.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: p.primarySoftBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.primarySoftBorder),
+                        ),
+                        child: Text(
+                          _initialsFor(user.displayName),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: p.primary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              user.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              '${_roleTitle(role)}${user.email.isNotEmpty ? ' · ${user.email}' : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: p.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  role.label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: p.textMuted,
+                if (inDrawer) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            ref.read(themeModeProvider.notifier).state =
+                                isDark ? ThemeMode.light : ThemeMode.dark;
+                          },
+                          icon: Icon(
+                            isDark
+                                ? Icons.light_mode_outlined
+                                : Icons.dark_mode_outlined,
+                            size: 15,
+                          ),
+                          label: Text(isDark ? 'Light' : 'Dark'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(context);
+                            _handleSignOut(context, user, firebaseReady);
+                          },
+                          icon: const Icon(Icons.logout, size: 15),
+                          label: Text(_tr('Sign Out')),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
+                ],
               ],
+            ),
+          )
+        else if (collapsed && user != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Center(
+              child: Tooltip(
+                message: '${user.displayName} (${_roleTitle(role)})',
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: p.primarySoftBg,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: p.primarySoftBorder),
+                  ),
+                  child: Text(
+                    _initialsFor(user.displayName),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: p.primary,
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
       ],
@@ -1368,108 +1594,160 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
       ),
       builder: (sheetCtx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'All School Pages',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.82,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Portal Directory',
+                            style: TextStyle(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
                           ),
-                        ),
-                        Text(
-                          'Jump directly to any grouped tool.',
-                          style: TextStyle(fontSize: 12, color: p.textMuted),
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      icon: Icon(Icons.close, size: 20, color: p.textSecondary),
-                      onPressed: () => Navigator.pop(sheetCtx),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                for (final grp in _NavGroup.values) ...[
-                  if (items.any((i) => i.group == grp)) ...[
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12, bottom: 6),
-                      child: Text(
-                        grp.label,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: p.textMuted,
+                          Text(
+                            'Jump directly to any workspace or mapping tool.',
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
+                          ),
+                        ],
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.close, size: 20, color: p.textSecondary),
+                        onPressed: () => Navigator.pop(sheetCtx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  for (final grp in _NavGroup.values) ...[
+                    if (items.any((i) => i.group == grp)) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 14, bottom: 8),
+                        child: Text(
+                          grp.label.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.7,
+                            color: p.textMuted,
+                          ),
                         ),
                       ),
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: items.where((i) => i.group == grp).map((item) {
-                        final isSelected = _isSelected(item);
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () {
-                            Navigator.pop(sheetCtx);
-                            PortalNavigator.go(context, item.path);
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? p.primarySoftBg
-                                  : p.surfaceSubtle,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: isSelected ? p.primary : p.border,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  item.icon,
-                                  size: 15,
+                      LayoutBuilder(
+                        builder: (ctx, constraints) {
+                          final twoCols = constraints.maxWidth >= 460;
+                          final tileWidth = twoCols
+                              ? (constraints.maxWidth - 8) / 2
+                              : constraints.maxWidth;
+                          return Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: items.where((i) => i.group == grp).map((item) {
+                              final isSelected = _isSelected(item);
+                              return SizedBox(
+                                width: tileWidth,
+                                child: Material(
                                   color: isSelected
-                                      ? p.primary
-                                      : p.textSecondary,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  item.labelFor(role),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: isSelected
-                                        ? p.primary
-                                        : p.textPrimary,
+                                      ? p.primarySoftBg
+                                      : p.surfaceSubtle,
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () {
+                                      Navigator.pop(sheetCtx);
+                                      PortalNavigator.go(context, item.path);
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 10,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: isSelected
+                                              ? p.primarySoftBorder
+                                              : p.border,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            width: 32,
+                                            height: 32,
+                                            decoration: BoxDecoration(
+                                              color: isSelected
+                                                  ? p.surface
+                                                  : p.surfaceMuted,
+                                              borderRadius: BorderRadius.circular(8),
+                                              border: Border.all(color: p.border),
+                                            ),
+                                            child: Icon(
+                                              item.icon,
+                                              size: 16,
+                                              color: isSelected
+                                                  ? p.primary
+                                                  : p.textSecondary,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  _tr(item.labelFor(role)),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: isSelected
+                                                        ? p.primary
+                                                        : p.textPrimary,
+                                                  ),
+                                                ),
+                                                if (item.subtitle != null)
+                                                  Text(
+                                                    item.subtitle!,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: p.textMuted,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
+                              );
+                            }).toList(),
+                          );
+                        },
+                      ),
+                    ],
                   ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -1495,6 +1773,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 (i) =>
                     query.isEmpty ||
                     i.labelFor(role).toLowerCase().contains(query) ||
+                    (i.subtitle?.toLowerCase().contains(query) ?? false) ||
                     i.group.label.toLowerCase().contains(query),
               )
               .take(6)
@@ -1589,7 +1868,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                   ),
                                 ),
                                 subtitle: Text(
-                                  item.group.label,
+                                  item.subtitle != null
+                                      ? '${item.group.label} · ${item.subtitle}'
+                                      : item.group.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: p.textMuted,

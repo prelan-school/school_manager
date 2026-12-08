@@ -1179,17 +1179,17 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Lessons Registry & Timetable Assignment',
+          title: 'Lesson Plans & Schedule Links',
           subtitle:
-              'Register curriculum lessons, inherit Scheme details, assign Timetable slots, and track Taught syllabus progress.',
+              'Prepare curriculum lessons, inherit scheme targets, assign timetable periods, and track taught syllabus progress.',
           actions: [
             OutlinedButton.icon(
               onPressed: () => _loadLessonPlansData(
                 classroomId: _classroomFilter,
                 forceRefresh: true,
               ),
-              icon: const Icon(Icons.sync, size: 16),
-              label: const Text('Sync'),
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('Refresh'),
             ),
             if (canEdit) ...[
               OutlinedButton.icon(

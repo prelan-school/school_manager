@@ -21,6 +21,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
       'classrooms'; // 'substrands' | 'classrooms' | 'teachers' | 'charts' | 'audit'
   String _auditRoleFilter = 'all';
   String _auditQuery = '';
+  String _substrandQuery = '';
 
   @override
   void initState() {
@@ -63,19 +64,19 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Admin Syllabus Coverage & Analytics',
+          title: 'Curriculum Coverage & Staff Attribution',
           subtitle:
-              'Two-way Teacher <-> Class attribution, Candlestick/Bar/Pie charts, and Who & When audit tracking.',
+              'Monitor syllabus pacing across classrooms and educators, analyze mastery trends, and review the activity trail.',
           actions: [
             OutlinedButton.icon(
               onPressed: () => _loadCoverageData(forceRefresh: true),
-              icon: const Icon(Icons.sync, size: 16),
-              label: const Text('Sync'),
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('Refresh'),
             ),
             OutlinedButton.icon(
               onPressed: () => PortalNavigator.go(context, '/parents'),
               icon: const Icon(Icons.family_restroom_outlined, size: 16),
-              label: const Text('Parents & Zones'),
+              label: const Text('Families & Bus Zones'),
             ),
             FilledButton.icon(
               onPressed: () => PortalNavigator.go(context, '/classrooms'),
@@ -83,15 +84,6 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
               label: const Text('Classroom Drill-Down'),
             ),
           ],
-        ),
-        const SizedBox(height: 16),
-        ScholaCollapsibleSection(
-          icon: Icons.summarize_outlined,
-          title: 'Daily School Briefing',
-          subtitle:
-              'Overview of curriculum pacing, pending lesson reflections, and attendance flags.',
-          initiallyExpanded: false,
-          child: AdminAiBriefingCard(ecsState: ecs),
         ),
         const SizedBox(height: 16),
         LayoutBuilder(
@@ -108,6 +100,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                   child: ScholaKpiCard(
                     label: 'Overall Coverage',
                     value: '$avgCoverage%',
+                    subtitle: '${substrandReports.length} substrands tracked',
                     icon: Icons.pie_chart_outline,
                     accentColor: p.primary,
                     softBgColor: p.primarySoftBg,
@@ -118,6 +111,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                   child: ScholaKpiCard(
                     label: 'Lesson Plans Taught',
                     value: '$taughtCount / ${ecs.lessonPlans.length}',
+                    subtitle: 'Completed instructional plans',
                     icon: Icons.check_circle_outline,
                     accentColor: p.success,
                     softBgColor: p.successSoftBg,
@@ -127,7 +121,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                   width: tileWidth,
                   child: ScholaKpiCard(
                     label: 'Active Classrooms',
-                    value: '${ecs.classrooms.length} Streams',
+                    value: '${ecs.classrooms.length}',
+                    subtitle: 'Configured grade streams',
                     icon: Icons.class_outlined,
                     accentColor: p.indigo,
                     softBgColor: p.indigoSoftBg,
@@ -136,8 +131,9 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 SizedBox(
                   width: tileWidth,
                   child: ScholaKpiCard(
-                    label: 'Tracked Actions',
-                    value: '${ecs.auditLogs.length} Events',
+                    label: 'Audit Events',
+                    value: '${ecs.auditLogs.length}',
+                    subtitle: 'Recorded staff & parent actions',
                     icon: Icons.history_outlined,
                     accentColor: p.warning,
                     softBgColor: p.warningSoftBg,
@@ -147,7 +143,16 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
             );
           },
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
+        ScholaCollapsibleSection(
+          icon: Icons.summarize_outlined,
+          title: 'Daily School Briefing',
+          subtitle:
+              'Summary of curriculum pacing, pending lesson reflections, and attendance flags.',
+          initiallyExpanded: false,
+          child: AdminAiBriefingCard(ecsState: ecs),
+        ),
+        const SizedBox(height: 18),
         Align(
           alignment: Alignment.centerLeft,
           child: SingleChildScrollView(
@@ -158,20 +163,28 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
               options: const [
                 ScholaSegmentOption(
                   value: 'classrooms',
-                  label: 'By Class -> Teacher',
+                  label: 'Classrooms & Teachers',
+                  icon: Icons.class_outlined,
                 ),
                 ScholaSegmentOption(
                   value: 'teachers',
-                  label: 'By Teacher -> Class',
+                  label: 'Teacher Workload',
+                  icon: Icons.badge_outlined,
                 ),
-                ScholaSegmentOption(value: 'substrands', label: 'By Substrand'),
+                ScholaSegmentOption(
+                  value: 'substrands',
+                  label: 'Substrand Pacing',
+                  icon: Icons.account_tree_outlined,
+                ),
                 ScholaSegmentOption(
                   value: 'charts',
-                  label: 'Charts & Score Spread',
+                  label: 'Performance Trends',
+                  icon: Icons.insights_outlined,
                 ),
                 ScholaSegmentOption(
                   value: 'audit',
-                  label: 'Who & When Audit Log',
+                  label: 'Activity Trail',
+                  icon: Icons.history_outlined,
                 ),
               ],
             ),
@@ -181,9 +194,9 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
 
         if (_segment == 'classrooms') ...[
           GranularBarChart(
-            title: 'Lesson Plans Taught vs Planned per Classroom (Bar Chart)',
+            title: 'Delivered vs Planned Lessons by Classroom',
             subtitle:
-                'Compares delivered teaching plans against registered targets across streams.',
+                'Compares taught teaching plans against registered targets across streams.',
             primaryLabel: 'Taught Plans',
             secondaryLabel: 'Total Plans',
             primaryColor: const Color(0xFF0284C7),
@@ -358,8 +371,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
           }),
         ] else if (_segment == 'teachers') ...[
           GranularBarChart(
-            title:
-                'Lessons Delivered vs Assessments Logged per Teacher (Bar Chart)',
+            title: 'Lessons Delivered vs Assessments Logged by Educator',
             subtitle:
                 'Cross-classroom instructional output and assessment volume by educator.',
             primaryLabel: 'Lessons Delivered',
@@ -461,7 +473,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                   if (t.lessons.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(
-                      'Lesson Attribution Log (When & Class)',
+                      'Lesson Attribution Log',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -502,57 +514,114 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
             );
           }),
         ] else if (_segment == 'substrands') ...[
-          GranularBarChart(
-            title: 'Delivered vs Target Lessons per Substrand (Bar Chart)',
-            subtitle: 'Pacing comparison across canonical scheme substrands.',
-            primaryLabel: 'Delivered Lessons',
-            secondaryLabel: 'Target Lessons',
-            primaryColor: const Color(0xFF10B981),
-            secondaryColor: const Color(0xFFCBD5E1),
-            data: substrandReports
-                .map(
-                  (r) => MetricBarDatum(
-                    label: r.substrand.code,
-                    primaryValue: r.deliveredLessons.toDouble(),
-                    secondaryValue: r.targetLessons.toDouble(),
+          Builder(
+            builder: (ctx) {
+              final q = _substrandQuery.trim().toLowerCase();
+              final filteredSubstrands = substrandReports.where((r) {
+                if (q.isEmpty) return true;
+                return r.substrand.code.toLowerCase().contains(q) ||
+                    r.substrand.title.toLowerCase().contains(q) ||
+                    (r.classroom?.name.toLowerCase().contains(q) ?? false) ||
+                    (r.classroom?.gradeLevel.toLowerCase().contains(q) ?? false);
+              }).toList();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  GranularBarChart(
+                    title: 'Delivered vs Target Lessons by Substrand',
+                    subtitle:
+                        'Pacing comparison across canonical scheme substrands.',
+                    primaryLabel: 'Delivered Lessons',
+                    secondaryLabel: 'Target Lessons',
+                    primaryColor: const Color(0xFF10B981),
+                    secondaryColor: const Color(0xFFCBD5E1),
+                    data: filteredSubstrands
+                        .map(
+                          (r) => MetricBarDatum(
+                            label: r.substrand.code,
+                            primaryValue: r.deliveredLessons.toDouble(),
+                            secondaryValue: r.targetLessons.toDouble(),
+                          ),
+                        )
+                        .toList(),
                   ),
-                )
-                .toList(),
-          ),
-          const SizedBox(height: 16),
-          ScholaCard(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Coverage Breakdown by Curriculum Substrand',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
-                  ),
-                ),
-                const Divider(height: 20),
-                ...substrandReports.map(
-                  (r) => Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: ProgressBarChart(
-                      title:
-                          '${r.classroom?.gradeLevel ?? 'Class'} · ${r.substrand.code}: ${r.substrand.title}',
-                      value: (r.coveragePercent / 100).clamp(0.0, 1.0),
-                      label:
-                          '${r.coveragePercent}% (${r.deliveredLessons}/${r.targetLessons} lessons)',
-                      color: r.coveragePercent >= 100
-                          ? const Color(0xFF10B981)
-                          : (r.coveragePercent > 0
-                                ? const Color(0xFF2563EB)
-                                : const Color(0xFF94A3B8)),
+                  const SizedBox(height: 16),
+                  ScholaCard(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 12,
+                          runSpacing: 10,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Substrand Coverage Breakdown',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  '${filteredSubstrands.length} of ${substrandReports.length} substrands shown',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            SizedBox(
+                              width: 240,
+                              child: TextField(
+                                decoration: const InputDecoration(
+                                  prefixIcon: Icon(Icons.search, size: 18),
+                                  hintText: 'Filter by substrand or class...',
+                                ),
+                                onChanged: (val) =>
+                                    setState(() => _substrandQuery = val),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Divider(height: 20),
+                        if (filteredSubstrands.isEmpty)
+                          const ScholaEmptyState(
+                            icon: Icons.account_tree_outlined,
+                            title: 'No matching substrands',
+                            message:
+                                'No curriculum substrands match your current search query.',
+                          )
+                        else
+                          ...filteredSubstrands.map(
+                            (r) => Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: ProgressBarChart(
+                                title:
+                                    '${r.classroom?.name ?? 'Class'} · ${r.substrand.code}: ${r.substrand.title}',
+                                value: (r.coveragePercent / 100).clamp(0.0, 1.0),
+                                label:
+                                    '${r.coveragePercent}% (${r.deliveredLessons}/${r.targetLessons} lessons)',
+                                color: r.coveragePercent >= 100
+                                    ? const Color(0xFF10B981)
+                                    : (r.coveragePercent > 0
+                                          ? const Color(0xFF2563EB)
+                                          : const Color(0xFF94A3B8)),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              );
+            },
           ),
         ] else if (_segment == 'charts') ...[
           _buildSchoolWideCharts(ecs),
@@ -608,16 +677,16 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
           builder: (ctx, constraints) {
             final isWide = constraints.maxWidth >= 820;
             final pie = MasteryBreakdownChart(
-              title: 'School-Wide Assessment Mastery (Pie Chart)',
+              title: 'School-Wide Assessment Mastery Distribution',
               exceedingCount: exceeding,
               meetingCount: meeting,
               approachingCount: approaching,
               developingCount: developing,
             );
             final candle = ScoreCandlestickChart(
-              title: 'Subject Score Open-Close & Range (Candlestick Chart)',
+              title: 'Subject Score Range & Progression',
               subtitle:
-                  'Open = earliest assessment, Close = latest score, Wick = Min to Max.',
+                  'Earliest to latest score progression and min–max range per subject.',
               candles: candles,
             );
             if (isWide) {
@@ -635,7 +704,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
         ),
         const SizedBox(height: 16),
         MetricTrendLineChart(
-          title: 'School-Wide Score Trajectory Over Time (Line Chart)',
+          title: 'School-Wide Score Trajectory',
           subtitle:
               'Chronological assessment scores across all learners and subjects.',
           points: trendPoints,
@@ -675,7 +744,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Who & When Audit Log',
+                    'School Activity & Audit Trail',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,

@@ -22,6 +22,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
   final TextEditingController _searchCtrl = TextEditingController();
   String _search = '';
   String _selectedParentKey = 'all';
+  String _selectedZoneFilter = 'all';
 
   @override
   void initState() {
@@ -192,13 +193,22 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
           f.children.any((c) => c.name.toLowerCase().contains(q));
       final matchesSelected =
           _selectedParentKey == 'all' || f.parentKey == _selectedParentKey;
-      return matchesSearch && matchesSelected;
+      final matchesZone = _selectedZoneFilter == 'all' ||
+          (_selectedZoneFilter == 'unassigned'
+              ? f.children.any(
+                  (c) => c.locationId == null || c.locationId!.isEmpty,
+                )
+              : f.children.any((c) => c.locationId == _selectedZoneFilter));
+      return matchesSearch && matchesSelected && matchesZone;
     }).toList();
 
     final totalChildren = families.fold<int>(
       0,
       (s, f) => s + f.children.length,
     );
+    final unassignedZoneCount = ecs.learners
+        .where((l) => l.locationId == null || l.locationId!.isEmpty)
+        .length;
     final totalSigned = families.fold<int>(0, (s, f) => s + f.diarySigned);
     final totalDiary = families.fold<int>(0, (s, f) => s + f.diaryTotal);
     final overallAckRate = totalDiary == 0
@@ -212,73 +222,21 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Parents, Households & Catchment Zones',
+          title: 'Families & Catchment Zones',
           subtitle:
-              'Inspect guardian accounts, transport zones, linked children, and engagement.',
+              'Manage transport catchment routes, inspect guardian-to-child links, and monitor diary engagement.',
           actions: [
             OutlinedButton.icon(
+              onPressed: ecs.hasAnyLoadingScope
+                  ? null
+                  : () => _loadParentAnalyticsData(forceRefresh: true),
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('Refresh'),
+            ),
+            FilledButton.icon(
               onPressed: isBusy ? null : () => _openLocationDialog(),
               icon: const Icon(Icons.add_location_alt_outlined, size: 16),
-              label: const Text('Add Zone'),
-            ),
-            SizedBox(
-              width: 240,
-              child: TextField(
-                controller: _searchCtrl,
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search, size: 18),
-                  hintText: 'Search parent, phone, or child...',
-                  suffixIcon: _search.isNotEmpty
-                      ? IconButton(
-                          tooltip: 'Clear search',
-                          icon: const Icon(Icons.close, size: 16),
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            setState(() => _search = '');
-                          },
-                        )
-                      : null,
-                ),
-                onChanged: (val) => setState(() => _search = val),
-              ),
-            ),
-            SizedBox(
-              width: 210,
-              child: DropdownButtonFormField<String>(
-                key: ValueKey((
-                  'dd_1',
-                  families.any((f) => f.parentKey == _selectedParentKey)
-                      ? _selectedParentKey
-                      : 'all',
-                )),
-                initialValue:
-                    families.any((f) => f.parentKey == _selectedParentKey)
-                    ? _selectedParentKey
-                    : 'all',
-                isExpanded: true,
-                items: [
-                  const DropdownMenuItem(
-                    value: 'all',
-                    child: Text('All Parents', overflow: TextOverflow.ellipsis),
-                  ),
-                  ...families.map(
-                    (f) => DropdownMenuItem(
-                      value: f.parentKey,
-                      child: Text(
-                        f.parentName,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ],
-                onChanged: (v) {
-                  if (v != null) {
-                    setState(() {
-                      _selectedParentKey = v;
-                    });
-                  }
-                },
-              ),
+              label: const Text('Add Catchment Zone'),
             ),
           ],
         ),
@@ -296,7 +254,8 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                   width: tileWidth,
                   child: ScholaKpiCard(
                     label: 'Registered Guardians',
-                    value: '${families.length} Parents',
+                    value: '${families.length}',
+                    subtitle: 'Active parent households',
                     icon: Icons.family_restroom_outlined,
                     accentColor: p.primary,
                     softBgColor: p.primarySoftBg,
@@ -306,7 +265,10 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                   width: tileWidth,
                   child: ScholaKpiCard(
                     label: 'Linked Learners',
-                    value: '$totalChildren Children',
+                    value: '$totalChildren',
+                    subtitle: unassignedZoneCount > 0
+                        ? '$unassignedZoneCount unassigned to a route'
+                        : 'All learners assigned to routes',
                     icon: Icons.groups_outlined,
                     accentColor: p.success,
                     softBgColor: p.successSoftBg,
@@ -317,7 +279,8 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                   child: ScholaKpiCard(
                     label: 'Multi-Child Families',
                     value:
-                        '${families.where((f) => f.children.length > 1).length} Households',
+                        '${families.where((f) => f.children.length > 1).length}',
+                    subtitle: 'Households with 2+ learners',
                     icon: Icons.home_outlined,
                     accentColor: p.indigo,
                     softBgColor: p.indigoSoftBg,
@@ -327,7 +290,8 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                   width: tileWidth,
                   child: ScholaKpiCard(
                     label: 'Diary Sign-Off Rate',
-                    value: '$overallAckRate% ($totalSigned/$totalDiary)',
+                    value: '$overallAckRate%',
+                    subtitle: '$totalSigned of $totalDiary entries signed',
                     icon: Icons.fact_check_outlined,
                     accentColor: p.warning,
                     softBgColor: p.warningSoftBg,
@@ -342,13 +306,27 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
           icon: Icons.route_outlined,
           title: 'Transport & Catchment Zones',
           subtitle:
-              'Pickup and neighborhood catchment areas linked to enrolled learners.',
-          badgeText: '${ecs.locations.length} Zones',
+              'Pickup and neighborhood catchment areas mapped to enrolled learners.',
+          badgeText: '${ecs.locations.length} Routes',
           initiallyExpanded: true,
-          trailing: OutlinedButton.icon(
-            onPressed: isBusy ? null : () => _openLocationDialog(),
-            icon: const Icon(Icons.add_location_alt_outlined, size: 15),
-            label: const Text('Add Zone'),
+          trailing: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (unassignedZoneCount > 0)
+                ScholaBadge(
+                  label: '$unassignedZoneCount Unmapped',
+                  foreground: p.warning,
+                  background: p.warningSoftBg,
+                  borderColor: p.warningBorder,
+                ),
+              OutlinedButton.icon(
+                onPressed: isBusy ? null : () => _openLocationDialog(),
+                icon: const Icon(Icons.add_location_alt_outlined, size: 15),
+                label: const Text('Add Zone'),
+              ),
+            ],
           ),
           child: ecs.locations.isEmpty
               ? ScholaEmptyState(
@@ -370,7 +348,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                         .where((l) => l.locationId == loc.id)
                         .length;
                     return Container(
-                      width: 255,
+                      width: 265,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: p.surfaceSubtle,
@@ -386,13 +364,14 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                                 child: Text(
                                   loc.name,
                                   style: TextStyle(
-                                    fontSize: 13,
+                                    fontSize: 13.5,
                                     fontWeight: FontWeight.w700,
                                     color: p.textPrimary,
                                   ),
                                 ),
                               ),
                               IconButton(
+                                tooltip: 'Edit Zone',
                                 icon: Icon(
                                   Icons.edit_outlined,
                                   size: 16,
@@ -451,27 +430,201 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                               ),
                             ],
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${loc.zone} · $learnerCount learner${learnerCount == 1 ? '' : 's'}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: p.textSecondary,
-                            ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              if (loc.zone.isNotEmpty)
+                                ScholaBadge(
+                                  label: loc.zone,
+                                  foreground: p.primary,
+                                  background: p.primarySoftBg,
+                                ),
+                              ScholaBadge(
+                                label:
+                                    '$learnerCount ${learnerCount == 1 ? 'learner' : 'learners'}',
+                                foreground: p.textSecondary,
+                                background: p.surfaceMuted,
+                                borderColor: p.border,
+                              ),
+                            ],
                           ),
-                          if (loc.notes.isNotEmpty)
+                          if (loc.notes.isNotEmpty) ...[
+                            const SizedBox(height: 6),
                             Text(
                               loc.notes,
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 11.5,
                                 color: p.textMuted,
                               ),
                             ),
+                          ],
                         ],
                       ),
                     );
                   }).toList(),
                 ),
+        ),
+        const SizedBox(height: 16),
+        ScholaCard(
+          padding: const EdgeInsets.all(14),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 260,
+                    child: TextField(
+                      controller: _searchCtrl,
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search, size: 18),
+                        hintText: 'Search guardian, phone, or child...',
+                        suffixIcon: _search.isNotEmpty
+                            ? IconButton(
+                                tooltip: 'Clear search',
+                                icon: const Icon(Icons.close, size: 16),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _search = '');
+                                },
+                              )
+                            : null,
+                      ),
+                      onChanged: (val) => setState(() => _search = val),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 210,
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey((
+                        'dd_1',
+                        families.any((f) => f.parentKey == _selectedParentKey)
+                            ? _selectedParentKey
+                            : 'all',
+                      )),
+                      initialValue:
+                          families.any((f) => f.parentKey == _selectedParentKey)
+                          ? _selectedParentKey
+                          : 'all',
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Guardian Filter',
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: 'all',
+                          child: Text('All Families', overflow: TextOverflow.ellipsis),
+                        ),
+                        ...families.map(
+                          (f) => DropdownMenuItem(
+                            value: f.parentKey,
+                            child: Text(
+                              f.parentName,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() {
+                            _selectedParentKey = v;
+                          });
+                        }
+                      },
+                    ),
+                  ),
+                  SizedBox(
+                    width: 210,
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey((
+                        'dd_zone',
+                        _selectedZoneFilter == 'all' ||
+                                _selectedZoneFilter == 'unassigned' ||
+                                ecs.locations
+                                    .any((z) => z.id == _selectedZoneFilter)
+                            ? _selectedZoneFilter
+                            : 'all',
+                      )),
+                      initialValue: _selectedZoneFilter == 'all' ||
+                              _selectedZoneFilter == 'unassigned' ||
+                              ecs.locations
+                                  .any((z) => z.id == _selectedZoneFilter)
+                          ? _selectedZoneFilter
+                          : 'all',
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Catchment Route',
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: 'all',
+                          child: Text('All Catchment Zones', overflow: TextOverflow.ellipsis),
+                        ),
+                        const DropdownMenuItem(
+                          value: 'unassigned',
+                          child: Text('Unassigned Route', overflow: TextOverflow.ellipsis),
+                        ),
+                        ...ecs.locations.map(
+                          (z) => DropdownMenuItem(
+                            value: z.id,
+                            child: Text(
+                              z.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() {
+                            _selectedZoneFilter = v;
+                          });
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ScholaBadge(
+                    label:
+                        '${filtered.length} ${filtered.length == 1 ? 'family' : 'families'}',
+                    foreground: p.textSecondary,
+                    background: p.surfaceMuted,
+                    borderColor: p.border,
+                  ),
+                  if (_search.trim().isNotEmpty ||
+                      _selectedParentKey != 'all' ||
+                      _selectedZoneFilter != 'all') ...[
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() {
+                          _search = '';
+                          _selectedParentKey = 'all';
+                          _selectedZoneFilter = 'all';
+                        });
+                      },
+                      icon: const Icon(Icons.filter_alt_off_outlined, size: 15),
+                      label: const Text('Reset'),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 16),
         if (filtered.isEmpty)
@@ -482,14 +635,17 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                 : 'No matching households',
             message: families.isEmpty
                 ? 'Enroll learners with guardian contact details in School Setup.'
-                : 'Try adjusting your search query or guardian dropdown filter.',
-            action: (_search.trim().isNotEmpty || _selectedParentKey != 'all')
+                : 'Try adjusting your search query, guardian filter, or catchment route.',
+            action: (_search.trim().isNotEmpty ||
+                    _selectedParentKey != 'all' ||
+                    _selectedZoneFilter != 'all')
                 ? OutlinedButton.icon(
                     onPressed: () {
                       _searchCtrl.clear();
                       setState(() {
                         _search = '';
                         _selectedParentKey = 'all';
+                        _selectedZoneFilter = 'all';
                       });
                     },
                     icon: const Icon(Icons.filter_alt_off_outlined, size: 15),
@@ -499,7 +655,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
           )
         else ...[
           GranularBarChart(
-            title: 'Family Engagement: Avg Mastery vs Diary Ack % (Bar Chart)',
+            title: 'Family Engagement: Average Score vs Diary Sign-Off',
             subtitle:
                 'Compares average learner mastery score and diary acknowledgment across guardians.',
             primaryLabel: 'Avg Mastery %',
@@ -555,7 +711,8 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                         runSpacing: 6,
                         children: [
                           ScholaBadge(
-                            label: '${family.children.length} Child(ren)',
+                            label:
+                                '${family.children.length} ${family.children.length == 1 ? 'Child' : 'Children'}',
                             foreground: p.primary,
                             background: p.primarySoftBg,
                             borderColor: p.primarySoftBorder,
@@ -580,7 +737,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                   ),
                   const Divider(height: 22),
                   Text(
-                    'Linked Children & Classroom Analytics',
+                    'Linked Children & Classroom Context',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
@@ -637,7 +794,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${cls?.name ?? child.classroomId}${loc != null ? ' · ${loc.name}' : ''} · Class Teacher: ${classTeacher?.name ?? 'Unassigned'}',
+                                '${cls?.name ?? child.classroomId}${loc != null ? ' · ${loc.name}' : ' · No route assigned'} · Class Teacher: ${classTeacher?.name ?? 'Unassigned'}',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: p.textSecondary,
@@ -678,7 +835,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                                   '/learners/${child.id}',
                                 ),
                                 icon: const Icon(Icons.person_search, size: 15),
-                                label: const Text('Learner Charts'),
+                                label: const Text('Learner Profile'),
                               ),
                             ],
                           ),

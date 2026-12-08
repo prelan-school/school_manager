@@ -13,8 +13,29 @@ import '../../auth/data/firebase_auth_repository.dart';
 import '../../auth/domain/auth_user.dart';
 
 /// `fields` = custom fields & learner page layout; `users` = register staff,
-/// parents and admins and link guardians to learners ("Users & Access").
+/// parents and admins and link guardians to learners ("Staff & Guardian Access").
 enum SchemaStudioView { fields, users }
+
+String _entityTypeLabel(EntityType type) => switch (type) {
+      EntityType.learner => 'Learner Profile',
+      EntityType.diaryEntry => 'Diary Entry',
+      EntityType.schemeStrand => 'Scheme Strand',
+      EntityType.schemeSubstrand => 'Scheme Substrand',
+      EntityType.assessmentEntry => 'Assessment Entry',
+      EntityType.lessonPlan => 'Lesson Plan',
+      EntityType.timetableSlot => 'Timetable Slot',
+      EntityType.scheduleDay => 'Schedule Day',
+      EntityType.attendanceRecord => 'Attendance Record',
+      EntityType.location => 'Catchment Zone',
+    };
+
+String _fieldTypeLabel(DynamicFieldType type) => switch (type) {
+      DynamicFieldType.text => 'Text',
+      DynamicFieldType.number => 'Number',
+      DynamicFieldType.boolean => 'Yes / No',
+      DynamicFieldType.select => 'Dropdown Choice',
+      DynamicFieldType.date => 'Date',
+    };
 
 class SchemaStudioPage extends ConsumerStatefulWidget {
   const SchemaStudioPage({super.key, this.view = SchemaStudioView.fields});
@@ -503,7 +524,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                             (e) => DropdownMenuItem(
                               value: e,
                               child: Text(
-                                e.key,
+                                _entityTypeLabel(e),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -537,7 +558,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                             (t) => DropdownMenuItem(
                               value: t,
                               child: Text(
-                                t.key,
+                                _fieldTypeLabel(t),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -657,7 +678,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   if (duplicate) {
                     setModalState(
                       () => error =
-                          'Field "$key" already exists on ${target.key}.',
+                          'Field "$key" already exists on ${_entityTypeLabel(target)}.',
                     );
                     return;
                   }
@@ -756,12 +777,14 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
           const SizedBox(height: 12),
         ],
         ScholaSectionHeader(
-          title: showUsers ? 'Users & Access' : 'Custom Fields & Terms',
+          title: showUsers
+              ? 'Staff & Guardian Access'
+              : 'Custom Fields & Profile Layout',
           subtitle: showUsers
-              ? 'Register administrators, teachers and parents, link guardians to their children, and resend password setup emails.'
+              ? 'Invite administrators, teachers, and parents, map guardians to linked learners, and send password setup links.'
               : (isAdmin
-                  ? 'Manage custom field schemas, archived fields and learner page widgets.'
-                  : 'Read-only directory of custom fields and learner page widgets.'),
+                  ? 'Manage custom field definitions, archived fields, and learner profile section layout.'
+                  : 'Read-only directory of custom fields and learner profile sections.'),
           actions: isAdmin
               ? [
                   if (showFields)
@@ -830,7 +853,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
         const SizedBox(height: 16),
         ScholaCollapsibleSection(
           icon: Icons.tune_outlined,
-          title: 'Custom Fields Schema',
+          title: 'Custom Field Definitions',
           subtitle:
               'Configure school-specific fields across diary entries, learner profiles, assessments, and classrooms.',
           badgeText: '${filteredFields.length} shown',
@@ -886,7 +909,10 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                         ...EntityType.values.map(
                           (e) => DropdownMenuItem<EntityType?>(
                             value: e,
-                            child: Text(e.key, overflow: TextOverflow.ellipsis),
+                            child: Text(
+                              _entityTypeLabel(e),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
                       ],
@@ -948,12 +974,13 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     ScholaBadge(
-                                      label: '${f.targetEntityType.key}.${f.key}',
+                                      label:
+                                          '${_entityTypeLabel(f.targetEntityType)} · ${f.key}',
                                       foreground: p.primary,
                                       background: p.primarySoftBg,
                                     ),
                                     ScholaBadge(
-                                      label: f.fieldType.key,
+                                      label: _fieldTypeLabel(f.fieldType),
                                       foreground: p.textSecondary,
                                       background: p.surfaceMuted,
                                     ),
@@ -1060,10 +1087,10 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
         const SizedBox(height: 16),
         ScholaCollapsibleSection(
           icon: Icons.view_quilt_outlined,
-          title: 'Learner Page Widgets',
+          title: 'Learner Profile Sections',
           subtitle:
-              'Control section order, visibility, and Teacher/Parent access on learner profiles.',
-          badgeText: '${sortedWidgets.length} widgets',
+              'Control section order, visibility, and teacher/parent access on learner profiles.',
+          badgeText: '${sortedWidgets.length} sections',
           initiallyExpanded: false,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1232,9 +1259,9 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
           const SizedBox(height: 16),
           ScholaCollapsibleSection(
             icon: Icons.manage_accounts_outlined,
-            title: 'Portal Users & Guardian Linking',
+            title: 'Accounts & Guardian-Child Mapping',
             subtitle:
-                'Default Admin ($defaultAdminEmail) claims "admin". Assign Teacher profiles or multi-child Parent links.',
+                'Default Admin ($defaultAdminEmail) has administrator rights. Link teacher profiles or multi-child guardian accounts.',
             badgeText: usersAsync.value != null
                 ? '${usersAsync.value!.length} accounts'
                 : null,

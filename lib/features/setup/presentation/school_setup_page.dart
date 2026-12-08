@@ -79,9 +79,9 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'School Setup & Real Data Onboarding',
+          title: 'School Setup & Onboarding',
           subtitle:
-              'Configure subjects, grade classrooms, faculty, enrolled learners, and protected archive recovery.',
+              'Configure subjects, classrooms, faculty, enrolled learners, and protected archive recovery.',
           actions: [
             OutlinedButton.icon(
               onPressed: isBusy
@@ -267,7 +267,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           subtitle:
               'Configure school bus and pickup routes for guardian families.',
           isDone: ecs.locations.isNotEmpty,
-          actionLabel: 'Manage Zones',
+          actionLabel: 'Families & Zones',
           onTap: () => PortalNavigator.go(context, '/parents'),
         ),
       ],

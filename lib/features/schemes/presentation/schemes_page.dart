@@ -689,17 +689,17 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Schemes of Work Database (Class-Connected)',
+          title: 'Schemes of Work',
           subtitle:
-              'Strands and Substrands are organized under specific Classes; Lesson Plans & Assessments inherit their class scheme.',
+              'Organize strands and substrands by classroom; lesson plans and assessment books inherit directly from these schemes.',
           actions: [
             OutlinedButton.icon(
               onPressed: () => _loadSchemesData(
                 classroomId: _selectedClassroomId,
                 forceRefresh: true,
               ),
-              icon: const Icon(Icons.sync, size: 16),
-              label: const Text('Sync'),
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('Refresh'),
             ),
             if (canEdit) ...[
               OutlinedButton.icon(
