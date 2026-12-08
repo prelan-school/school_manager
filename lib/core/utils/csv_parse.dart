@@ -1,7 +1,42 @@
-/// RFC-4180-style CSV parsing plus forgiving header matching (same rules as
-/// the web app).
-List<List<String>> parseCsv(String text) {
+/// Detects whether a pasted or uploaded spreadsheet uses comma (CSV),
+/// tab (TSV / Excel copy-paste), or semicolon (regional Excel CSV).
+String detectSpreadsheetDelimiter(String src) {
+  var inQuotes = false;
+  var commas = 0;
+  var tabs = 0;
+  var semis = 0;
+  for (var i = 0; i < src.length; i++) {
+    final ch = src[i];
+    if (inQuotes) {
+      if (ch == '"' && i + 1 < src.length && src[i + 1] == '"') {
+        i++;
+      } else if (ch == '"') {
+        inQuotes = false;
+      }
+      continue;
+    }
+    if (ch == '"') {
+      inQuotes = true;
+    } else if (ch == '\n' || ch == '\r') {
+      if (commas > 0 || tabs > 0 || semis > 0) break;
+    } else if (ch == ',') {
+      commas++;
+    } else if (ch == '\t') {
+      tabs++;
+    } else if (ch == ';') {
+      semis++;
+    }
+  }
+  if (tabs > 0 && tabs >= commas) return '\t';
+  if (commas == 0 && semis > 0) return ';';
+  return ',';
+}
+
+/// RFC-4180-style CSV/TSV parsing plus forgiving delimiter detection for
+/// Excel CSV uploads and copy-pasted spreadsheet ranges.
+List<List<String>> parseCsv(String text, {String? delimiter}) {
   final src = text.startsWith('\uFEFF') ? text.substring(1) : text;
+  final sep = delimiter ?? detectSpreadsheetDelimiter(src);
   final rows = <List<String>>[];
   var row = <String>[];
   final cell = StringBuffer();
@@ -31,7 +66,7 @@ List<List<String>> parseCsv(String text) {
       }
     } else if (ch == '"') {
       inQuotes = true;
-    } else if (ch == ',') {
+    } else if (ch == sep) {
       endCell();
     } else if (ch == '\n' || ch == '\r') {
       if (ch == '\r' && i + 1 < src.length && src[i + 1] == '\n') i++;
@@ -46,6 +81,16 @@ List<List<String>> parseCsv(String text) {
 
 String normalizeHeader(String h) =>
     h.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+
+/// Splits multi-item spreadsheet cells separated by ';', '|', or newlines.
+List<String> splitMultiValueCell(String raw) {
+  if (raw.trim().isEmpty) return const [];
+  return raw
+      .split(RegExp(r'[;|\n]+'))
+      .map((item) => item.trim())
+      .where((item) => item.isNotEmpty)
+      .toList();
+}
 
 class CsvRecords {
   const CsvRecords(this.records, this.missing, this.rowNumbers);
@@ -89,7 +134,7 @@ int? parseScore(String value) {
   return n.round();
 }
 
-/// CBE bands: EE 75–100, ME 50–74, AE 25–49, BE 0–24. Returns the mastery key.
+/// CBE bands: EE 75-100, ME 50-74, AE 25-49, BE 0-24. Returns the mastery key.
 String masteryKeyFromScore(int score) {
   if (score >= 75) return 'exceeding';
   if (score >= 50) return 'meeting';
@@ -99,10 +144,48 @@ String masteryKeyFromScore(int score) {
 
 String? parseMasteryKey(String value) {
   const map = {
-    'exceeding': 'exceeding', 'ee': 'exceeding',
-    'meeting': 'meeting', 'me': 'meeting',
-    'approaching': 'approaching', 'ae': 'approaching',
-    'developing': 'developing', 'be': 'developing',
+    'exceeding': 'exceeding',
+    'ee': 'exceeding',
+    'meeting': 'meeting',
+    'me': 'meeting',
+    'approaching': 'approaching',
+    'ae': 'approaching',
+    'developing': 'developing',
+    'be': 'developing',
   };
   return map[value.trim().toLowerCase()];
 }
+
+String escapeSpreadsheetCell(String value, {String delimiter = ','}) {
+  final clean = value.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  final needsQuotes = clean.contains(delimiter) ||
+      clean.contains('"') ||
+      clean.contains('\n') ||
+      clean.startsWith(' ') ||
+      clean.endsWith(' ');
+  if (!needsQuotes) return clean;
+  return '"${clean.replaceAll('"', '""')}"';
+}
+
+String formatSpreadsheet(
+  List<List<String>> rows, {
+  String delimiter = ',',
+}) {
+  if (rows.isEmpty) return '';
+  final buf = StringBuffer();
+  for (final row in rows) {
+    buf.write(
+      row
+          .map((cell) => escapeSpreadsheetCell(cell, delimiter: delimiter))
+          .join(delimiter),
+    );
+    buf.write('\r\n');
+  }
+  return buf.toString();
+}
+
+String convertCsvToTsv(String csvText) {
+  final rows = parseCsv(csvText);
+  return formatSpreadsheet(rows, delimiter: '\t');
+}
+

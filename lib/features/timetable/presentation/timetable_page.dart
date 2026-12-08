@@ -21,6 +21,35 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
   String _classroomId = 'cls_5a';
   _TimetableViewMode _viewMode = _TimetableViewMode.classView;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadTimetableData();
+    });
+  }
+
+  Future<void> _loadTimetableData({
+    String? classroomId,
+    bool forceRefresh = false,
+  }) async {
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    await Future.wait([
+      notifier.ensureTimetableLoaded(
+        classroomId: classroomId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureLessonPlansLoaded(
+        classroomId: classroomId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureSchemesLoaded(
+        classroomId: classroomId,
+        forceRefresh: forceRefresh,
+      ),
+    ]);
+  }
+
   Future<void> _openSlotDialog(TimetableSlotEntity slot, PortalRole role) async {
     final isAdmin = role == PortalRole.admin;
     final canEditStatus = isAdmin || role == PortalRole.teacher;
@@ -1280,6 +1309,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
 
     return ScholaPageContainer(
       children: [
+        if (ecs.hasAnyLoadingScope) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 10),
+        ],
         ScholaSectionHeader(
           title: 'Weekly Timetable & Class Days',
           subtitle:
@@ -1287,7 +1320,12 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
           actions: [
             ScholaSegmentedSwitch<_TimetableViewMode>(
               selected: _viewMode,
-              onChanged: (v) => setState(() => _viewMode = v),
+              onChanged: (v) {
+                setState(() => _viewMode = v);
+                if (v == _TimetableViewMode.allClassesMatrix) {
+                  _loadTimetableData();
+                }
+              },
               options: const [
                 ScholaSegmentOption(
                   value: _TimetableViewMode.classView,
@@ -1322,6 +1360,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                       setState(() {
                         _classroomId = v;
                       });
+                      _loadTimetableData(classroomId: v);
                     }
                   },
                 ),

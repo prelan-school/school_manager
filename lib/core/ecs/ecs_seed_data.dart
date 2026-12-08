@@ -37,6 +37,9 @@ class SchoolEcsState {
     this.isLiveSynced = false,
     this.isLoading = false,
     this.syncError,
+    this.loadedScopes = const {},
+    this.loadingScopes = const {},
+    this.lastSyncByScope = const {},
   });
 
   final List<SubjectEntity> subjects;
@@ -64,6 +67,9 @@ class SchoolEcsState {
   final bool isLiveSynced;
   final bool isLoading;
   final String? syncError;
+  final Set<String> loadedScopes;
+  final Set<String> loadingScopes;
+  final Map<String, DateTime> lastSyncByScope;
 
   int get totalArchivedCount =>
       archivedSubjects.length +
@@ -71,6 +77,10 @@ class SchoolEcsState {
       archivedTeachers.length +
       archivedLearners.length +
       archivedLocations.length;
+
+  bool isScopeLoaded(String scope) => loadedScopes.contains(scope);
+  bool isScopeLoading(String scope) => loadingScopes.contains(scope);
+  bool get hasAnyLoadingScope => loadingScopes.isNotEmpty;
 
   SchoolEcsState copyWith({
     List<SubjectEntity>? subjects,
@@ -99,6 +109,9 @@ class SchoolEcsState {
     bool? isLoading,
     String? syncError,
     bool clearSyncError = false,
+    Set<String>? loadedScopes,
+    Set<String>? loadingScopes,
+    Map<String, DateTime>? lastSyncByScope,
   }) {
     return SchoolEcsState(
       subjects: subjects ?? this.subjects,
@@ -126,6 +139,9 @@ class SchoolEcsState {
       isLiveSynced: isLiveSynced ?? this.isLiveSynced,
       isLoading: isLoading ?? this.isLoading,
       syncError: clearSyncError ? null : (syncError ?? this.syncError),
+      loadedScopes: loadedScopes ?? this.loadedScopes,
+      loadingScopes: loadingScopes ?? this.loadingScopes,
+      lastSyncByScope: lastSyncByScope ?? this.lastSyncByScope,
     );
   }
 }
@@ -150,6 +166,9 @@ const emptySchoolEcsState = SchoolEcsState(
   auditLogs: [],
   isLiveSynced: false,
   isLoading: false,
+  loadedScopes: {},
+  loadingScopes: {},
+  lastSyncByScope: {},
 );
 
 final initialSchoolEcsState = SchoolEcsState(

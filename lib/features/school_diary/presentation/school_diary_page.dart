@@ -25,6 +25,37 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
   String _ackFilter = 'all'; // all | pending | signed
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadDiaryData();
+    });
+  }
+
+  Future<void> _loadDiaryData({
+    String? classroomId,
+    bool forceRefresh = false,
+  }) async {
+    final cleanClass =
+        (classroomId == null || classroomId == 'all') ? null : classroomId;
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    await Future.wait([
+      notifier.ensureLearnersLoaded(
+        classroomId: cleanClass,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureSchemesLoaded(
+        classroomId: cleanClass,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureDiaryLoaded(
+        classroomId: cleanClass,
+        forceRefresh: forceRefresh,
+      ),
+    ]);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = context.schola;
     final user = ref.watch(currentUserProvider).value;
@@ -66,6 +97,10 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
 
     return ScholaPageContainer(
       children: [
+        if (ecs.hasAnyLoadingScope) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 10),
+        ],
         ScholaSectionHeader(
           title: 'CBE School Diary & Home-Link Log',
           subtitle: role == PortalRole.parent
@@ -137,8 +172,11 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                       ),
                     ),
                   ],
-                  onChanged: (v) =>
-                      setState(() => _selectedClassroomId = v ?? 'all'),
+                  onChanged: (v) {
+                    final next = v ?? 'all';
+                    setState(() => _selectedClassroomId = next);
+                    _loadDiaryData(classroomId: next);
+                  },
                 ),
               ),
               SizedBox(

@@ -1,9 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
+import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/utils/csv_parse.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/csv_import_dialog.dart';
+import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/scheme_nodes.dart';
 
@@ -17,6 +21,147 @@ class SchemesPage extends ConsumerStatefulWidget {
 class _SchemesPageState extends ConsumerState<SchemesPage> {
   String _selectedClassroomId = 'ALL';
   String _selectedSubjectId = 'ALL';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadSchemesData();
+    });
+  }
+
+  Future<void> _loadSchemesData({
+    String? classroomId,
+    bool forceRefresh = false,
+  }) async {
+    final cleanClass =
+        (classroomId == null || classroomId == 'ALL') ? null : classroomId;
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    await Future.wait([
+      notifier.ensureSchemesLoaded(
+        classroomId: cleanClass,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureLessonPlansLoaded(
+        classroomId: cleanClass,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureAssessmentsLoaded(
+        classroomId: cleanClass,
+        forceRefresh: forceRefresh,
+      ),
+    ]);
+  }
+
+  Future<void> _openSchemeImportDialog(String teacherId) async {
+    final initialEcs = ref.read(schoolEcsProvider);
+    final prefilled = buildSchemeEntryTemplateCsv(
+      initialEcs,
+      classroomId: _selectedClassroomId,
+      subjectId: _selectedSubjectId,
+    );
+    await showSpreadsheetImportDialog(
+      context: context,
+      title: 'Import Schemes of Work (Excel / CSV / Paste)',
+      subtitle:
+          'Upload a CSV/TSV file or paste columns directly from Microsoft Excel or Google Sheets. Matching Strands & Substrands update cleanly without breaking Lesson Plan or Assessment Book links.',
+      requiredColumns: const [
+        'classroom',
+        'subject',
+        'strand_code',
+        'strand_title',
+        'substrand_code',
+        'substrand_title',
+        'learning_outcome',
+      ],
+      optionalColumns: const [
+        'term',
+        'week',
+        'target_lessons',
+        'indicators',
+        'key_inquiry_questions',
+        'learning_experiences',
+        'learning_resources',
+        'assessment_methods',
+        'suggested_evidence',
+        'core_competencies',
+        'core_values',
+        'pci_focus',
+        'rubric_ee',
+        'rubric_me',
+        'rubric_ae',
+        'rubric_be',
+      ],
+      noun: 'scheme record',
+      templateCsv: schemeCsvTemplate,
+      templateFileName: 'schemes-of-work-template.csv',
+      prefilledTemplateCsv:
+          prefilled != schemeCsvTemplate ? prefilled : null,
+      prefilledTemplateFileName: 'schemes-school-starter.csv',
+      onPreview: (rawText) {
+        final ecs = ref.read(schoolEcsProvider);
+        final plan = planSchemeImport(
+          ecs,
+          rawText,
+          defaultTeacherId: teacherId,
+        );
+        return SpreadsheetPreviewSummary(
+          validCount: plan.substrands.length,
+          errors: plan.errors,
+          warnings: plan.warnings,
+          metrics: [
+            SpreadsheetMetric(
+              label: 'New Strands',
+              value: '${plan.newStrandsCount}',
+              tone: SpreadsheetMetricTone.success,
+            ),
+            SpreadsheetMetric(
+              label: 'Updated Strands',
+              value: '${plan.updatedStrandsCount}',
+              tone: SpreadsheetMetricTone.primary,
+            ),
+            SpreadsheetMetric(
+              label: 'New Substrands',
+              value: '${plan.newSubstrandsCount}',
+              tone: SpreadsheetMetricTone.success,
+            ),
+            SpreadsheetMetric(
+              label: 'Updated Substrands',
+              value: '${plan.updatedSubstrandsCount}',
+              tone: SpreadsheetMetricTone.primary,
+            ),
+          ],
+          sampleLines: [
+            for (final sub in plan.substrands.take(4))
+              '${sub.code}: ${sub.title} (${sub.targetLessons} lessons${sub.rubrics.isNotEmpty ? ' · rubrics: ${sub.rubrics.keys.join('/')}' : ''})',
+          ],
+        );
+      },
+      onImport: (rawText) async {
+        final ecs = ref.read(schoolEcsProvider);
+        final plan = planSchemeImport(
+          ecs,
+          rawText,
+          defaultTeacherId: teacherId,
+        );
+        if (plan.substrands.isEmpty) {
+          return CsvImportOutcome(0, plan.errors);
+        }
+        final saved = await ref
+            .read(schoolEcsProvider.notifier)
+            .importSchemeBundle(plan.strands, plan.substrands);
+        if (mounted) {
+          showActionSnackBar(
+            context,
+            kind: ActionFeedbackKind.success,
+            message:
+                'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands.',
+          );
+        }
+        return CsvImportOutcome(saved.substrandsSaved, plan.errors);
+      },
+    );
+  }
 
   Future<void> _showStrandDialog(
     BuildContext context,
@@ -247,6 +392,13 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     final titleCtrl = TextEditingController();
     final outcomeCtrl = TextEditingController();
     final lessonsCtrl = TextEditingController(text: '4');
+    final weekCtrl = TextEditingController();
+    final kiqCtrl = TextEditingController();
+    final resourcesCtrl = TextEditingController();
+    final eeCtrl = TextEditingController();
+    final meCtrl = TextEditingController();
+    final aeCtrl = TextEditingController();
+    final beCtrl = TextEditingController();
     String? error;
     var isSubmitting = false;
 
@@ -358,6 +510,70 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(labelText: 'Target Lessons *'),
                     ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: weekCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Week / Schedule Window (optional, e.g. Weeks 1-2)',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: Text(
+                        'Optional Curriculum & Rubric Fields (Inherited by Lessons & Assessments)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: dp.primary,
+                        ),
+                      ),
+                      children: [
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: kiqCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Key Inquiry Questions (separate with ;)',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: resourcesCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Learning Resources (separate with ;)',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: eeCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'EE Descriptor (Exceeding Expectations)',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: meCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'ME Descriptor (Meeting Expectations)',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: aeCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'AE Descriptor (Approaching Expectations)',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: beCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'BE Descriptor (Below Expectations)',
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    ),
                     if (error != null) ...[
                       const SizedBox(height: 10),
                       Container(
@@ -410,6 +626,12 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                           error = null;
                         });
                         final strand = state.strands.firstWhere((s) => s.id == strandId);
+                        final rubrics = <String, String>{
+                          if (eeCtrl.text.trim().isNotEmpty) 'EE': eeCtrl.text.trim(),
+                          if (meCtrl.text.trim().isNotEmpty) 'ME': meCtrl.text.trim(),
+                          if (aeCtrl.text.trim().isNotEmpty) 'AE': aeCtrl.text.trim(),
+                          if (beCtrl.text.trim().isNotEmpty) 'BE': beCtrl.text.trim(),
+                        };
                         await ref.read(schoolEcsProvider.notifier).addSchemeSubstrand(
                               SchemeSubstrandEntity(
                                 id: 'sub_${DateTime.now().millisecondsSinceEpoch}',
@@ -419,6 +641,12 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                 title: title,
                                 learningOutcome: outcomeCtrl.text.trim(),
                                 targetLessons: parsedLessons,
+                                weekLabel: weekCtrl.text.trim(),
+                                keyInquiryQuestions:
+                                    splitMultiValueCell(kiqCtrl.text),
+                                learningResources:
+                                    splitMultiValueCell(resourcesCtrl.text),
+                                rubrics: rubrics,
                               ),
                             );
                         if (dialogCtx.mounted) {
@@ -456,12 +684,39 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
 
     return ScholaPageContainer(
       children: [
+        if (ecs.hasAnyLoadingScope) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 10),
+        ],
         ScholaSectionHeader(
           title: 'Schemes of Work Database (Class-Connected)',
           subtitle:
               'Strands and Substrands are organized under specific Classes; Lesson Plans & Assessments inherit their class scheme.',
           actions: [
+            OutlinedButton.icon(
+              onPressed: () => _loadSchemesData(
+                classroomId: _selectedClassroomId,
+                forceRefresh: true,
+              ),
+              icon: const Icon(Icons.sync, size: 16),
+              label: const Text('Sync'),
+            ),
             if (canEdit) ...[
+              OutlinedButton.icon(
+                onPressed: () => showDataEntryTemplatesDialog(
+                  context: context,
+                  ecs: ecs,
+                  initialClassroomId: _selectedClassroomId,
+                  initialSubjectId: _selectedSubjectId,
+                ),
+                icon: const Icon(Icons.download_outlined, size: 16),
+                label: const Text('Templates'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _openSchemeImportDialog(teacherId),
+                icon: const Icon(Icons.upload_file_outlined, size: 16),
+                label: const Text('Import Excel / CSV'),
+              ),
               OutlinedButton.icon(
                 onPressed: () => _showStrandDialog(context, teacherId),
                 icon: const Icon(Icons.add, size: 16),
@@ -492,7 +747,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             children: [
               ScholaSegmentedSwitch<String>(
                 selected: _selectedClassroomId,
-                onChanged: (v) => setState(() => _selectedClassroomId = v),
+                onChanged: (v) {
+                  setState(() => _selectedClassroomId = v);
+                  _loadSchemesData(classroomId: v);
+                },
                 options: [
                   ScholaSegmentOption(
                     value: 'ALL',
@@ -701,43 +959,164 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                     final assessCount = ecs.assessments
                                         .where((a) => a.substrandId == sub.id)
                                         .length;
-                                    return Padding(
-                                      padding: const EdgeInsets.only(bottom: 8),
-                                      child: Row(
+                                    return Container(
+                                      margin: const EdgeInsets.only(bottom: 10),
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: p.surface,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: p.border),
+                                      ),
+                                      child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
+                                          Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Wrap(
+                                                      spacing: 8,
+                                                      runSpacing: 4,
+                                                      crossAxisAlignment:
+                                                          WrapCrossAlignment
+                                                              .center,
+                                                      children: [
+                                                        Text(
+                                                          '${sub.code}: ${sub.title}',
+                                                          style: TextStyle(
+                                                            fontSize: 13,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color: p.textPrimary,
+                                                          ),
+                                                        ),
+                                                        if (sub.weekLabel
+                                                            .isNotEmpty)
+                                                          ScholaBadge(
+                                                            label: sub.weekLabel,
+                                                            foreground: p.indigo,
+                                                            background:
+                                                                p.indigoSoftBg,
+                                                            borderColor:
+                                                                p.indigoSoftBorder,
+                                                          ),
+                                                      ],
+                                                    ),
+                                                    const SizedBox(height: 3),
+                                                    Text(
+                                                      sub.learningOutcome,
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        color: p.textSecondary,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              ScholaBadge(
+                                                label:
+                                                    '${sub.targetLessons} lessons · $planCount plans · $assessCount assessments',
+                                                foreground: p.textSecondary,
+                                                background: p.surfaceMuted,
+                                                borderColor: p.border,
+                                              ),
+                                            ],
+                                          ),
+                                          if (sub.coreCompetencies.isNotEmpty ||
+                                              sub.assessmentMethods
+                                                  .isNotEmpty ||
+                                              sub.keyInquiryQuestions
+                                                  .isNotEmpty) ...[
+                                            const SizedBox(height: 8),
+                                            Wrap(
+                                              spacing: 6,
+                                              runSpacing: 6,
                                               children: [
-                                                Text(
-                                                  '${sub.code}: ${sub.title}',
-                                                  style: TextStyle(
-                                                    fontSize: 13,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: p.textPrimary,
+                                                for (final comp
+                                                    in sub.coreCompetencies
+                                                        .take(3))
+                                                  ScholaBadge(
+                                                    label: comp,
+                                                    foreground: p.primary,
+                                                    background: p.primarySoftBg,
+                                                    borderColor:
+                                                        p.primarySoftBorder,
                                                   ),
-                                                ),
-                                                Text(
-                                                  sub.learningOutcome,
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    color: p.textSecondary,
+                                                for (final tool
+                                                    in sub.assessmentMethods
+                                                        .take(3))
+                                                  ScholaBadge(
+                                                    label: tool,
+                                                    foreground: p.textSecondary,
+                                                    background: p.surfaceMuted,
+                                                    borderColor: p.border,
                                                   ),
-                                                ),
                                               ],
                                             ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          ScholaBadge(
-                                            label:
-                                                '${sub.targetLessons} lessons · $planCount plans · $assessCount assessments',
-                                            foreground: p.textSecondary,
-                                            background: p.surfaceMuted,
-                                            borderColor: p.border,
-                                          ),
+                                          ],
+                                          if (sub.keyInquiryQuestions
+                                              .isNotEmpty) ...[
+                                            const SizedBox(height: 6),
+                                            Text(
+                                              'Key Inquiry: ${sub.keyInquiryQuestions.join(' · ')}',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: p.textMuted,
+                                              ),
+                                            ),
+                                          ],
+                                          if (sub.rubrics.isNotEmpty) ...[
+                                            const SizedBox(height: 8),
+                                            Wrap(
+                                              spacing: 6,
+                                              runSpacing: 6,
+                                              children: [
+                                                for (final code in [
+                                                  'EE',
+                                                  'ME',
+                                                  'AE',
+                                                  'BE'
+                                                ])
+                                                  if (sub.rubricFor(code) !=
+                                                      null)
+                                                    Container(
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                        maxWidth: 320,
+                                                      ),
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 5,
+                                                      ),
+                                                      decoration: BoxDecoration(
+                                                        color: p.surfaceSubtle,
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(6),
+                                                        border: Border.all(
+                                                          color: p.border,
+                                                        ),
+                                                      ),
+                                                      child: Text(
+                                                        '$code: ${sub.rubricFor(code)!}',
+                                                        style: TextStyle(
+                                                          fontSize: 11,
+                                                          color:
+                                                              p.textSecondary,
+                                                        ),
+                                                      ),
+                                                    ),
+                                              ],
+                                            ),
+                                          ],
                                         ],
                                       ),
                                     );

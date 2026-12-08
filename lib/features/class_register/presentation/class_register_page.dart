@@ -21,6 +21,31 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
   String _classroomId = 'cls_5a';
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadClassRegisterData();
+    });
+  }
+
+  Future<void> _loadClassRegisterData({
+    String? classroomId,
+    bool forceRefresh = false,
+  }) async {
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    await Future.wait([
+      notifier.ensureLearnersLoaded(
+        classroomId: classroomId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureAttendanceLoaded(
+        classroomId: classroomId,
+        forceRefresh: forceRefresh,
+      ),
+    ]);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = context.schola;
     final user = ref.watch(currentUserProvider).value;
@@ -72,6 +97,10 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
 
     return ScholaPageContainer(
       children: [
+        if (ecs.hasAnyLoadingScope) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 10),
+        ],
         ScholaSectionHeader(
           title: 'Class Register',
           subtitle: role == PortalRole.parent
@@ -102,6 +131,7 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                             setState(() {
                               _classroomId = v;
                             });
+                            _loadClassRegisterData(classroomId: v);
                           }
                         },
                 ),

@@ -38,6 +38,59 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
   String _timelineFilter = 'all';
   String _sectionSegment = 'all';
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadLearnerData(widget.learnerId);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant LearnerProfilePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.learnerId != widget.learnerId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadLearnerData(widget.learnerId);
+      });
+    }
+  }
+
+  Future<void> _loadLearnerData(
+    String learnerId, {
+    bool forceRefresh = false,
+  }) async {
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    await notifier.ensureLearnersLoaded(forceRefresh: forceRefresh);
+    final current = ref.read(schoolEcsProvider);
+    final learner =
+        current.learners.where((l) => l.id == learnerId).firstOrNull;
+    final clsId = learner?.classroomId;
+    await Future.wait([
+      notifier.ensureSchemesLoaded(
+        classroomId: clsId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureAssessmentsLoaded(
+        learnerIds: [learnerId],
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureDiaryLoaded(
+        classroomId: clsId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureAttendanceLoaded(
+        classroomId: clsId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureTimetableLoaded(
+        classroomId: clsId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureAuditLogsLoaded(forceRefresh: forceRefresh),
+    ]);
+  }
+
   Future<void> _pickCustomDateRange(LearnerEntity learner) async {
     final initialStart =
         DateTime.tryParse(_customFrom ?? learner.registeredAt) ??
@@ -511,6 +564,14 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
     final activeWidgets = LearnerLongitudinalSystem.getWidgetsForRole(ecs, role);
 
     if (report == null) {
+      if (ecs.hasAnyLoadingScope) {
+        return const ScholaPageContainer(
+          children: [
+            SizedBox(height: 64),
+            Center(child: CircularProgressIndicator()),
+          ],
+        );
+      }
       return ScholaPageContainer(
         children: [
           ScholaEmptyState(
@@ -573,6 +634,10 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
 
     return ScholaPageContainer(
       children: [
+        if (ecs.hasAnyLoadingScope) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 10),
+        ],
         ScholaCard(
           padding: const EdgeInsets.all(20),
           child: Column(

@@ -8,6 +8,7 @@ import '../../../core/ecs/school_entity.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/admin_ai_briefing_card.dart';
 import '../../../core/widgets/analytics_charts.dart';
+import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
 import '../../../features/assessment_books/domain/assessment_entry.dart';
 import '../../../features/auth/data/firebase_auth_repository.dart';
@@ -32,6 +33,20 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
   bool _checklistExpanded = false;
 
   String tr(String en) => translate(ref.read(langProvider), en);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadDashboardData();
+    });
+  }
+
+  Future<void> _loadDashboardData({bool forceRefresh = false}) async {
+    await ref
+        .read(schoolEcsProvider.notifier)
+        .ensureWorkspaceAllLoaded(forceRefresh: forceRefresh);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -119,6 +134,10 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
 
     return ScholaPageContainer(
       children: [
+        if (ecsState.hasAnyLoadingScope) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 10),
+        ],
         // 1. Dark Slate Hero (matches Web HomeDashboardModule hero)
         Container(
           padding: EdgeInsets.all(width >= 640 ? 24 : 18),
@@ -185,28 +204,52 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                 ),
               ),
               if (isAdmin || isTeacher)
-                FilledButton.icon(
-                  onPressed: isBusy
-                      ? null
-                      : () => showDayEventsCrudDialog(
-                          context: context,
-                          ref: ref,
-                          date: selectedCalendarDate,
-                          role: role,
-                          user: user,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: isBusy
+                          ? null
+                          : () => showDataEntryTemplatesDialog(
+                                context: context,
+                                ecs: ecsState,
+                              ),
+                      icon: const Icon(Icons.download_outlined, size: 16),
+                      label: const Text('Data Templates'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Color(0x59FFFFFF)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
                         ),
-                  icon: const Icon(Icons.add, size: 16),
-                  label: Text(
-                    isTeacher ? 'Add Class Event' : 'Add Event / Holiday',
-                  ),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: const Color(0xFF0F172A),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 11,
+                      ),
                     ),
-                  ),
+                    FilledButton.icon(
+                      onPressed: isBusy
+                          ? null
+                          : () => showDayEventsCrudDialog(
+                              context: context,
+                              ref: ref,
+                              date: selectedCalendarDate,
+                              role: role,
+                              user: user,
+                            ),
+                      icon: const Icon(Icons.add, size: 16),
+                      label: Text(
+                        isTeacher ? 'Add Class Event' : 'Add Event / Holiday',
+                      ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: const Color(0xFF0F172A),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               if (isParent && linkedChildren.isNotEmpty)
                 FilledButton.icon(
@@ -263,7 +306,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                     ref.read(firebaseAuthSyncWarningProvider.notifier).state =
                         null;
                     ref.invalidate(currentUserProvider);
-                    ref.invalidate(schoolEcsProvider);
+                    _loadDashboardData(forceRefresh: true);
                   },
                   child: const Text(
                     'Retry Sync',

@@ -6,6 +6,7 @@ import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/utils/auth_errors.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
+import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../auth/data/firebase_auth_repository.dart';
@@ -32,6 +33,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
   Future<void> _importStaff() async {
     final firebaseReady = ref.read(firebaseReadyProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
+    final initialEcs = ref.read(schoolEcsProvider);
+    final prefilled = buildStaffEntryTemplateCsv(initialEcs);
     await showCsvImportDialog(
       context: context,
       title: 'Import Teachers (CSV)',
@@ -41,6 +44,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
       noun: 'teacher',
       templateCsv: staffCsvTemplate,
       templateFileName: 'teachers-template.csv',
+      prefilledTemplateCsv: prefilled != staffCsvTemplate ? prefilled : null,
+      prefilledTemplateFileName: 'teachers-school-subjects-template.csv',
       onImport: (csv) async {
         final ecs = ref.read(schoolEcsProvider);
         final existing = (ref.read(allUsersStreamProvider).value ?? const [])
@@ -796,6 +801,15 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                           },
                     icon: const Icon(Icons.cloud_upload_outlined, size: 16),
                     label: Text(_seeding ? 'Loading...' : 'Load Starter Data'),
+                  ),
+                  if (showUsers)
+                  OutlinedButton.icon(
+                    onPressed: () => showDataEntryTemplatesDialog(
+                      context: context,
+                      ecs: ecs,
+                    ),
+                    icon: const Icon(Icons.download_outlined, size: 16),
+                    label: const Text('Templates'),
                   ),
                   if (showUsers)
                   OutlinedButton.icon(

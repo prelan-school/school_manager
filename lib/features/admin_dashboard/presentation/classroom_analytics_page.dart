@@ -28,6 +28,9 @@ class _ClassroomAnalyticsPageState
   void initState() {
     super.initState();
     _selectedId = widget.initialClassroomId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadClassroomData(_selectedId);
+    });
   }
 
   @override
@@ -36,7 +39,46 @@ class _ClassroomAnalyticsPageState
     if (widget.initialClassroomId != oldWidget.initialClassroomId &&
         widget.initialClassroomId != null) {
       _selectedId = widget.initialClassroomId;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadClassroomData(_selectedId);
+      });
     }
+  }
+
+  Future<void> _loadClassroomData(
+    String? classroomId, {
+    bool forceRefresh = false,
+  }) async {
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    final ecs = ref.read(schoolEcsProvider);
+    final effectiveId = classroomId ?? ecs.classrooms.firstOrNull?.id;
+    await Future.wait([
+      notifier.ensureLearnersLoaded(
+        classroomId: effectiveId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureSchemesLoaded(
+        classroomId: effectiveId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureLessonPlansLoaded(
+        classroomId: effectiveId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureAssessmentsLoaded(
+        classroomId: effectiveId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureAttendanceLoaded(
+        classroomId: effectiveId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureDiaryLoaded(
+        classroomId: effectiveId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureAuditLogsLoaded(forceRefresh: forceRefresh),
+    ]);
   }
 
   @override
@@ -84,6 +126,10 @@ class _ClassroomAnalyticsPageState
 
     return ScholaPageContainer(
       children: [
+        if (ecs.hasAnyLoadingScope) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 10),
+        ],
         ScholaSectionHeader(
           title: 'Classroom Analytics · ${selected.classroom.name}',
           subtitle:
@@ -114,6 +160,7 @@ class _ClassroomAnalyticsPageState
                     setState(() {
                       _selectedId = v;
                     });
+                    _loadClassroomData(v);
                   }
                 },
               ),

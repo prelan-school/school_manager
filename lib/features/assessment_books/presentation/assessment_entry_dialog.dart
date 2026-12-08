@@ -255,21 +255,59 @@ Future<void> showAssessmentEntryDialog({
                             },
                     ),
                     if (activeSubstrand != null &&
-                        activeSubstrand.learningOutcome.isNotEmpty) ...[
+                        (activeSubstrand.learningOutcome.isNotEmpty ||
+                            activeSubstrand.hasRichCurriculumData)) ...[
                       const SizedBox(height: 8),
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: ctx.schola.primarySoftBg,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: ctx.schola.primarySoftBorder),
-                        ),
-                        child: Text(
-                          'Outcome: ${activeSubstrand.learningOutcome}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: ctx.schola.primary,
+                          border: Border.all(
+                            color: ctx.schola.primarySoftBorder,
                           ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (activeSubstrand.learningOutcome.isNotEmpty)
+                              Text(
+                                'Outcome: ${activeSubstrand.learningOutcome}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: ctx.schola.primary,
+                                ),
+                              ),
+                            if (activeSubstrand.indicators.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Indicators: ${activeSubstrand.indicators.join(' · ')}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: ctx.schola.textSecondary,
+                                ),
+                              ),
+                            ],
+                            if (activeSubstrand.assessmentMethods.isNotEmpty ||
+                                activeSubstrand.suggestedEvidence.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                [
+                                  if (activeSubstrand
+                                      .assessmentMethods.isNotEmpty)
+                                    'Tools: ${activeSubstrand.assessmentMethods.join(', ')}',
+                                  if (activeSubstrand
+                                      .suggestedEvidence.isNotEmpty)
+                                    'Evidence: ${activeSubstrand.suggestedEvidence}',
+                                ].join(' · '),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: ctx.schola.textMuted,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ],
@@ -357,6 +395,26 @@ Future<void> showAssessmentEntryDialog({
                         ),
                       ],
                     ),
+                    if (activeSubstrand != null &&
+                        activeSubstrand.rubricFor(mastery.shortCode) !=
+                            null) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: ctx.schola.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: ctx.schola.border),
+                        ),
+                        child: Text(
+                          'Scheme Rubric (${mastery.shortCode}): ${activeSubstrand.rubricFor(mastery.shortCode)!}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: ctx.schola.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     TextField(
                       controller: commentCtrl,

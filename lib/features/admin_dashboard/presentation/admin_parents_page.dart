@@ -24,6 +24,23 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
   String _selectedParentKey = 'all';
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadParentAnalyticsData();
+    });
+  }
+
+  Future<void> _loadParentAnalyticsData({bool forceRefresh = false}) async {
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    await Future.wait([
+      notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
+      notifier.ensureAssessmentsLoaded(forceRefresh: forceRefresh),
+      notifier.ensureDiaryLoaded(forceRefresh: forceRefresh),
+    ]);
+  }
+
+  @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
@@ -190,6 +207,10 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
 
     return ScholaPageContainer(
       children: [
+        if (ecs.hasAnyLoadingScope) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 10),
+        ],
         ScholaSectionHeader(
           title: 'Parents, Households & Catchment Zones',
           subtitle:

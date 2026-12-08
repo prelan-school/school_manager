@@ -10,6 +10,12 @@ class LearnerCbeSubstrandBreakdown {
     required this.learningOutcome,
     required this.targetLessons,
     this.assessment,
+    this.indicators = const [],
+    this.coreCompetencies = const [],
+    this.coreValues = const [],
+    this.assessmentMethods = const [],
+    this.suggestedEvidence = '',
+    this.rubrics = const {},
   });
 
   final String substrandId;
@@ -18,6 +24,12 @@ class LearnerCbeSubstrandBreakdown {
   final String learningOutcome;
   final int targetLessons;
   final AssessmentEntryEntity? assessment;
+  final List<String> indicators;
+  final List<String> coreCompetencies;
+  final List<String> coreValues;
+  final List<String> assessmentMethods;
+  final String suggestedEvidence;
+  final Map<String, String> rubrics;
 }
 
 class LearnerCbeStrandBreakdown {
@@ -157,6 +169,12 @@ LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) 
           learningOutcome: sub.learningOutcome,
           targetLessons: sub.targetLessons,
           assessment: assessment,
+          indicators: sub.indicators,
+          coreCompetencies: sub.coreCompetencies,
+          coreValues: sub.coreValues,
+          assessmentMethods: sub.assessmentMethods,
+          suggestedEvidence: sub.suggestedEvidence,
+          rubrics: sub.rubrics,
         );
       }).toList();
 

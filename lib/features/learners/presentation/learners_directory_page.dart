@@ -25,6 +25,24 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
   String _classroomId = 'all';
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadDirectoryData();
+    });
+  }
+
+  Future<void> _loadDirectoryData({bool forceRefresh = false}) async {
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    await Future.wait([
+      notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
+      notifier.ensureAssessmentsLoaded(forceRefresh: forceRefresh),
+      notifier.ensureDiaryLoaded(forceRefresh: forceRefresh),
+      notifier.ensureAttendanceLoaded(forceRefresh: forceRefresh),
+    ]);
+  }
+
+  @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
@@ -57,6 +75,10 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
 
     return ScholaPageContainer(
       children: [
+        if (ecs.hasAnyLoadingScope) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 10),
+        ],
         ScholaSectionHeader(
           title: role == PortalRole.parent ? tr('My Children') : 'Learners Directory',
           subtitle: role == PortalRole.parent

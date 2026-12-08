@@ -7,8 +7,10 @@ import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
+import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../auth/data/firebase_auth_repository.dart';
+import '../../schemes/domain/scheme_nodes.dart';
 import '../domain/assessment_entry.dart';
 import '../domain/cbe_assessment_book_system.dart';
 import 'assessment_entry_dialog.dart';
@@ -39,6 +41,57 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
   String _logClassFilter = 'all';
   String _logSubjectFilter = 'all';
   String _logMasteryFilter = 'all';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadAssessmentBooksData();
+    });
+  }
+
+  Future<void> _loadAssessmentBooksData({
+    String? classroomId,
+    bool allClassrooms = false,
+    bool forceRefresh = false,
+  }) async {
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    await notifier.ensureCatalogLoaded(forceRefresh: forceRefresh);
+    final ecs = ref.read(schoolEcsProvider);
+    final user = ref.read(currentUserProvider).value;
+    final isParent = user?.role == PortalRole.parent;
+    final parentLearner = isParent
+        ? ecs.learners
+            .where((l) => user?.linkedLearnerIds.contains(l.id) ?? false)
+            .firstOrNull
+        : null;
+    final effectiveClassId = allClassrooms
+        ? null
+        : (classroomId ??
+            (isParent
+                ? parentLearner?.classroomId
+                : (_selectedClassroomId.isNotEmpty
+                    ? _selectedClassroomId
+                    : ecs.classrooms.firstOrNull?.id)));
+    await Future.wait([
+      notifier.ensureLearnersLoaded(
+        classroomId: effectiveClassId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureSchemesLoaded(
+        classroomId: effectiveClassId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureAssessmentsLoaded(
+        classroomId: effectiveClassId,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureLessonPlansLoaded(
+        classroomId: effectiveClassId,
+        forceRefresh: forceRefresh,
+      ),
+    ]);
+  }
 
   @override
   void dispose() {
@@ -200,37 +253,106 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
 
     return ScholaPageContainer(
       children: [
+        if (ecs.hasAnyLoadingScope) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 12),
+        ],
         ScholaSectionHeader(
           title: 'CBE Student Assessment Book',
           subtitle:
-              'Competency-based evaluations aligned directly with Scheme Strands & Substrands.',
+              'Competency-based evaluations inheriting rubrics, indicators, and outcomes from Scheme Strands & Substrands.',
           actions: [
+            OutlinedButton.icon(
+              onPressed: (isBusy || ecs.hasAnyLoadingScope)
+                  ? null
+                  : () => _loadAssessmentBooksData(
+                        allClassrooms:
+                            _activeTab == 3 && !isParent && _logClassFilter == 'all',
+                        forceRefresh: true,
+                      ),
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('Sync'),
+            ),
             if (!isParent)
               OutlinedButton.icon(
                 onPressed: isBusy
                     ? null
-                    : () => showCsvImportDialog(
-                        context: context,
-                        title: 'Import Assessment Scores (CSV)',
-                        subtitle:
-                            'Columns: admission_no, substrand_code, date (YYYY-MM-DD), score (0–100); optional: mastery (EE/ME/AE/BE), type, comment. Scores are recorded under the signed-in teacher (first teacher for admins).',
-                        noun: 'assessment',
-                        templateCsv: assessmentCsvTemplate,
-                        templateFileName: 'assessment-scores-template.csv',
-                        onImport: (csv) async {
-                          final plan = planAssessmentImport(
-                            ecs,
-                            csv,
-                            teacherId: teacherIdToUse,
-                          );
-                          final saved = plan.entries.isEmpty
-                              ? 0
-                              : await notifier.importAssessmentEntries(
-                                  plan.entries,
-                                );
-                          return CsvImportOutcome(saved, plan.errors);
-                        },
-                      ),
+                    : () => showDataEntryTemplatesDialog(
+                          context: context,
+                          ecs: ecs,
+                          initialClassroomId: _selectedClassroomId,
+                          initialSubjectId: _selectedSubjectId,
+                          initialSubstrandId: _selectedSubstrandId,
+                        ),
+                icon: const Icon(Icons.download_outlined, size: 16),
+                label: const Text('Templates'),
+              ),
+            if (!isParent)
+              OutlinedButton.icon(
+                onPressed: isBusy
+                    ? null
+                    : () {
+                        final prefilled = buildAssessmentEntryTemplateCsv(
+                          ecs,
+                          classroomId: _selectedClassroomId,
+                          substrandId: _selectedSubstrandId,
+                        );
+                        showSpreadsheetImportDialog(
+                          context: context,
+                          title: 'Import Assessment Scores (Excel / CSV / Paste)',
+                          subtitle:
+                              'Upload CSV/TSV or paste scores from Excel. Pre-filled sheet exports active learners for the selected class & substrand.',
+                          requiredColumns: const [
+                            'admission_no',
+                            'substrand_code',
+                            'date',
+                            'score',
+                          ],
+                          optionalColumns: const [
+                            'mastery',
+                            'type',
+                            'comment',
+                          ],
+                          noun: 'assessment',
+                          templateCsv: assessmentCsvTemplate,
+                          templateFileName: 'assessment-scores-template.csv',
+                          prefilledTemplateCsv: prefilled != assessmentCsvTemplate
+                              ? prefilled
+                              : null,
+                          prefilledTemplateFileName:
+                              'assessment-class-sheet.csv',
+                          onPreview: (raw) {
+                            final latestEcs = ref.read(schoolEcsProvider);
+                            final plan = planAssessmentImport(
+                              latestEcs,
+                              raw,
+                              teacherId: teacherIdToUse,
+                            );
+                            return SpreadsheetPreviewSummary(
+                              validCount: plan.entries.length,
+                              errors: plan.errors,
+                              sampleLines: [
+                                for (final e in plan.entries.take(4))
+                                  '${e.date} · ${e.learnerId} · ${e.mastery.shortCode} (${e.scorePercent}%)',
+                              ],
+                            );
+                          },
+                          onImport: (csv) async {
+                            final latestEcs = ref.read(schoolEcsProvider);
+                            final plan = planAssessmentImport(
+                              latestEcs,
+                              csv,
+                              teacherId: teacherIdToUse,
+                            );
+                            final saved = plan.entries.isEmpty
+                                ? 0
+                                : await notifier.importAssessmentEntries(
+                                    plan.entries,
+                                  );
+                            return CsvImportOutcome(saved, plan.errors);
+                          },
+                        );
+                      },
                 icon: const Icon(Icons.upload_file_outlined, size: 16),
                 label: const Text('Import Scores CSV'),
               ),
@@ -260,7 +382,12 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
             child: ScholaSegmentedSwitch<int>(
               options: visibleTabs,
               selected: _activeTab,
-              onChanged: (idx) => setState(() => _activeTab = idx),
+              onChanged: (idx) {
+                setState(() => _activeTab = idx);
+                if (!isParent && (idx == 1 || (idx == 3 && _logClassFilter == 'all'))) {
+                  _loadAssessmentBooksData(allClassrooms: true);
+                }
+              },
             ),
           ),
         ),
@@ -307,9 +434,9 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     required dynamic notifier,
     required PortalRole role,
     required String teacherId,
-    required List<dynamic> availableStrands,
-    required List<dynamic> availableSubstrands,
-    required dynamic activeSubstrand,
+    required List<SchemeStrandEntity> availableStrands,
+    required List<SchemeSubstrandEntity> availableSubstrands,
+    required SchemeSubstrandEntity? activeSubstrand,
   }) {
     final matrixLearners = ecs.learners
         .where(
@@ -392,6 +519,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       setState(() {
                         _selectedClassroomId = v;
                       });
+                      _loadAssessmentBooksData(classroomId: v);
                     }
                   },
                 ),
@@ -445,7 +573,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   items: availableStrands
                       .map(
                         (st) => DropdownMenuItem<String>(
-                          value: st.id as String,
+                          value: st.id,
                           child: Text(
                             '${st.code} · ${st.title}',
                             overflow: TextOverflow.ellipsis,
@@ -477,7 +605,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   items: availableSubstrands
                       .map(
                         (sub) => DropdownMenuItem<String>(
-                          value: sub.id as String,
+                          value: sub.id,
                           child: Text(
                             '${sub.code} · ${sub.title}',
                             overflow: TextOverflow.ellipsis,
@@ -513,24 +641,30 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             ScholaBadge(
-                              label: activeSubstrand.code as String,
+                              label: activeSubstrand.code,
                               foreground: p.primary,
                               background: p.primarySoftBg,
                               borderColor: p.primarySoftBorder,
                             ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                activeSubstrand.title as String,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.textPrimary,
-                                ),
+                            if (activeSubstrand.weekLabel.isNotEmpty)
+                              ScholaBadge(
+                                label: activeSubstrand.weekLabel,
+                                foreground: p.indigo,
+                                background: p.indigoSoftBg,
+                                borderColor: p.indigoSoftBorder,
+                              ),
+                            Text(
+                              activeSubstrand.title,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: p.textPrimary,
                               ),
                             ),
                           ],
@@ -543,6 +677,32 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                             color: p.textSecondary,
                           ),
                         ),
+                        if (activeSubstrand.indicators.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Indicators: ${activeSubstrand.indicators.join(' · ')}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: p.textMuted,
+                            ),
+                          ),
+                        ],
+                        if (activeSubstrand.assessmentMethods.isNotEmpty ||
+                            activeSubstrand.suggestedEvidence.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            [
+                              if (activeSubstrand.assessmentMethods.isNotEmpty)
+                                'Tools: ${activeSubstrand.assessmentMethods.join(', ')}',
+                              if (activeSubstrand.suggestedEvidence.isNotEmpty)
+                                'Evidence: ${activeSubstrand.suggestedEvidence}',
+                            ].join(' · '),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: p.textMuted,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                     Wrap(
@@ -572,8 +732,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                   final count = await notifier
                                       .batchRateAssessments(
                                         classroomId: _selectedClassroomId,
-                                        substrandId:
-                                            activeSubstrand.id as String,
+                                        substrandId: activeSubstrand.id,
                                         teacherId: teacherId,
                                         mastery: MasteryLevel.meeting,
                                         assessmentType: _selectedType,
@@ -599,6 +758,55 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                     ),
                   ],
                 ),
+                if (activeSubstrand.rubrics.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final level in MasteryLevel.values)
+                        if (activeSubstrand.rubricFor(level.shortCode) != null)
+                          Container(
+                            constraints: const BoxConstraints(
+                              minWidth: 180,
+                              maxWidth: 280,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _masteryBg(p, level),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: _masteryBorder(p, level),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${level.shortCode} · ${level.label}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: _masteryFg(p, level),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  activeSubstrand.rubricFor(level.shortCode)!,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -789,8 +997,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                       : () => runLockedAction(() async {
                                           await notifier.quickRateAssessment(
                                             learnerId: learner.id,
-                                            substrandId:
-                                                activeSubstrand.id as String,
+                                            substrandId: activeSubstrand.id,
                                             teacherId: teacherId,
                                             mastery: m,
                                             assessmentType: _selectedType,
@@ -1189,6 +1396,41 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                                       color: p.textMuted,
                                                     ),
                                                   ),
+                                                  if (sub.assessmentMethods
+                                                          .isNotEmpty ||
+                                                      sub.indicators
+                                                          .isNotEmpty) ...[
+                                                    const SizedBox(height: 3),
+                                                    Text(
+                                                      [
+                                                        if (sub.assessmentMethods
+                                                            .isNotEmpty)
+                                                          'Tools: ${sub.assessmentMethods.join(', ')}',
+                                                        if (sub.indicators
+                                                            .isNotEmpty)
+                                                          'Indicators: ${sub.indicators.take(2).join(' · ')}',
+                                                      ].join(' · '),
+                                                      style: TextStyle(
+                                                        fontSize: 10.5,
+                                                        color: p.textMuted,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                  if (asm != null &&
+                                                      (sub.rubrics[asm.mastery
+                                                                  .shortCode]
+                                                              ?.trim()
+                                                              .isNotEmpty ??
+                                                          false)) ...[
+                                                    const SizedBox(height: 3),
+                                                    Text(
+                                                      '${asm.mastery.shortCode} Rubric: ${sub.rubrics[asm.mastery.shortCode]!}',
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        color: p.textSecondary,
+                                                      ),
+                                                    ),
+                                                  ],
                                                   if (asm != null &&
                                                       asm
                                                           .performanceComment
@@ -1312,6 +1554,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       setState(() {
                         _selectedClassroomId = v;
                       });
+                      _loadAssessmentBooksData(classroomId: v);
                     }
                   },
                 ),
@@ -1572,6 +1815,11 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                         setState(() {
                           _logClassFilter = v;
                         });
+                        if (v == 'all') {
+                          _loadAssessmentBooksData(allClassrooms: true);
+                        } else {
+                          _loadAssessmentBooksData(classroomId: v);
+                        }
                       }
                     },
                   ),

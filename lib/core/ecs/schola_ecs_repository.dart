@@ -49,7 +49,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
               : initialSchoolEcsState,
         ) {
     if (useFirestore && _db != null && currentUser != null) {
-      _startFirestoreSubscriptions(currentUser);
+      unawaited(_bootstrapCoreCatalog(currentUser));
     }
   }
 
@@ -58,6 +58,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   final AuthUser? _currentUser;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   final Map<String, String> _streamErrors = {};
+  final Map<String, Future<void>> _inFlightLoads = {};
 
   String get _actorId => _currentUser?.uid ?? 'system_admin';
   String get _actorName => _currentUser?.displayName ?? 'Administrator';
@@ -178,395 +179,845 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
-  void _startFirestoreSubscriptions(AuthUser user) {
+  String _scopeKey(String module, [String? classroomId]) {
+    final clean = classroomId?.trim();
+    if (clean == null || clean.isEmpty || clean == 'ALL') {
+      return '$module:ALL';
+    }
+    return '$module:$clean';
+  }
+
+  List<T> _mergeById<T>(
+    List<T> existing,
+    List<T> incoming,
+    String Function(T) idOf, {
+    bool prependFresh = false,
+  }) {
+    if (incoming.isEmpty) return existing;
+    final incomingById = {for (final item in incoming) idOf(item): item};
+    final updated = existing.map((item) => incomingById[idOf(item)] ?? item).toList();
+    final existingIds = existing.map(idOf).toSet();
+    final fresh = incoming.where((item) => !existingIds.contains(idOf(item))).toList();
+    return prependFresh ? [...fresh, ...updated] : [...updated, ...fresh];
+  }
+
+  List<List<String>> _chunksOf10(Iterable<String> ids) {
+    final list = ids.where((id) => id.trim().isNotEmpty).toSet().toList();
+    final chunks = <List<String>>[];
+    for (var i = 0; i < list.length; i += 10) {
+      final end = (i + 10) > list.length ? list.length : i + 10;
+      chunks.add(list.sublist(i, end));
+    }
+    return chunks;
+  }
+
+  Future<void> _loadScope({
+    required String scope,
+    String? allScope,
+    required bool forceRefresh,
+    required Future<void> Function(FirebaseFirestore db) loader,
+  }) {
     final db = _db;
-    if (db == null) {
-      return;
-    }
-    _cancelSubscriptions();
-    _streamErrors.clear();
-
-    void listenCol(
-      String key,
-      Stream<QuerySnapshot<Map<String, dynamic>>> stream,
-      void Function(QuerySnapshot<Map<String, dynamic>> snap) onData,
-    ) {
-      _subscriptions.add(
-        stream.listen(
-          (snap) {
-            _clearStreamError(key);
-            onData(snap);
-          },
-          onError: (Object err) => _recordStreamError(key, err),
-        ),
-      );
+    if (!useFirestore || db == null) {
+      if (!state.loadedScopes.contains(scope)) {
+        state = state.copyWith(
+          loadedScopes: {...state.loadedScopes, scope},
+          lastSyncByScope: {...state.lastSyncByScope, scope: DateTime.now()},
+        );
+      }
+      return Future.value();
     }
 
-    listenCol('subjects', db.collection('subjects').snapshots(), (snap) {
-      state = state.copyWith(
-        subjects:
-            snap.docs.map((d) => SubjectEntity.fromMap(d.id, d.data())).toList(),
-        isLiveSynced: true,
-      );
-    });
+    if (!forceRefresh) {
+      if (state.loadedScopes.contains(scope) ||
+          (allScope != null && state.loadedScopes.contains(allScope))) {
+        return Future.value();
+      }
+      final activeScoped = _inFlightLoads[scope];
+      if (activeScoped != null) {
+        return activeScoped;
+      }
+      if (allScope != null && _inFlightLoads[allScope] != null) {
+        return _inFlightLoads[allScope]!;
+      }
+    }
 
-    listenCol('classrooms', db.collection('classrooms').snapshots(), (snap) {
-      state = state.copyWith(
-        classrooms: sortClassroomsByGrade(
-          snap.docs
-              .map((d) => ClassroomEntity.fromMap(d.id, d.data()))
-              .toList(),
-        ),
-        isLiveSynced: true,
-      );
-    });
-
-    listenCol('teachers', db.collection('teachers').snapshots(), (snap) {
-      state = state.copyWith(
-        teachers:
-            snap.docs.map((d) => TeacherEntity.fromMap(d.id, d.data())).toList(),
-        isLiveSynced: true,
-      );
-    });
-
-    listenCol(
-      'component_schemas',
-      db.collection('component_schemas').snapshots(),
-      (snap) {
+    final future = () async {
+      if (mounted) {
         state = state.copyWith(
-          dynamicFields: snap.docs
-              .map((d) => DynamicFieldDefinition.fromMap(d.id, d.data()))
-              .toList(),
+          loadingScopes: {...state.loadingScopes, scope},
+          isLoading: true,
+        );
+      }
+      try {
+        await loader(db);
+        if (!mounted) return;
+        _clearStreamError(scope);
+        final nextLoading =
+            state.loadingScopes.where((s) => s != scope).toSet();
+        state = state.copyWith(
+          loadedScopes: {...state.loadedScopes, scope},
+          loadingScopes: nextLoading,
+          lastSyncByScope: {...state.lastSyncByScope, scope: DateTime.now()},
+          isLoading: nextLoading.isNotEmpty,
           isLiveSynced: true,
         );
-      },
-    );
+      } catch (err) {
+        _recordStreamError(scope, err);
+        if (mounted) {
+          final nextLoading =
+              state.loadingScopes.where((s) => s != scope).toSet();
+          state = state.copyWith(
+            loadingScopes: nextLoading,
+            isLoading: nextLoading.isNotEmpty,
+          );
+        }
+      } finally {
+        _inFlightLoads.remove(scope);
+      }
+    }();
 
-    listenCol('page_widgets', db.collection('page_widgets').snapshots(), (snap) {
-      final widgets = snap.docs
-          .map((d) => PageWidgetDefinition.fromMap(d.id, d.data()))
-          .toList()
-        ..sort((a, b) => a.order.compareTo(b.order));
-      state = state.copyWith(
-        pageWidgets:
-            widgets.isEmpty ? initialSchoolEcsState.pageWidgets : widgets,
-        isLiveSynced: true,
-      );
-    });
+    _inFlightLoads[scope] = future;
+    return future;
+  }
 
-    listenCol(
-      'scheme_strands',
-      db.collection('scheme_strands').snapshots(),
-      (snap) {
-        state = state.copyWith(
-          strands: snap.docs
-              .map((d) => SchemeStrandEntity.fromMap(d.id, d.data()))
-              .toList(),
-          isLiveSynced: true,
-        );
-      },
-    );
-
-    listenCol(
-      'scheme_substrands',
-      db.collection('scheme_substrands').snapshots(),
-      (snap) {
-        state = state.copyWith(
-          substrands: snap.docs
-              .map((d) => SchemeSubstrandEntity.fromMap(d.id, d.data()))
-              .toList(),
-          isLiveSynced: true,
-        );
-      },
-    );
-
-    listenCol('schedule_days', db.collection('schedule_days').snapshots(),
-        (snap) {
-      final days = snap.docs
-          .map((d) => ScheduleDayEntity.fromMap(d.id, d.data()))
-          .toList()
-        ..sort((a, b) => a.order.compareTo(b.order));
-      state = state.copyWith(scheduleDays: days, isLiveSynced: true);
-    });
-
-    listenCol(
-      'timetable_slots',
-      db.collection('timetable_slots').snapshots(),
-      (snap) {
-        state = state.copyWith(
-          timetableSlots: snap.docs
-              .map((d) => TimetableSlotEntity.fromMap(d.id, d.data()))
-              .toList(),
-          isLiveSynced: true,
-        );
-      },
-    );
-
-    listenCol('locations', db.collection('locations').snapshots(), (snap) {
-      state = state.copyWith(
-        locations: snap.docs
-            .map((d) => LocationEntity.fromMap(d.id, d.data()))
-            .toList(),
-        isLiveSynced: true,
-      );
-    });
-
-    listenCol('school_events', db.collection('school_events').snapshots(),
-        (snap) {
-      final events = snap.docs
-          .map((d) => SchoolEventEntity.fromMap(d.id, d.data()))
-          .toList()
-        ..sort((a, b) => a.date.compareTo(b.date));
-      state = state.copyWith(schoolEvents: events, isLiveSynced: true);
-    });
+  Future<void> _bootstrapCoreCatalog(AuthUser user) async {
+    await ensureCatalogLoaded(forceRefresh: true);
+    if (!mounted) return;
 
     if (user.role == PortalRole.parent) {
-      final scopedIds = user.linkedLearnerIds.take(10).toList();
-      if (scopedIds.isEmpty) {
-        state = state.copyWith(
-          learners: const [],
-          diaryEntries: const [],
-          assessments: const [],
-          attendanceRecords: const [],
-          lessonPlans: const [],
-          isLiveSynced: true,
-        );
-        return;
-      }
+      await _loadParentScopedData(user);
+    }
+  }
 
-      listenCol(
-        'learners',
-        db
-            .collection('learners')
-            .where(FieldPath.documentId, whereIn: scopedIds)
-            .snapshots(),
-        (snap) {
+  Future<void> _loadParentScopedData(AuthUser user) async {
+    final db = _db;
+    if (!useFirestore || db == null) return;
+    final scopedIds = user.linkedLearnerIds.take(10).toList();
+    if (scopedIds.isEmpty) {
+      state = state.copyWith(
+        learners: const [],
+        diaryEntries: const [],
+        assessments: const [],
+        attendanceRecords: const [],
+        lessonPlans: const [],
+        loadedScopes: {
+          ...state.loadedScopes,
+          'learners:ALL',
+          'diary:ALL',
+          'assessments:ALL',
+          'attendance:ALL',
+          'lessons:ALL',
+        },
+        isLiveSynced: true,
+      );
+      return;
+    }
+
+    await _loadScope(
+      scope: 'parent_bundle',
+      forceRefresh: true,
+      loader: (db) async {
+        final results = await Future.wait([
+          db
+              .collection('learners')
+              .where(FieldPath.documentId, whereIn: scopedIds)
+              .get(),
+          db
+              .collection('diary_entries')
+              .where('learnerId', whereIn: scopedIds)
+              .get(),
+          db
+              .collection('assessment_entries')
+              .where('learnerId', whereIn: scopedIds)
+              .get(),
+          db
+              .collection('attendance_records')
+              .where('learnerId', whereIn: scopedIds)
+              .get(),
+        ]);
+
+        final learners = results[0]
+            .docs
+            .map((d) => LearnerEntity.fromMap(d.id, d.data()))
+            .toList();
+        final diary = results[1]
+            .docs
+            .map((d) => DiaryEntryEntity.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
+        final assessments = results[2]
+            .docs
+            .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
+        final attendance = results[3]
+            .docs
+            .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
+
+        if (!mounted) return;
+        final now = DateTime.now();
+        state = state.copyWith(
+          learners: learners,
+          diaryEntries: diary,
+          assessments: assessments,
+          attendanceRecords: attendance,
+          lessonPlans: const [],
+          loadedScopes: {
+            ...state.loadedScopes,
+            'learners:ALL',
+            'diary:ALL',
+            'assessments:ALL',
+            'attendance:ALL',
+            'lessons:ALL',
+          },
+          lastSyncByScope: {
+            ...state.lastSyncByScope,
+            'learners:ALL': now,
+            'diary:ALL': now,
+            'assessments:ALL': now,
+            'attendance:ALL': now,
+          },
+        );
+      },
+    );
+  }
+
+  /// Loads only shared lightweight catalogs once per session (unless [forceRefresh]).
+  Future<void> ensureCatalogLoaded({bool forceRefresh = false}) {
+    return _loadScope(
+      scope: 'catalog',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        final snaps = await Future.wait([
+          db.collection('subjects').get(),
+          db.collection('classrooms').get(),
+          db.collection('teachers').get(),
+          db.collection('locations').get(),
+          db.collection('component_schemas').get(),
+          db.collection('page_widgets').get(),
+          db.collection('schedule_days').get(),
+          db.collection('school_events').get(),
+        ]);
+        if (!mounted) return;
+
+        final subjects = snaps[0]
+            .docs
+            .map((d) => SubjectEntity.fromMap(d.id, d.data()))
+            .toList();
+        final classrooms = sortClassroomsByGrade(
+          snaps[1]
+              .docs
+              .map((d) => ClassroomEntity.fromMap(d.id, d.data()))
+              .toList(),
+        );
+        final teachers = snaps[2]
+            .docs
+            .map((d) => TeacherEntity.fromMap(d.id, d.data()))
+            .toList();
+        final locations = snaps[3]
+            .docs
+            .map((d) => LocationEntity.fromMap(d.id, d.data()))
+            .toList();
+        final schemas = snaps[4]
+            .docs
+            .map((d) => DynamicFieldDefinition.fromMap(d.id, d.data()))
+            .toList();
+        final widgets = snaps[5]
+            .docs
+            .map((d) => PageWidgetDefinition.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => a.order.compareTo(b.order));
+        final days = snaps[6]
+            .docs
+            .map((d) => ScheduleDayEntity.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => a.order.compareTo(b.order));
+        final events = snaps[7]
+            .docs
+            .map((d) => SchoolEventEntity.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => a.date.compareTo(b.date));
+
+        state = state.copyWith(
+          subjects: subjects,
+          classrooms: classrooms,
+          teachers: teachers,
+          locations: locations,
+          dynamicFields: schemas,
+          pageWidgets:
+              widgets.isEmpty ? initialSchoolEcsState.pageWidgets : widgets,
+          scheduleDays: days,
+          schoolEvents: events,
+        );
+      },
+    );
+  }
+
+  /// Lazily loads Schemes of Work strands & substrands for [classroomId] (or all classes).
+  Future<void> ensureSchemesLoaded({
+    String? classroomId,
+    bool forceRefresh = false,
+  }) {
+    final cleanClass =
+        (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
+            ? classroomId
+            : null;
+    final scope = _scopeKey('schemes', cleanClass);
+    return _loadScope(
+      scope: scope,
+      allScope: 'schemes:ALL',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        if (cleanClass == null) {
+          final snaps = await Future.wait([
+            db.collection('scheme_strands').get(),
+            db.collection('scheme_substrands').get(),
+          ]);
+          if (!mounted) return;
+          state = state.copyWith(
+            strands: snaps[0]
+                .docs
+                .map((d) => SchemeStrandEntity.fromMap(d.id, d.data()))
+                .toList(),
+            substrands: snaps[1]
+                .docs
+                .map((d) => SchemeSubstrandEntity.fromMap(d.id, d.data()))
+                .toList(),
+          );
+          return;
+        }
+
+        final strandSnap = await db
+            .collection('scheme_strands')
+            .where('classroomId', isEqualTo: cleanClass)
+            .get();
+        final fetchedStrands = strandSnap.docs
+            .map((d) => SchemeStrandEntity.fromMap(d.id, d.data()))
+            .toList();
+        final oldClassStrandIds = state.strands
+            .where((s) => s.classroomId == cleanClass)
+            .map((s) => s.id)
+            .toSet();
+        final newClassStrandIds = fetchedStrands.map((s) => s.id).toList();
+
+        final fetchedSubstrands = <SchemeSubstrandEntity>[];
+        if (newClassStrandIds.isNotEmpty) {
+          final subSnaps = await Future.wait(
+            _chunksOf10(newClassStrandIds).map(
+              (chunk) => db
+                  .collection('scheme_substrands')
+                  .where('strandId', whereIn: chunk)
+                  .get(),
+            ),
+          );
+          for (final snap in subSnaps) {
+            fetchedSubstrands.addAll(
+              snap.docs.map((d) => SchemeSubstrandEntity.fromMap(d.id, d.data())),
+            );
+          }
+        }
+        if (!mounted) return;
+
+        final allTouchedStrandIds = {
+          ...oldClassStrandIds,
+          ...newClassStrandIds,
+        };
+        final remainingStrands =
+            state.strands.where((s) => s.classroomId != cleanClass).toList();
+        final remainingSubstrands = state.substrands
+            .where((sub) => !allTouchedStrandIds.contains(sub.strandId))
+            .toList();
+
+        state = state.copyWith(
+          strands: [...remainingStrands, ...fetchedStrands],
+          substrands: [...remainingSubstrands, ...fetchedSubstrands],
+        );
+      },
+    );
+  }
+
+  Future<void> ensureLearnersLoaded({
+    String? classroomId,
+    bool forceRefresh = false,
+  }) {
+    if (_currentUser?.role == PortalRole.parent) {
+      return Future.value();
+    }
+    final cleanClass =
+        (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
+            ? classroomId
+            : null;
+    final scope = _scopeKey('learners', cleanClass);
+    return _loadScope(
+      scope: scope,
+      allScope: 'learners:ALL',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        if (cleanClass == null) {
+          final snap = await db.collection('learners').get();
+          if (!mounted) return;
           state = state.copyWith(
             learners: snap.docs
                 .map((d) => LearnerEntity.fromMap(d.id, d.data()))
                 .toList(),
-            lessonPlans: const [],
-            isLiveSynced: true,
           );
-        },
-      );
+          return;
+        }
+        final snap = await db
+            .collection('learners')
+            .where('classroomId', isEqualTo: cleanClass)
+            .get();
+        if (!mounted) return;
+        final fetched = snap.docs
+            .map((d) => LearnerEntity.fromMap(d.id, d.data()))
+            .toList();
+        final remaining =
+            state.learners.where((l) => l.classroomId != cleanClass).toList();
+        state = state.copyWith(learners: [...remaining, ...fetched]);
+      },
+    );
+  }
 
-      listenCol(
-        'diary_entries',
-        db
-            .collection('diary_entries')
-            .where('learnerId', whereIn: scopedIds)
-            .snapshots(),
-        (snap) {
-          final entries = snap.docs
-              .map((d) => DiaryEntryEntity.fromMap(d.id, d.data()))
+  Future<void> ensureLessonPlansLoaded({
+    String? classroomId,
+    bool forceRefresh = false,
+  }) {
+    if (_currentUser?.role == PortalRole.parent) {
+      return Future.value();
+    }
+    final cleanClass =
+        (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
+            ? classroomId
+            : null;
+    final scope = _scopeKey('lessons', cleanClass);
+    return _loadScope(
+      scope: scope,
+      allScope: 'lessons:ALL',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        if (cleanClass == null) {
+          final snap = await db.collection('lesson_plans').get();
+          if (!mounted) return;
+          final plans = snap.docs
+              .map((d) => LessonPlanEntity.fromMap(d.id, d.data()))
               .toList()
-            ..sort((a, b) => b.date.compareTo(a.date));
-          state = state.copyWith(diaryEntries: entries, isLiveSynced: true);
+            ..sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
+          state = state.copyWith(lessonPlans: plans);
+          return;
+        }
+        final snap = await db
+            .collection('lesson_plans')
+            .where('classroomId', isEqualTo: cleanClass)
+            .get();
+        if (!mounted) return;
+        final fetched = snap.docs
+            .map((d) => LessonPlanEntity.fromMap(d.id, d.data()))
+            .toList();
+        final merged = [
+          ...state.lessonPlans.where((lp) => lp.classroomId != cleanClass),
+          ...fetched,
+        ]..sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
+        state = state.copyWith(lessonPlans: merged);
+      },
+    );
+  }
+
+  Future<void> ensureAssessmentsLoaded({
+    String? classroomId,
+    List<String>? learnerIds,
+    bool forceRefresh = false,
+  }) {
+    if (_currentUser?.role == PortalRole.parent) {
+      return Future.value();
+    }
+    final explicitIds = learnerIds
+        ?.where((id) => id.trim().isNotEmpty)
+        .toSet()
+        .toList();
+    if (explicitIds != null && explicitIds.isNotEmpty) {
+      final scope = explicitIds.length == 1
+          ? 'assessments:learner:${explicitIds.first}'
+          : 'assessments:learners';
+      return _loadScope(
+        scope: scope,
+        allScope: 'assessments:ALL',
+        forceRefresh: forceRefresh,
+        loader: (db) async {
+          final snaps = await Future.wait(
+            _chunksOf10(explicitIds).map(
+              (chunk) => db
+                  .collection('assessment_entries')
+                  .where('learnerId', whereIn: chunk)
+                  .get(),
+            ),
+          );
+          if (!mounted) return;
+          final fetched = snaps
+              .expand((s) => s.docs)
+              .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
+              .toList();
+          final merged = [
+            ...state.assessments
+                .where((a) => !explicitIds.contains(a.learnerId)),
+            ...fetched,
+          ]..sort((a, b) => b.date.compareTo(a.date));
+          state = state.copyWith(assessments: merged);
         },
       );
+    }
 
-      listenCol(
-        'assessment_entries',
-        db
-            .collection('assessment_entries')
-            .where('learnerId', whereIn: scopedIds)
-            .snapshots(),
-        (snap) {
+    final cleanClass =
+        (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
+            ? classroomId
+            : null;
+    final scope = _scopeKey('assessments', cleanClass);
+    return _loadScope(
+      scope: scope,
+      allScope: 'assessments:ALL',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        if (cleanClass == null) {
+          final snap = await db.collection('assessment_entries').get();
+          if (!mounted) return;
           final items = snap.docs
               .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
               .toList()
             ..sort((a, b) => b.date.compareTo(a.date));
-          state = state.copyWith(assessments: items, isLiveSynced: true);
-        },
-      );
+          state = state.copyWith(assessments: items);
+          return;
+        }
 
-      listenCol(
-        'attendance_records',
-        db
-            .collection('attendance_records')
-            .where('learnerId', whereIn: scopedIds)
-            .snapshots(),
-        (snap) {
+        await ensureLearnersLoaded(classroomId: cleanClass);
+        final classLearnerIds = state.learners
+            .where((l) => l.classroomId == cleanClass)
+            .map((l) => l.id)
+            .toList();
+        if (classLearnerIds.isEmpty) {
+          return;
+        }
+
+        if (classLearnerIds.length <= 30) {
+          final snaps = await Future.wait(
+            _chunksOf10(classLearnerIds).map(
+              (chunk) => db
+                  .collection('assessment_entries')
+                  .where('learnerId', whereIn: chunk)
+                  .get(),
+            ),
+          );
+          if (!mounted) return;
+          final idSet = classLearnerIds.toSet();
+          final fetched = snaps
+              .expand((s) => s.docs)
+              .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
+              .toList();
+          final merged = [
+            ...state.assessments.where((a) => !idSet.contains(a.learnerId)),
+            ...fetched,
+          ]..sort((a, b) => b.date.compareTo(a.date));
+          state = state.copyWith(assessments: merged);
+        } else {
+          final snap = await db.collection('assessment_entries').get();
+          if (!mounted) return;
+          final items = snap.docs
+              .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
+              .toList()
+            ..sort((a, b) => b.date.compareTo(a.date));
+          state = state.copyWith(
+            assessments: items,
+            loadedScopes: {...state.loadedScopes, 'assessments:ALL'},
+            lastSyncByScope: {
+              ...state.lastSyncByScope,
+              'assessments:ALL': DateTime.now(),
+            },
+          );
+        }
+      },
+    );
+  }
+
+  Future<void> ensureTimetableLoaded({
+    String? classroomId,
+    bool forceRefresh = false,
+  }) {
+    final cleanClass =
+        (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
+            ? classroomId
+            : null;
+    final scope = _scopeKey('timetable', cleanClass);
+    return _loadScope(
+      scope: scope,
+      allScope: 'timetable:ALL',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        if (cleanClass == null) {
+          final snap = await db.collection('timetable_slots').get();
+          if (!mounted) return;
+          state = state.copyWith(
+            timetableSlots: snap.docs
+                .map((d) => TimetableSlotEntity.fromMap(d.id, d.data()))
+                .toList(),
+          );
+          return;
+        }
+        final snap = await db
+            .collection('timetable_slots')
+            .where('classroomId', isEqualTo: cleanClass)
+            .get();
+        if (!mounted) return;
+        final fetched = snap.docs
+            .map((d) => TimetableSlotEntity.fromMap(d.id, d.data()))
+            .toList();
+        final remaining = state.timetableSlots
+            .where((s) => s.classroomId != cleanClass)
+            .toList();
+        state = state.copyWith(timetableSlots: [...remaining, ...fetched]);
+      },
+    );
+  }
+
+  Future<void> ensureDiaryLoaded({
+    String? classroomId,
+    bool forceRefresh = false,
+  }) {
+    if (_currentUser?.role == PortalRole.parent) {
+      return Future.value();
+    }
+    final cleanClass =
+        (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
+            ? classroomId
+            : null;
+    final scope = _scopeKey('diary', cleanClass);
+    return _loadScope(
+      scope: scope,
+      allScope: 'diary:ALL',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        if (cleanClass == null) {
+          final snap = await _historyQuery(db, 'diary_entries').get();
+          if (!mounted) return;
+          final entries = snap.docs
+              .map((d) => DiaryEntryEntity.fromMap(d.id, d.data()))
+              .toList()
+            ..sort((a, b) => b.date.compareTo(a.date));
+          state = state.copyWith(diaryEntries: entries);
+          return;
+        }
+        final snap = await db
+            .collection('diary_entries')
+            .where('classroomId', isEqualTo: cleanClass)
+            .get();
+        if (!mounted) return;
+        final cutoff = _historyDays > 0
+            ? DateTime.now()
+                .subtract(const Duration(days: _historyDays))
+                .toIso8601String()
+                .substring(0, 10)
+            : null;
+        final fetched = snap.docs
+            .map((d) => DiaryEntryEntity.fromMap(d.id, d.data()))
+            .where((e) => cutoff == null || e.date.compareTo(cutoff) >= 0)
+            .toList();
+        final merged = [
+          ...state.diaryEntries.where((e) => e.classroomId != cleanClass),
+          ...fetched,
+        ]..sort((a, b) => b.date.compareTo(a.date));
+        state = state.copyWith(diaryEntries: merged);
+      },
+    );
+  }
+
+  Future<void> ensureAttendanceLoaded({
+    String? classroomId,
+    bool forceRefresh = false,
+  }) {
+    if (_currentUser?.role == PortalRole.parent) {
+      return Future.value();
+    }
+    final cleanClass =
+        (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
+            ? classroomId
+            : null;
+    final scope = _scopeKey('attendance', cleanClass);
+    return _loadScope(
+      scope: scope,
+      allScope: 'attendance:ALL',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        if (cleanClass == null) {
+          final snap = await _historyQuery(db, 'attendance_records').get();
+          if (!mounted) return;
           final items = snap.docs
               .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
               .toList()
             ..sort((a, b) => b.date.compareTo(a.date));
-          state = state.copyWith(
-            attendanceRecords: items,
-            isLiveSynced: true,
-          );
-        },
-      );
-      return;
-    }
-
-    // Staff (Admin / Teacher) school-wide live collection subscriptions
-    listenCol('learners', db.collection('learners').snapshots(), (snap) {
-      state = state.copyWith(
-        learners:
-            snap.docs.map((d) => LearnerEntity.fromMap(d.id, d.data())).toList(),
-        isLiveSynced: true,
-      );
-    });
-
-    listenCol('diary_entries', _historyQuery(db, 'diary_entries').snapshots(),
-        (snap) {
-      final entries = snap.docs
-          .map((d) => DiaryEntryEntity.fromMap(d.id, d.data()))
-          .toList()
-        ..sort((a, b) => b.date.compareTo(a.date));
-      state = state.copyWith(diaryEntries: entries, isLiveSynced: true);
-    });
-
-    listenCol(
-      'assessment_entries',
-      db.collection('assessment_entries').snapshots(),
-      (snap) {
-        final items = snap.docs
-            .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
-            .toList()
-          ..sort((a, b) => b.date.compareTo(a.date));
-        state = state.copyWith(assessments: items, isLiveSynced: true);
-      },
-    );
-
-    listenCol('lesson_plans', db.collection('lesson_plans').snapshots(),
-        (snap) {
-      final plans = snap.docs
-          .map((d) => LessonPlanEntity.fromMap(d.id, d.data()))
-          .toList()
-        ..sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
-      state = state.copyWith(lessonPlans: plans, isLiveSynced: true);
-    });
-
-    listenCol(
-      'attendance_records',
-      _historyQuery(db, 'attendance_records').snapshots(),
-      (snap) {
-        final items = snap.docs
+          state = state.copyWith(attendanceRecords: items);
+          return;
+        }
+        final snap = await db
+            .collection('attendance_records')
+            .where('classroomId', isEqualTo: cleanClass)
+            .get();
+        if (!mounted) return;
+        final cutoff = _historyDays > 0
+            ? DateTime.now()
+                .subtract(const Duration(days: _historyDays))
+                .toIso8601String()
+                .substring(0, 10)
+            : null;
+        final fetched = snap.docs
             .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
-            .toList()
-          ..sort((a, b) => b.date.compareTo(a.date));
-        state = state.copyWith(
-          attendanceRecords: items,
-          isLiveSynced: true,
-        );
+            .where((e) => cutoff == null || e.date.compareTo(cutoff) >= 0)
+            .toList();
+        final merged = [
+          ...state.attendanceRecords.where((e) => e.classroomId != cleanClass),
+          ...fetched,
+        ]..sort((a, b) => b.date.compareTo(a.date));
+        state = state.copyWith(attendanceRecords: merged);
       },
     );
+  }
 
-    listenCol(
-      'audit_logs',
-      db
-          .collection('audit_logs')
-          .orderBy('timestamp', descending: true)
-          .limit(120)
-          .snapshots(),
-      (snap) {
+  Future<void> ensureAuditLogsLoaded({bool forceRefresh = false}) {
+    if (_currentUser?.role == PortalRole.parent) {
+      return Future.value();
+    }
+    return _loadScope(
+      scope: 'audit_logs',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        final snap = await db
+            .collection('audit_logs')
+            .orderBy('timestamp', descending: true)
+            .limit(120)
+            .get();
+        if (!mounted) return;
         final logs = snap.docs
             .map((d) => AuditLogEntry.fromMap(d.id, d.data()))
             .toList()
           ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-        state = state.copyWith(auditLogs: logs, isLiveSynced: true);
+        state = state.copyWith(auditLogs: logs);
       },
     );
+  }
 
-    if (user.role == PortalRole.admin) {
-      listenCol(
-        'archived_subjects',
-        db.collection('archived_subjects').snapshots(),
-        (snap) {
-          final items = snap.docs
-              .map(
-                (d) => ArchivedRecord.fromArchiveMap<SubjectEntity>(
-                  d.id,
-                  d.data(),
-                  defaultSourceCollection: 'subjects',
-                  entityFromMap: SubjectEntity.fromMap,
-                ),
-              )
-              .toList()
-            ..sort((a, b) => b.archivedAt.compareTo(a.archivedAt));
-          state = state.copyWith(archivedSubjects: items, isLiveSynced: true);
-        },
-      );
-
-      listenCol(
-        'archived_classrooms',
-        db.collection('archived_classrooms').snapshots(),
-        (snap) {
-          final items = snap.docs
-              .map(
-                (d) => ArchivedRecord.fromArchiveMap<ClassroomEntity>(
-                  d.id,
-                  d.data(),
-                  defaultSourceCollection: 'classrooms',
-                  entityFromMap: ClassroomEntity.fromMap,
-                ),
-              )
-              .toList()
-            ..sort((a, b) => b.archivedAt.compareTo(a.archivedAt));
-          state = state.copyWith(archivedClassrooms: items, isLiveSynced: true);
-        },
-      );
-
-      listenCol(
-        'archived_teachers',
-        db.collection('archived_teachers').snapshots(),
-        (snap) {
-          final items = snap.docs
-              .map(
-                (d) => ArchivedRecord.fromArchiveMap<TeacherEntity>(
-                  d.id,
-                  d.data(),
-                  defaultSourceCollection: 'teachers',
-                  entityFromMap: TeacherEntity.fromMap,
-                ),
-              )
-              .toList()
-            ..sort((a, b) => b.archivedAt.compareTo(a.archivedAt));
-          state = state.copyWith(archivedTeachers: items, isLiveSynced: true);
-        },
-      );
-
-      listenCol(
-        'archived_learners',
-        db.collection('archived_learners').snapshots(),
-        (snap) {
-          final items = snap.docs
-              .map(
-                (d) => ArchivedRecord.fromArchiveMap<LearnerEntity>(
-                  d.id,
-                  d.data(),
-                  defaultSourceCollection: 'learners',
-                  entityFromMap: LearnerEntity.fromMap,
-                ),
-              )
-              .toList()
-            ..sort((a, b) => b.archivedAt.compareTo(a.archivedAt));
-          state = state.copyWith(archivedLearners: items, isLiveSynced: true);
-        },
-      );
-
-      listenCol(
-        'archived_locations',
-        db.collection('archived_locations').snapshots(),
-        (snap) {
-          final items = snap.docs
-              .map(
-                (d) => ArchivedRecord.fromArchiveMap<LocationEntity>(
-                  d.id,
-                  d.data(),
-                  defaultSourceCollection: 'locations',
-                  entityFromMap: LocationEntity.fromMap,
-                ),
-              )
-              .toList()
-            ..sort((a, b) => b.archivedAt.compareTo(a.archivedAt));
-          state = state.copyWith(archivedLocations: items, isLiveSynced: true);
-        },
-      );
+  Future<void> ensureArchivesLoaded({bool forceRefresh = false}) {
+    if (_currentUser?.role != PortalRole.admin) {
+      return Future.value();
     }
+    return _loadScope(
+      scope: 'archives',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        final snaps = await Future.wait([
+          db.collection('archived_subjects').get(),
+          db.collection('archived_classrooms').get(),
+          db.collection('archived_teachers').get(),
+          db.collection('archived_learners').get(),
+          db.collection('archived_locations').get(),
+        ]);
+        if (!mounted) return;
+
+        final subj = snaps[0]
+            .docs
+            .map(
+              (d) => ArchivedRecord.fromArchiveMap<SubjectEntity>(
+                d.id,
+                d.data(),
+                defaultSourceCollection: 'subjects',
+                entityFromMap: SubjectEntity.fromMap,
+              ),
+            )
+            .toList()
+          ..sort((a, b) => b.archivedAt.compareTo(a.archivedAt));
+        final cls = snaps[1]
+            .docs
+            .map(
+              (d) => ArchivedRecord.fromArchiveMap<ClassroomEntity>(
+                d.id,
+                d.data(),
+                defaultSourceCollection: 'classrooms',
+                entityFromMap: ClassroomEntity.fromMap,
+              ),
+            )
+            .toList()
+          ..sort((a, b) => b.archivedAt.compareTo(a.archivedAt));
+        final tch = snaps[2]
+            .docs
+            .map(
+              (d) => ArchivedRecord.fromArchiveMap<TeacherEntity>(
+                d.id,
+                d.data(),
+                defaultSourceCollection: 'teachers',
+                entityFromMap: TeacherEntity.fromMap,
+              ),
+            )
+            .toList()
+          ..sort((a, b) => b.archivedAt.compareTo(a.archivedAt));
+        final lrn = snaps[3]
+            .docs
+            .map(
+              (d) => ArchivedRecord.fromArchiveMap<LearnerEntity>(
+                d.id,
+                d.data(),
+                defaultSourceCollection: 'learners',
+                entityFromMap: LearnerEntity.fromMap,
+              ),
+            )
+            .toList()
+          ..sort((a, b) => b.archivedAt.compareTo(a.archivedAt));
+        final loc = snaps[4]
+            .docs
+            .map(
+              (d) => ArchivedRecord.fromArchiveMap<LocationEntity>(
+                d.id,
+                d.data(),
+                defaultSourceCollection: 'locations',
+                entityFromMap: LocationEntity.fromMap,
+              ),
+            )
+            .toList()
+          ..sort((a, b) => b.archivedAt.compareTo(a.archivedAt));
+
+        state = state.copyWith(
+          archivedSubjects: subj,
+          archivedClassrooms: cls,
+          archivedTeachers: tch,
+          archivedLearners: lrn,
+          archivedLocations: loc,
+        );
+      },
+    );
+  }
+
+  /// Loads school-wide operational data once on demand for dashboards & analytics.
+  Future<void> ensureWorkspaceAllLoaded({bool forceRefresh = false}) {
+    if (_currentUser?.role == PortalRole.parent) {
+      return Future.wait([
+        ensureCatalogLoaded(forceRefresh: forceRefresh),
+        ensureSchemesLoaded(forceRefresh: forceRefresh),
+        ensureTimetableLoaded(forceRefresh: forceRefresh),
+      ]);
+    }
+    return _loadScope(
+      scope: 'workspace:ALL',
+      forceRefresh: forceRefresh,
+      loader: (_) async {
+        await Future.wait([
+          ensureCatalogLoaded(forceRefresh: forceRefresh),
+          ensureLearnersLoaded(forceRefresh: forceRefresh),
+          ensureSchemesLoaded(forceRefresh: forceRefresh),
+          ensureLessonPlansLoaded(forceRefresh: forceRefresh),
+          ensureAssessmentsLoaded(forceRefresh: forceRefresh),
+          ensureTimetableLoaded(forceRefresh: forceRefresh),
+          ensureDiaryLoaded(forceRefresh: forceRefresh),
+          ensureAttendanceLoaded(forceRefresh: forceRefresh),
+        ]);
+      },
+    );
   }
 
   void _cancelSubscriptions() {
@@ -636,6 +1087,28 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         await batch.commit();
       }
     });
+
+    final now = DateTime.now();
+    const allScopes = {
+      'catalog',
+      'schemes:ALL',
+      'learners:ALL',
+      'lessons:ALL',
+      'assessments:ALL',
+      'timetable:ALL',
+      'diary:ALL',
+      'attendance:ALL',
+      'audit_logs',
+      'workspace:ALL',
+    };
+    state = seed.copyWith(
+      isLiveSynced: true,
+      loadedScopes: {...state.loadedScopes, ...allScopes},
+      lastSyncByScope: {
+        ...state.lastSyncByScope,
+        for (final s in allScopes) s: now,
+      },
+    );
     return ops.length;
   }
 
@@ -895,6 +1368,136 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       detail: 'Added substrand under ${strand?.code ?? substrand.strandId} (${cls?.name ?? strand?.classroomId ?? ''})',
       classroomId: strand?.classroomId,
     );
+  }
+
+  /// Upserts a batch of Scheme strands & substrands in one Push-CRUD operation.
+  Future<({int strandsSaved, int substrandsSaved})> importSchemeBundle(
+    List<SchemeStrandEntity> strands,
+    List<SchemeSubstrandEntity> substrands,
+  ) async {
+    if (strands.isEmpty && substrands.isEmpty) {
+      return (strandsSaved: 0, substrandsSaved: 0);
+    }
+
+    final nextStrands = _mergeById(state.strands, strands, (s) => s.id);
+    final nextSubstrands =
+        _mergeById(state.substrands, substrands, (s) => s.id);
+    final now = DateTime.now();
+    final touchedScopes = {
+      for (final s in strands) _scopeKey('schemes', s.classroomId),
+    };
+
+    state = state.copyWith(
+      strands: nextStrands,
+      substrands: nextSubstrands,
+      loadedScopes: {...state.loadedScopes, ...touchedScopes},
+      lastSyncByScope: {
+        ...state.lastSyncByScope,
+        for (final scope in touchedScopes) scope: now,
+      },
+    );
+
+    await _writeFirestore((db) async {
+      final ops = <({DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data})>[
+        for (final s in strands)
+          (ref: db.collection('scheme_strands').doc(s.id), data: s.toMap()),
+        for (final sub in substrands)
+          (
+            ref: db.collection('scheme_substrands').doc(sub.id),
+            data: sub.toMap(),
+          ),
+      ];
+      const chunkSize = 350;
+      for (var i = 0; i < ops.length; i += chunkSize) {
+        final batch = db.batch();
+        final end = (i + chunkSize) > ops.length ? ops.length : i + chunkSize;
+        for (var j = i; j < end; j++) {
+          batch.set(ops[j].ref, ops[j].data);
+        }
+        await batch.commit();
+      }
+    });
+
+    await _recordAudit(
+      action: 'imported',
+      entityType: 'scheme_of_work',
+      entityId: 'bulk_scheme_import',
+      targetLabel: 'Scheme spreadsheet import',
+      detail:
+          'Upserted ${strands.length} strand${strands.length == 1 ? '' : 's'} and ${substrands.length} substrand${substrands.length == 1 ? '' : 's'}',
+      classroomId: strands.length == 1 ? strands.first.classroomId : null,
+    );
+
+    return (strandsSaved: strands.length, substrandsSaved: substrands.length);
+  }
+
+  /// Upserts a batch of Lesson Plans (with Scheme inheritance) in one Push-CRUD operation.
+  Future<int> importLessonPlansBatch(List<LessonPlanEntity> plans) async {
+    if (plans.isEmpty) return 0;
+
+    final nowIso = _nowIso();
+    final enriched = plans
+        .map(
+          (p) => p.copyWith(
+            taughtByTeacherId: p.status != LessonStatus.planned
+                ? (p.taughtByTeacherId ?? p.teacherId)
+                : null,
+            taughtAt: p.status != LessonStatus.planned
+                ? (p.taughtAt ?? nowIso)
+                : null,
+            updatedBy: _actorName,
+            updatedAt: nowIso,
+          ),
+        )
+        .toList();
+
+    final merged = _mergeById(
+      state.lessonPlans,
+      enriched,
+      (p) => p.id,
+      prependFresh: true,
+    )..sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
+
+    final now = DateTime.now();
+    final touchedScopes = {
+      for (final p in enriched) _scopeKey('lessons', p.classroomId),
+    };
+
+    state = state.copyWith(
+      lessonPlans: merged,
+      loadedScopes: {...state.loadedScopes, ...touchedScopes},
+      lastSyncByScope: {
+        ...state.lastSyncByScope,
+        for (final scope in touchedScopes) scope: now,
+      },
+    );
+
+    await _writeFirestore((db) async {
+      const chunkSize = 350;
+      for (var i = 0; i < enriched.length; i += chunkSize) {
+        final chunk = enriched.skip(i).take(chunkSize);
+        final batch = db.batch();
+        for (final lp in chunk) {
+          batch.set(db.collection('lesson_plans').doc(lp.id), lp.toMap());
+        }
+        await batch.commit();
+      }
+    });
+
+    await _recordAudit(
+      action: 'imported',
+      entityType: 'lesson_plan',
+      entityId: 'bulk_lesson_import',
+      targetLabel: 'Lesson plans spreadsheet import',
+      detail:
+          'Imported ${enriched.length} lesson plan${enriched.length == 1 ? '' : 's'} linked to Schemes of Work',
+      classroomId:
+          enriched.map((e) => e.classroomId).toSet().length == 1
+              ? enriched.first.classroomId
+              : null,
+    );
+
+    return enriched.length;
   }
 
   /// Saves many assessment entries at once (CSV import): one state update,

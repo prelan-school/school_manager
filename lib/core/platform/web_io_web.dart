@@ -43,7 +43,7 @@ Future<String?> pickTextFile() {
   final completer = Completer<String?>();
   final input = web.document.createElement('input') as web.HTMLInputElement
     ..type = 'file'
-    ..accept = '.csv,text/csv';
+    ..accept = '.csv,.tsv,.txt,text/csv,text/tab-separated-values';
   input.onchange = (web.Event _) {
     final file = input.files?.item(0);
     if (file == null) {

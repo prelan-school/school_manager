@@ -3,10 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/archived_record.dart';
+import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/platform/web_io.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/archive_confirm_dialog.dart';
+import '../../../core/widgets/csv_import_dialog.dart';
+import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../learners/domain/learner.dart';
 
 class SchoolSetupPage extends ConsumerStatefulWidget {
@@ -23,12 +27,31 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   bool _showAllStaticGrades = true;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadSetupData();
+    });
+  }
+
+  Future<void> _loadSetupData({bool forceRefresh = false}) async {
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    await Future.wait([
+      notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
+      notifier.ensureArchivesLoaded(forceRefresh: forceRefresh),
+    ]);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = context.schola;
     final ecsState = ref.watch(schoolEcsProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
 
-    if (ecsState.isLoading) {
+    if (ecsState.isLoading &&
+        ecsState.subjects.isEmpty &&
+        ecsState.classrooms.isEmpty &&
+        ecsState.learners.isEmpty) {
       return const Center(
         child: CircularProgressIndicator(),
       );
@@ -51,11 +74,25 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
 
     return ScholaPageContainer(
       children: [
+        if (ecsState.hasAnyLoadingScope) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 10),
+        ],
         ScholaSectionHeader(
           title: 'School Setup & Real Data Onboarding',
           subtitle:
               'Configure subjects, grade classrooms, faculty, enrolled learners, and protected archive recovery.',
           actions: [
+            OutlinedButton.icon(
+              onPressed: isBusy
+                  ? null
+                  : () => showDataEntryTemplatesDialog(
+                        context: context,
+                        ecs: ecsState,
+                      ),
+              icon: const Icon(Icons.download_outlined, size: 16),
+              label: const Text('Templates'),
+            ),
             OutlinedButton.icon(
               onPressed: isBusy
                   ? null
@@ -890,6 +927,24 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                   OutlinedButton.icon(
                     onPressed: isBusy
                         ? null
+                        : () {
+                            final csv = buildLearnerEntryTemplateCsv(ecs);
+                            downloadTextFile(
+                              'learners-roster-template.csv',
+                              withUtf8Bom(csv),
+                            );
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.info,
+                              message: 'Downloaded learners-roster-template.csv.',
+                            );
+                          },
+                    icon: const Icon(Icons.download_outlined, size: 16),
+                    label: const Text('Learner Template'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: isBusy
+                        ? null
                         : () => _showCsvImportDialog(context, ecs, notifier),
                     icon: const Icon(Icons.upload_file_outlined, size: 16),
                     label: const Text('Bulk CSV Import'),
@@ -912,12 +967,30 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               icon: Icons.groups_outlined,
               title: 'No learners enrolled yet',
               message:
-                  'Enroll learners individually or import your class roster in bulk via CSV.',
+                  'Download the Excel CSV template or enroll learners individually.',
               action: Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 alignment: WrapAlignment.center,
                 children: [
+                  OutlinedButton.icon(
+                    onPressed: isBusy
+                        ? null
+                        : () {
+                            final csv = buildLearnerEntryTemplateCsv(ecs);
+                            downloadTextFile(
+                              'learners-roster-template.csv',
+                              withUtf8Bom(csv),
+                            );
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.info,
+                              message: 'Downloaded learners-roster-template.csv.',
+                            );
+                          },
+                    icon: const Icon(Icons.download_outlined, size: 16),
+                    label: const Text('Download Template'),
+                  ),
                   OutlinedButton.icon(
                     onPressed: isBusy
                         ? null
@@ -1935,11 +2008,11 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     );
   }
 
-  void _showCsvImportDialog(
+  Future<void> _showCsvImportDialog(
     BuildContext context,
     SchoolEcsState ecs,
     SchoolEcsNotifier notifier,
-  ) {
+  ) async {
     if (ecs.classrooms.isEmpty) {
       showActionSnackBar(
         context,
@@ -1948,175 +2021,77 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       );
       return;
     }
-    final csvCtrl = TextEditingController(
-      text: 'AdmissionNo,FullName,ParentName,ParentEmail,Phone\n'
-          'ADM-2026-050,Faith Wanjiku,Mary Wanjiku,mary@example.com,+254 711 123456\n'
-          'ADM-2026-051,Brian Otieno,Peter Otieno,peter@example.com,+254 722 654321',
-    );
-    var targetClassId = ecs.classrooms.first.id;
-    String? error;
-    var isSubmitting = false;
-
-    showDialog<void>(
+    final prefilled = buildLearnerEntryTemplateCsv(ecs);
+    await showSpreadsheetImportDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (modalCtx, setModalState) {
-          final p = modalCtx.schola;
-          return AlertDialog(
-            title: const Text('Bulk CSV Learner Import'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(('dd_55', targetClassId)),
-                      initialValue: targetClassId,
-                      decoration: const InputDecoration(
-                        labelText: 'Import into Classroom',
-                      ),
-                      items: ecs.classrooms
-                          .map(
-                            (c) => DropdownMenuItem(
-                              value: c.id,
-                              child: Text(c.name),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: isSubmitting
-                          ? null
-                          : (v) {
-                              if (v != null) {
-                                setModalState(() => targetClassId = v);
-                              }
-                            },
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'CSV Content (Header: AdmissionNo,FullName,ParentName,ParentEmail,Phone):',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: p.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: csvCtrl,
-                      maxLines: 8,
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                    if (error != null) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: p.dangerSoftBg,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: p.dangerBorder),
-                        ),
-                        child: Text(
-                          error!,
-                          style: TextStyle(
-                            color: p.danger,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+      title: 'Import Learners Roster (Excel / CSV / Paste)',
+      subtitle:
+          'Upload a CSV/TSV file or paste rows from Microsoft Excel / Google Sheets. Unknown classrooms fail cleanly with row errors; existing admission numbers update in place.',
+      requiredColumns: const [
+        'admission_no',
+        'name',
+      ],
+      optionalColumns: const [
+        'classroom',
+        'parent_name',
+        'parent_email',
+        'guardian_phone',
+        'registered_at',
+        'status',
+      ],
+      noun: 'learner',
+      templateCsv: learnerCsvTemplate,
+      templateFileName: 'learners-roster-template.csv',
+      prefilledTemplateCsv: prefilled != learnerCsvTemplate ? prefilled : null,
+      prefilledTemplateFileName: 'learners-school-starter.csv',
+      onPreview: (rawText) {
+        final latestEcs = ref.read(schoolEcsProvider);
+        final plan = planLearnerImport(
+          latestEcs,
+          rawText,
+          fallbackClassroomId: latestEcs.classrooms.firstOrNull?.id,
+        );
+        return SpreadsheetPreviewSummary(
+          validCount: plan.learners.length,
+          errors: plan.errors,
+          metrics: [
+            SpreadsheetMetric(
+              label: 'New Enrollments',
+              value: '${plan.newCount}',
+              tone: SpreadsheetMetricTone.success,
             ),
-            actions: [
-              TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: isSubmitting
-                    ? null
-                    : () async {
-                        final lines = csvCtrl.text.split('\n');
-                        final stamp = DateTime.now().millisecondsSinceEpoch;
-                        final parsedLearners = <LearnerEntity>[];
-                        for (var i = 1; i < lines.length; i++) {
-                          final line = lines[i].trim();
-                          if (line.isEmpty) {
-                            continue;
-                          }
-                          final parts = line.split(',');
-                          if (parts.length >= 2 &&
-                              parts[0].trim().isNotEmpty &&
-                              parts[1].trim().isNotEmpty) {
-                            final adm = parts[0].trim();
-                            final name = parts[1].trim();
-                            final parent =
-                                parts.length > 2 && parts[2].trim().isNotEmpty
-                                    ? parts[2].trim()
-                                    : 'Guardian';
-                            final email =
-                                parts.length > 3 && parts[3].trim().isNotEmpty
-                                    ? parts[3].trim()
-                                    : 'parent@school.org';
-                            final phone =
-                                parts.length > 4 && parts[4].trim().isNotEmpty
-                                    ? parts[4].trim()
-                                    : '+254 700 000000';
-                            parsedLearners.add(
-                              LearnerEntity(
-                                id: 'lrn_${stamp}_$i',
-                                name: name,
-                                admissionNo: adm,
-                                classroomId: targetClassId,
-                                parentName: parent,
-                                parentEmail: email,
-                                guardianPhone: phone,
-                                registeredAt: '2026-09-01',
-                                enrollmentStatus: 'Active',
-                                internalHealthNote: '',
-                              ),
-                            );
-                          }
-                        }
-                        if (parsedLearners.isEmpty) {
-                          setModalState(() {
-                            error =
-                                'No valid learner rows found after the CSV header.';
-                          });
-                          return;
-                        }
-                        setModalState(() {
-                          isSubmitting = true;
-                          error = null;
-                        });
-                        final imported =
-                            await notifier.upsertLearners(parsedLearners);
-                        if (ctx.mounted) {
-                          Navigator.pop(ctx);
-                        }
-                        if (context.mounted) {
-                          showActionSnackBar(
-                            context,
-                            kind: ActionFeedbackKind.success,
-                            message:
-                                'Successfully imported $imported learners via CSV.',
-                          );
-                        }
-                      },
-                child: Text(isSubmitting ? 'Importing...' : 'Import CSV'),
-              ),
-            ],
+            SpreadsheetMetric(
+              label: 'Updated Learners',
+              value: '${plan.updatedCount}',
+              tone: SpreadsheetMetricTone.primary,
+            ),
+          ],
+          sampleLines: [
+            for (final l in plan.learners.take(4))
+              '${l.admissionNo} · ${l.name} (${l.enrollmentStatus})',
+          ],
+        );
+      },
+      onImport: (rawText) async {
+        final latestEcs = ref.read(schoolEcsProvider);
+        final plan = planLearnerImport(
+          latestEcs,
+          rawText,
+          fallbackClassroomId: latestEcs.classrooms.firstOrNull?.id,
+        );
+        if (plan.learners.isEmpty) {
+          return CsvImportOutcome(0, plan.errors);
+        }
+        final saved = await notifier.upsertLearners(plan.learners);
+        if (mounted) {
+          showActionSnackBar(
+            context,
+            kind: ActionFeedbackKind.success,
+            message: 'Imported $saved learners via spreadsheet.',
           );
-        },
-      ),
+        }
+        return CsvImportOutcome(saved, plan.errors);
+      },
     );
   }
 

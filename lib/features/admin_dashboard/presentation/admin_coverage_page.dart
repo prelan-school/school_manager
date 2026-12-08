@@ -23,6 +23,22 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
   String _auditQuery = '';
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadCoverageData();
+    });
+  }
+
+  Future<void> _loadCoverageData({bool forceRefresh = false}) async {
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    await Future.wait([
+      notifier.ensureWorkspaceAllLoaded(forceRefresh: forceRefresh),
+      notifier.ensureAuditLogsLoaded(forceRefresh: forceRefresh),
+    ]);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = context.schola;
     final ecs = ref.watch(schoolEcsProvider);
@@ -42,11 +58,20 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
 
     return ScholaPageContainer(
       children: [
+        if (ecs.hasAnyLoadingScope) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 10),
+        ],
         ScholaSectionHeader(
           title: 'Admin Syllabus Coverage & Analytics',
           subtitle:
               'Two-way Teacher <-> Class attribution, Candlestick/Bar/Pie charts, and Who & When audit tracking.',
           actions: [
+            OutlinedButton.icon(
+              onPressed: () => _loadCoverageData(forceRefresh: true),
+              icon: const Icon(Icons.sync, size: 16),
+              label: const Text('Sync'),
+            ),
             OutlinedButton.icon(
               onPressed: () => PortalNavigator.go(context, '/parents'),
               icon: const Icon(Icons.family_restroom_outlined, size: 16),

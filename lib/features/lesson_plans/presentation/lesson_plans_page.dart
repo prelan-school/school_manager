@@ -1,10 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
+import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/utils/csv_parse.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/analytics_charts.dart';
+import '../../../core/widgets/csv_import_dialog.dart';
+import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../school_diary/presentation/diary_dialogs.dart';
 import '../../timetable/domain/timetable_slot.dart';
@@ -20,6 +24,134 @@ class LessonPlansPage extends ConsumerStatefulWidget {
 class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
   String _filterMode = 'all'; // 'all' | 'unassigned'
   String _classroomFilter = 'ALL';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadLessonPlansData();
+    });
+  }
+
+  Future<void> _loadLessonPlansData({
+    String? classroomId,
+    bool forceRefresh = false,
+  }) async {
+    final cleanClass =
+        (classroomId == null || classroomId == 'ALL') ? null : classroomId;
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    await Future.wait([
+      notifier.ensureLessonPlansLoaded(
+        classroomId: cleanClass,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureSchemesLoaded(
+        classroomId: cleanClass,
+        forceRefresh: forceRefresh,
+      ),
+      notifier.ensureTimetableLoaded(
+        classroomId: cleanClass,
+        forceRefresh: forceRefresh,
+      ),
+    ]);
+  }
+
+  Future<void> _openLessonImportDialog(String defaultTeacherId) async {
+    final initialEcs = ref.read(schoolEcsProvider);
+    final prefilled = buildLessonPlanEntryTemplateCsv(
+      initialEcs,
+      classroomId: _classroomFilter,
+    );
+    await showSpreadsheetImportDialog(
+      context: context,
+      title: 'Import Lesson Plans (Excel / CSV / Paste)',
+      subtitle:
+          'Upload a CSV/TSV file or paste rows from Microsoft Excel / Google Sheets. Leave outcomes, inquiry questions, experiences, resources, or assessment empty to inherit directly from the matched Scheme Substrand.',
+      requiredColumns: const [
+        'classroom',
+        'subject',
+        'substrand_code',
+        'lesson_title',
+        'scheduled_date',
+      ],
+      optionalColumns: const [
+        'week',
+        'periods',
+        'status',
+        'lessons_delivered',
+        'teacher',
+        'specific_learning_outcomes',
+        'key_inquiry_questions',
+        'learning_experiences',
+        'learning_resources',
+        'assessment_activity',
+        'reflection_note',
+      ],
+      noun: 'lesson plan',
+      templateCsv: lessonPlanCsvTemplate,
+      templateFileName: 'lesson-plans-template.csv',
+      prefilledTemplateCsv:
+          prefilled != lessonPlanCsvTemplate ? prefilled : null,
+      prefilledTemplateFileName: 'lesson-plans-from-scheme.csv',
+      onPreview: (rawText) {
+        final ecs = ref.read(schoolEcsProvider);
+        final plan = planLessonPlanImport(
+          ecs,
+          rawText,
+          defaultTeacherId: defaultTeacherId,
+        );
+        return SpreadsheetPreviewSummary(
+          validCount: plan.plans.length,
+          errors: plan.errors,
+          warnings: plan.warnings,
+          metrics: [
+            SpreadsheetMetric(
+              label: 'New Lessons',
+              value: '${plan.newPlansCount}',
+              tone: SpreadsheetMetricTone.success,
+            ),
+            SpreadsheetMetric(
+              label: 'Updated Lessons',
+              value: '${plan.updatedPlansCount}',
+              tone: SpreadsheetMetricTone.primary,
+            ),
+            SpreadsheetMetric(
+              label: 'Auto-Inherited Fields',
+              value: '${plan.inheritedFieldsCount}',
+              tone: SpreadsheetMetricTone.primary,
+            ),
+          ],
+          sampleLines: [
+            for (final lp in plan.plans.take(4))
+              '${lp.scheduledDate} · ${lp.title} (${lp.periodsAllocated}p${lp.weekNumber.isNotEmpty ? ' · ${lp.weekNumber}' : ''})',
+          ],
+        );
+      },
+      onImport: (rawText) async {
+        final ecs = ref.read(schoolEcsProvider);
+        final plan = planLessonPlanImport(
+          ecs,
+          rawText,
+          defaultTeacherId: defaultTeacherId,
+        );
+        if (plan.plans.isEmpty) {
+          return CsvImportOutcome(0, plan.errors);
+        }
+        final saved = await ref
+            .read(schoolEcsProvider.notifier)
+            .importLessonPlansBatch(plan.plans);
+        if (mounted) {
+          showActionSnackBar(
+            context,
+            kind: ActionFeedbackKind.success,
+            message:
+                'Imported $saved lesson plans (${plan.inheritedFieldsCount} fields inherited from Schemes).',
+          );
+        }
+        return CsvImportOutcome(saved, plan.errors);
+      },
+    );
+  }
 
   Future<void> _openLessonDialog({
     required PortalRole role,
@@ -52,6 +184,16 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final reflectionCtrl = TextEditingController(
       text: existing?.reflectionNote ?? '',
     );
+    final weekCtrl = TextEditingController(text: existing?.weekNumber ?? '');
+    final outcomeCtrl = TextEditingController(
+      text: existing?.specificLearningOutcomes ?? '',
+    );
+    final resourcesCtrl = TextEditingController(
+      text: existing?.learningResources.join('; ') ?? '',
+    );
+    final assessmentActivityCtrl = TextEditingController(
+      text: existing?.assessmentActivity ?? '',
+    );
     String? error;
     var isSubmitting = false;
 
@@ -73,6 +215,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
               availableSubstrands.isNotEmpty) {
             substrandId = availableSubstrands.first.id;
           }
+          final activeSub = availableSubstrands
+              .where((s) => s.id == substrandId)
+              .firstOrNull;
           final classSlots = ecs.timetableSlots
               .where((s) => s.classroomId == classroomId)
               .toList();
@@ -192,6 +337,63 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                         }
                       },
                     ),
+                    if (activeSub != null &&
+                        (activeSub.learningOutcome.isNotEmpty ||
+                            activeSub.hasRichCurriculumData)) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: dp.primarySoftBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: dp.primarySoftBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Inherited from Scheme (${activeSub.code})',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: dp.primary,
+                              ),
+                            ),
+                            if (activeSub.learningOutcome.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                'Outcome: ${activeSub.learningOutcome}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: dp.textPrimary,
+                                ),
+                              ),
+                            ],
+                            if (activeSub.keyInquiryQuestions.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Inquiry: ${activeSub.keyInquiryQuestions.join(' · ')}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: dp.textSecondary,
+                                ),
+                              ),
+                            ],
+                            if (activeSub.learningResources.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Resources: ${activeSub.learningResources.join(', ')}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: dp.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       key: ValueKey(('dd_29', slotId)),
@@ -292,6 +494,50 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                         labelText: 'Teaching Reflection / Notes',
                       ),
                     ),
+                    const SizedBox(height: 10),
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: Text(
+                        'Optional Curriculum Overrides (Blank fields inherit from Scheme)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: dp.primary,
+                        ),
+                      ),
+                      children: [
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: weekCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Week Label (e.g. Week 1)',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: outcomeCtrl,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                            labelText: 'Specific Learning Outcomes (optional)',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: resourcesCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Learning Resources (separate with ;)',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: assessmentActivityCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Assessment Activity (optional)',
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    ),
                     if (error != null) ...[
                       const SizedBox(height: 10),
                       Container(
@@ -359,7 +605,19 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           lessonsDelivered: delivered,
                           status: status,
                           reflectionNote: reflectionCtrl.text.trim(),
-                        );
+                          weekNumber: weekCtrl.text.trim(),
+                          periodsAllocated:
+                              existing?.periodsAllocated ?? 1,
+                          specificLearningOutcomes: outcomeCtrl.text.trim(),
+                          keyInquiryQuestions:
+                              existing?.keyInquiryQuestions ?? const [],
+                          learningExperiences:
+                              existing?.learningExperiences ?? '',
+                          learningResources:
+                              splitMultiValueCell(resourcesCtrl.text),
+                          assessmentActivity:
+                              assessmentActivityCtrl.text.trim(),
+                        ).inheritMissingFromSubstrand(sub);
                         if (existing == null) {
                           await ref.read(schoolEcsProvider.notifier).addLessonPlan(payload);
                         } else {
@@ -831,6 +1089,13 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       lessonsDelivered: 0,
       status: LessonStatus.planned,
       reflectionNote: plan.reflectionNote,
+      weekNumber: plan.weekNumber,
+      periodsAllocated: plan.periodsAllocated,
+      specificLearningOutcomes: plan.specificLearningOutcomes,
+      keyInquiryQuestions: plan.keyInquiryQuestions,
+      learningExperiences: plan.learningExperiences,
+      learningResources: plan.learningResources,
+      assessmentActivity: plan.assessmentActivity,
     );
     await ref.read(schoolEcsProvider.notifier).addLessonPlan(duplicate);
     if (!mounted) {
@@ -886,7 +1151,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final ecs = ref.watch(schoolEcsProvider);
     final isAdmin = role == PortalRole.admin;
     final canEdit = isAdmin || role == PortalRole.teacher;
-    final defaultTeacherId = user?.teacherId ?? ecs.teachers.first.id;
+    final defaultTeacherId =
+        user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default';
 
     final filtered = ecs.lessonPlans.where((lp) {
       if (_classroomFilter != 'ALL' && lp.classroomId != _classroomFilter) {
@@ -908,12 +1174,38 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
 
     return ScholaPageContainer(
       children: [
+        if (ecs.hasAnyLoadingScope) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 10),
+        ],
         ScholaSectionHeader(
           title: 'Lessons Registry & Timetable Assignment',
           subtitle:
-              'Register curriculum lessons, assign them onto mapped Timetable slots, and track Taught syllabus progress.',
+              'Register curriculum lessons, inherit Scheme details, assign Timetable slots, and track Taught syllabus progress.',
           actions: [
-            if (canEdit)
+            OutlinedButton.icon(
+              onPressed: () => _loadLessonPlansData(
+                classroomId: _classroomFilter,
+                forceRefresh: true,
+              ),
+              icon: const Icon(Icons.sync, size: 16),
+              label: const Text('Sync'),
+            ),
+            if (canEdit) ...[
+              OutlinedButton.icon(
+                onPressed: () => showDataEntryTemplatesDialog(
+                  context: context,
+                  ecs: ecs,
+                  initialClassroomId: _classroomFilter,
+                ),
+                icon: const Icon(Icons.download_outlined, size: 16),
+                label: const Text('Templates'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _openLessonImportDialog(defaultTeacherId),
+                icon: const Icon(Icons.upload_file_outlined, size: 16),
+                label: const Text('Import Excel / CSV'),
+              ),
               FilledButton.icon(
                 onPressed: () => _openLessonDialog(
                   role: role,
@@ -922,6 +1214,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('Register Lesson'),
               ),
+            ],
           ],
         ),
         const SizedBox(height: 16),
@@ -1024,6 +1317,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                       setState(() {
                         _classroomFilter = v;
                       });
+                      _loadLessonPlansData(classroomId: v);
                     }
                   },
                 ),
@@ -1153,10 +1447,101 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
               ),
             ),
           ),
+          if (lp.hasCurriculumDetails ||
+              lp.periodsAllocated > 1 ||
+              (sub?.learningOutcome.isNotEmpty ?? false)) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: p.surfaceSubtle,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: p.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (lp.weekNumber.isNotEmpty)
+                        ScholaBadge(
+                          label: lp.weekNumber,
+                          foreground: p.indigo,
+                          background: p.indigoSoftBg,
+                          borderColor: p.indigoSoftBorder,
+                        ),
+                      ScholaBadge(
+                        label:
+                            '${lp.periodsAllocated} period${lp.periodsAllocated == 1 ? '' : 's'}',
+                        foreground: p.textSecondary,
+                        background: p.surfaceMuted,
+                        borderColor: p.border,
+                      ),
+                    ],
+                  ),
+                  if (lp.specificLearningOutcomes.isNotEmpty ||
+                      (sub?.learningOutcome.isNotEmpty ?? false)) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Learning Outcome: ${lp.specificLearningOutcomes.isNotEmpty ? lp.specificLearningOutcomes : sub!.learningOutcome}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ],
+                  if (lp.keyInquiryQuestions.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Inquiry: ${lp.keyInquiryQuestions.join(' · ')}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                  ],
+                  if (lp.learningExperiences.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Experiences: ${lp.learningExperiences}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                  ],
+                  if (lp.learningResources.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Resources: ${lp.learningResources.join(', ')}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: p.textMuted,
+                      ),
+                    ),
+                  ],
+                  if (lp.assessmentActivity.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Assessment: ${lp.assessmentActivity}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.primary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
           if (lp.reflectionNote.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
-              lp.reflectionNote,
+              'Reflection: ${lp.reflectionNote}',
               style: TextStyle(fontSize: 12, color: p.textSecondary),
             ),
           ],
