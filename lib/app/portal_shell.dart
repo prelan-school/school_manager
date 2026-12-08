@@ -158,6 +158,7 @@ const _navItems = [
     subtitle: 'Accounts, roles, and child linking',
     icon: Icons.manage_accounts_outlined,
     group: _NavGroup.admin,
+    parentPath: '/setup',
     roles: [PortalRole.admin],
   ),
   _NavItem(
@@ -166,6 +167,7 @@ const _navItems = [
     subtitle: 'Extra fields and profile sections',
     icon: Icons.tune_outlined,
     group: _NavGroup.admin,
+    parentPath: '/setup',
     roles: [PortalRole.admin],
   ),
 ];
@@ -186,10 +188,11 @@ class PortalShell extends ConsumerStatefulWidget {
 
 class _PortalShellState extends ConsumerState<PortalShell> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
-  bool _sidebarLockedOpen = false;
-  bool _isHoveringRail = false;
+  bool _sidebarCollapsed = false;
 
-  bool get _isExpanded => _sidebarLockedOpen || _isHoveringRail;
+  /// Parents whose sub-menu the user has opened (they also auto-open when a
+  /// child page is active).
+  final Set<String> _expandedParents = {};
 
   bool _isSelected(_NavItem item) {
     return item.path == '/'
@@ -197,11 +200,25 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         : widget.currentPath.startsWith(item.path);
   }
 
+  bool _isExpanded(_NavItem parent, List<_NavItem> kids) =>
+      _expandedParents.contains(parent.path) || kids.any(_isSelected);
+
+  /// Group items in display order, with sub-items directly under their parent
+  /// (hidden while the parent is collapsed, except in the icon-only rail).
   List<_NavItem> _orderedGroupItems(
     List<_NavItem> items,
     _NavGroup grp,
+    bool collapsed,
   ) {
-    return items.where((i) => i.group == grp).toList();
+    final inGroup = items.where((i) => i.group == grp).toList();
+    final result = <_NavItem>[];
+    for (final top in inGroup.where((i) => i.parentPath == null)) {
+      result.add(top);
+      final kids = inGroup.where((i) => i.parentPath == top.path).toList();
+      if (kids.isEmpty) continue;
+      if (collapsed || _isExpanded(top, kids)) result.addAll(kids);
+    }
+    return result;
   }
 
   String _tr(String en) => translate(ref.read(langProvider), en);
@@ -317,40 +334,28 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         body: Row(
           children: [
             if (showPersistentSidebar)
-              MouseRegion(
-                onEnter: (_) {
-                  if (!_isHoveringRail) {
-                    setState(() => _isHoveringRail = true);
-                  }
-                },
-                onExit: (_) {
-                  if (_isHoveringRail) {
-                    setState(() => _isHoveringRail = false);
-                  }
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeInOutCubic,
-                  width: _isExpanded ? 260 : 68,
-                  decoration: BoxDecoration(
-                    color: p.surface,
-                    border: Border(right: BorderSide(color: p.border)),
-                  ),
-                  child: SafeArea(
-                    right: false,
-                    child: _buildSidebarContent(
-                      context: context,
-                      p: p,
-                      user: user,
-                      role: role,
-                      items: items,
-                      parentChildren: parentChildren,
-                      activeChildId: activeChildId,
-                      collapsed: !_isExpanded,
-                      inDrawer: false,
-                      isDark: isDark,
-                      firebaseReady: firebaseReady,
-                    ),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeInOutCubic,
+                width: _sidebarCollapsed ? 72 : 260,
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  border: Border(right: BorderSide(color: p.border)),
+                ),
+                child: SafeArea(
+                  right: false,
+                  child: _buildSidebarContent(
+                    context: context,
+                    p: p,
+                    user: user,
+                    role: role,
+                    items: items,
+                    parentChildren: parentChildren,
+                    activeChildId: activeChildId,
+                    collapsed: _sidebarCollapsed,
+                    inDrawer: false,
+                    isDark: isDark,
+                    firebaseReady: firebaseReady,
                   ),
                 ),
               ),
@@ -482,17 +487,17 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 ],
               ] else ...[
                 IconButton(
-                  tooltip: _isExpanded
-                      ? 'Collapse to Icon Rail'
-                      : 'Lock Navigation Sidebar Open',
+                  tooltip: _sidebarCollapsed
+                      ? 'Expand Navigation Sidebar'
+                      : 'Collapse Navigation Sidebar',
                   visualDensity: VisualDensity.compact,
                   onPressed: () => setState(
-                    () => _sidebarLockedOpen = !_sidebarLockedOpen,
+                    () => _sidebarCollapsed = !_sidebarCollapsed,
                   ),
                   icon: Icon(
-                    _isExpanded
-                        ? Icons.view_sidebar_outlined
-                        : Icons.tune_outlined,
+                    _sidebarCollapsed
+                        ? Icons.menu_open
+                        : Icons.view_sidebar_outlined,
                     size: 19,
                     color: p.textSecondary,
                   ),

@@ -226,6 +226,7 @@ class ScholaTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
+      fontFamily: 'Plus Jakarta Sans',
       colorScheme: baseScheme.copyWith(
         primary: p.primary,
         surface: p.surface,
@@ -237,7 +238,11 @@ class ScholaTheme {
       dividerColor: p.divider,
       textTheme: ThemeData(
         brightness: brightness,
-      ).textTheme.apply(bodyColor: p.textPrimary, displayColor: p.textPrimary),
+      ).textTheme.apply(
+        fontFamily: 'Plus Jakarta Sans',
+        bodyColor: p.textPrimary,
+        displayColor: p.textPrimary,
+      ),
       appBarTheme: AppBarTheme(
         backgroundColor: p.surface,
         foregroundColor: p.textPrimary,
