@@ -158,7 +158,6 @@ const _navItems = [
     subtitle: 'Accounts, roles, and child linking',
     icon: Icons.manage_accounts_outlined,
     group: _NavGroup.admin,
-    parentPath: '/setup',
     roles: [PortalRole.admin],
   ),
   _NavItem(
@@ -167,7 +166,6 @@ const _navItems = [
     subtitle: 'Extra fields and profile sections',
     icon: Icons.tune_outlined,
     group: _NavGroup.admin,
-    parentPath: '/setup',
     roles: [PortalRole.admin],
   ),
 ];
@@ -188,11 +186,10 @@ class PortalShell extends ConsumerStatefulWidget {
 
 class _PortalShellState extends ConsumerState<PortalShell> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
-  bool _sidebarCollapsed = false;
+  bool _sidebarLockedOpen = false;
+  bool _isHoveringRail = false;
 
-  /// Parents whose sub-menu the user has opened (they also auto-open when a
-  /// child page is active).
-  final Set<String> _expandedParents = {};
+  bool get _isExpanded => _sidebarLockedOpen || _isHoveringRail;
 
   bool _isSelected(_NavItem item) {
     return item.path == '/'
@@ -200,25 +197,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         : widget.currentPath.startsWith(item.path);
   }
 
-  bool _isExpanded(_NavItem parent, List<_NavItem> kids) =>
-      _expandedParents.contains(parent.path) || kids.any(_isSelected);
-
-  /// Group items in display order, with sub-items directly under their parent
-  /// (hidden while the parent is collapsed, except in the icon-only rail).
   List<_NavItem> _orderedGroupItems(
     List<_NavItem> items,
     _NavGroup grp,
-    bool collapsed,
   ) {
-    final inGroup = items.where((i) => i.group == grp).toList();
-    final result = <_NavItem>[];
-    for (final top in inGroup.where((i) => i.parentPath == null)) {
-      result.add(top);
-      final kids = inGroup.where((i) => i.parentPath == top.path).toList();
-      if (kids.isEmpty) continue;
-      if (collapsed || _isExpanded(top, kids)) result.addAll(kids);
-    }
-    return result;
+    return items.where((i) => i.group == grp).toList();
   }
 
   String _tr(String en) => translate(ref.read(langProvider), en);
@@ -334,27 +317,40 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         body: Row(
           children: [
             if (showPersistentSidebar)
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                width: _sidebarCollapsed ? 74 : 258,
-                decoration: BoxDecoration(
-                  color: p.surface,
-                  border: Border(right: BorderSide(color: p.border)),
-                ),
-                child: SafeArea(
-                  right: false,
-                  child: _buildSidebarContent(
-                    context: context,
-                    p: p,
-                    user: user,
-                    role: role,
-                    items: items,
-                    parentChildren: parentChildren,
-                    activeChildId: activeChildId,
-                    collapsed: _sidebarCollapsed,
-                    inDrawer: false,
-                    isDark: isDark,
-                    firebaseReady: firebaseReady,
+              MouseRegion(
+                onEnter: (_) {
+                  if (!_isHoveringRail) {
+                    setState(() => _isHoveringRail = true);
+                  }
+                },
+                onExit: (_) {
+                  if (_isHoveringRail) {
+                    setState(() => _isHoveringRail = false);
+                  }
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeInOutCubic,
+                  width: _isExpanded ? 260 : 68,
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    border: Border(right: BorderSide(color: p.border)),
+                  ),
+                  child: SafeArea(
+                    right: false,
+                    child: _buildSidebarContent(
+                      context: context,
+                      p: p,
+                      user: user,
+                      role: role,
+                      items: items,
+                      parentChildren: parentChildren,
+                      activeChildId: activeChildId,
+                      collapsed: !_isExpanded,
+                      inDrawer: false,
+                      isDark: isDark,
+                      firebaseReady: firebaseReady,
+                    ),
                   ),
                 ),
               ),
@@ -486,16 +482,17 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 ],
               ] else ...[
                 IconButton(
-                  tooltip: _sidebarCollapsed
-                      ? 'Expand Navigation Sidebar'
-                      : 'Collapse Navigation Sidebar',
+                  tooltip: _isExpanded
+                      ? 'Collapse to Icon Rail'
+                      : 'Lock Navigation Sidebar Open',
                   visualDensity: VisualDensity.compact,
-                  onPressed: () =>
-                      setState(() => _sidebarCollapsed = !_sidebarCollapsed),
+                  onPressed: () => setState(
+                    () => _sidebarLockedOpen = !_sidebarLockedOpen,
+                  ),
                   icon: Icon(
-                    _sidebarCollapsed
-                        ? Icons.menu_open
-                        : Icons.view_sidebar_outlined,
+                    _isExpanded
+                        ? Icons.view_sidebar_outlined
+                        : Icons.tune_outlined,
                     size: 19,
                     color: p.textSecondary,
                   ),
@@ -730,14 +727,12 @@ class _PortalShellState extends ConsumerState<PortalShell> {
       children: [
         // Brand Header
         Container(
-          padding: EdgeInsets.fromLTRB(
-            collapsed ? 12 : 16,
-            14,
-            collapsed ? 12 : 12,
-            14,
+          height: 64,
+          padding: EdgeInsets.symmetric(
+            horizontal: collapsed ? 14 : 18,
           ),
           decoration: BoxDecoration(
-            color: p.surfaceSubtle,
+            color: p.surface,
             border: Border(bottom: BorderSide(color: p.divider)),
           ),
           child: Row(
@@ -745,7 +740,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 collapsed ? MainAxisAlignment.center : MainAxisAlignment.start,
             children: [
               InkWell(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
                 onTap: () {
                   if (inDrawer) Navigator.pop(context);
                   PortalNavigator.go(context, '/');
@@ -754,34 +749,35 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 34,
-                      height: 34,
+                      width: 38,
+                      height: 38,
                       decoration: BoxDecoration(
                         color: const Color(0xFF1D4ED8),
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Icon(
                         Icons.school_outlined,
                         color: Colors.white,
-                        size: 18,
+                        size: 20,
                       ),
                     ),
                     if (!collapsed) ...[
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             'Schola',
                             style: TextStyle(
-                              fontSize: 17,
+                              fontSize: 18,
                               fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
+                              letterSpacing: -0.4,
                               color: p.textPrimary,
                             ),
                           ),
                           Text(
-                            '${_roleTitle(role)} Workspace',
+                            '${_roleTitle(role)} Portal',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
@@ -800,7 +796,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   tooltip: 'Close Menu',
                   visualDensity: VisualDensity.compact,
                   onPressed: () => Navigator.pop(context),
-                  icon: Icon(Icons.close, size: 19, color: p.textSecondary),
+                  icon: Icon(Icons.close, size: 20, color: p.textSecondary),
                 ),
             ],
           ),
@@ -811,7 +807,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
             role == PortalRole.parent &&
             parentChildren.isNotEmpty) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
             child: DropdownButtonFormField<String>(
               key: ValueKey(('shell_child', activeChildId)),
               initialValue: activeChildId,
@@ -864,66 +860,58 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         Expanded(
           child: ListView(
             padding: EdgeInsets.symmetric(
-              horizontal: collapsed ? 10 : 12,
-              vertical: 8,
+              horizontal: collapsed ? 8 : 10,
+              vertical: 10,
             ),
             children: [
               for (final grp in _NavGroup.values)
                 if (items.any((i) => i.group == grp)) ...[
                   if (!collapsed)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 14, 10, 6),
+                      padding: const EdgeInsets.fromLTRB(14, 16, 14, 8),
                       child: Text(
                         grp.label.toUpperCase(),
                         style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.75,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
                           color: p.textMuted,
                         ),
                       ),
                     )
                   else
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Divider(height: 1, color: p.divider),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Divider(
+                        height: 1,
+                        thickness: 1,
+                        indent: 12,
+                        endIndent: 12,
+                        color: p.divider,
+                      ),
                     ),
-                  ..._orderedGroupItems(items, grp, collapsed).map((item) {
+                  ..._orderedGroupItems(items, grp).map((item) {
                     final selected = _isSelected(item);
-                    final isChild = item.parentPath != null;
-                    final kids = items
-                        .where((i) => i.parentPath == item.path)
-                        .toList();
-                    final hasKids = kids.isNotEmpty;
-                    final expanded = hasKids && _isExpanded(item, kids);
-                    final childActive = hasKids && kids.any(_isSelected);
 
                     final tileContent = Material(
                       color: selected
                           ? p.primarySoftBg
-                          : (childActive && !collapsed
-                              ? p.surfaceSubtle
-                              : Colors.transparent),
-                      borderRadius: BorderRadius.circular(9),
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(10),
                         onTap: () {
-                          if (hasKids) {
-                            setState(() => _expandedParents.add(item.path));
-                          }
                           if (inDrawer) Navigator.pop(context);
                           PortalNavigator.go(context, item.path);
                         },
                         child: Container(
-                          padding: EdgeInsets.fromLTRB(
-                            collapsed ? 0 : 10,
-                            isChild ? 7 : 9,
-                            collapsed ? 0 : 8,
-                            isChild ? 7 : 9,
+                          height: 46,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: collapsed ? 0 : 12,
                           ),
                           decoration: selected
                               ? BoxDecoration(
-                                  borderRadius: BorderRadius.circular(9),
+                                  borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
                                     color: p.primarySoftBorder,
                                   ),
@@ -936,8 +924,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                             children: [
                               if (selected && !collapsed) ...[
                                 Container(
-                                  width: 3,
-                                  height: isChild ? 16 : 20,
+                                  width: 3.5,
+                                  height: 20,
                                   decoration: BoxDecoration(
                                     color: p.primary,
                                     borderRadius: BorderRadius.circular(3),
@@ -947,71 +935,26 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               ],
                               Icon(
                                 item.icon,
-                                size: isChild ? 16 : 18,
+                                size: 20,
                                 color: selected ? p.primary : p.textSecondary,
                               ),
                               if (!collapsed) ...[
-                                const SizedBox(width: 10),
+                                const SizedBox(width: 12),
                                 Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        _tr(item.labelFor(role)),
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: isChild ? 12.5 : 13,
-                                          fontWeight: selected
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                          color: selected
-                                              ? p.primary
-                                              : p.textPrimary,
-                                        ),
-                                      ),
-                                      if (inDrawer &&
-                                          item.subtitle != null &&
-                                          !isChild)
-                                        Text(
-                                          item.subtitle!,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            color: p.textMuted,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                if (hasKids)
-                                  InkWell(
-                                    borderRadius: BorderRadius.circular(6),
-                                    onTap: () => setState(() {
-                                      if (_expandedParents.contains(
-                                        item.path,
-                                      )) {
-                                        _expandedParents.remove(item.path);
-                                      } else {
-                                        _expandedParents.add(item.path);
-                                      }
-                                    }),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(4),
-                                      decoration: BoxDecoration(
-                                        color: p.surfaceMuted,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Icon(
-                                        expanded
-                                            ? Icons.keyboard_arrow_up
-                                            : Icons.keyboard_arrow_down,
-                                        size: 16,
-                                        color: p.textSecondary,
-                                      ),
+                                  child: Text(
+                                    _tr(item.labelFor(role)),
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: selected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: selected
+                                          ? p.primary
+                                          : p.textPrimary,
                                     ),
                                   ),
+                                ),
                               ],
                             ],
                           ),
@@ -1019,33 +962,15 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       ),
                     );
 
-                    final wrappedTile = (isChild && !collapsed)
-                        ? Padding(
-                            padding: const EdgeInsets.only(left: 16),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                border: Border(
-                                  left: BorderSide(
-                                    color:
-                                        selected ? p.primary : p.border,
-                                    width: selected ? 2 : 1.5,
-                                  ),
-                                ),
-                              ),
-                              padding: const EdgeInsets.only(left: 8),
-                              child: tileContent,
-                            ),
-                          )
-                        : tileContent;
-
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 3),
+                      padding: const EdgeInsets.only(bottom: 6),
                       child: collapsed
                           ? Tooltip(
                               message: _tr(item.labelFor(role)),
-                              child: wrappedTile,
+                              preferBelow: false,
+                              child: tileContent,
                             )
-                          : wrappedTile,
+                          : tileContent,
                     );
                   }),
                 ],
@@ -1053,132 +978,221 @@ class _PortalShellState extends ConsumerState<PortalShell> {
           ),
         ),
 
-        // Sidebar Footer: User Profile Card & Mobile Utilities
-        Divider(height: 1, color: p.divider),
-        if (!collapsed && user != null)
+        // Sidebar Footer: User Profile Card & Bottom Toggle
+        Divider(height: 1, thickness: 1, color: p.divider),
+        if (!collapsed)
           Padding(
             padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: p.surfaceSubtle,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: p.border),
+                if (user != null)
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: p.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: p.primarySoftBg,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: p.primarySoftBorder),
+                            ),
+                            child: Text(
+                              _initialsFor(user.displayName),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: p.primary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  user.displayName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  _roleTitle(role),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        alignment: Alignment.center,
+                if (!inDrawer) ...[
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: _sidebarLockedOpen
+                        ? 'Collapse to Icon Rail'
+                        : 'Lock Sidebar Open',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => setState(
+                        () => _sidebarLockedOpen = !_sidebarLockedOpen,
+                      ),
+                      child: Container(
+                        width: 42,
+                        height: 42,
                         decoration: BoxDecoration(
-                          color: p.primarySoftBg,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: p.primarySoftBorder),
-                        ),
-                        child: Text(
-                          _initialsFor(user.displayName),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: p.primary,
+                          color: _sidebarLockedOpen
+                              ? p.primarySoftBg
+                              : p.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: _sidebarLockedOpen
+                                ? p.primarySoftBorder
+                                : p.border,
+                            width: 1.5,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              user.displayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                            Text(
-                              '${_roleTitle(role)}${user.email.isNotEmpty ? ' · ${user.email}' : ''}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: p.textMuted,
-                              ),
-                            ),
-                          ],
+                        child: Icon(
+                          _sidebarLockedOpen
+                              ? Icons.view_sidebar_outlined
+                              : Icons.tune_outlined,
+                          size: 20,
+                          color: _sidebarLockedOpen
+                              ? p.primary
+                              : p.textSecondary,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                if (inDrawer) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            ref.read(themeModeProvider.notifier).state =
-                                isDark ? ThemeMode.light : ThemeMode.dark;
-                          },
-                          icon: Icon(
-                            isDark
-                                ? Icons.light_mode_outlined
-                                : Icons.dark_mode_outlined,
-                            size: 15,
-                          ),
-                          label: Text(isDark ? 'Light' : 'Dark'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.pop(context);
-                            _handleSignOut(context, user, firebaseReady);
-                          },
-                          icon: const Icon(Icons.logout, size: 15),
-                          label: Text(_tr('Sign Out')),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ],
             ),
           )
-        else if (collapsed && user != null)
+        else
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Center(
-              child: Tooltip(
-                message: '${user.displayName} (${_roleTitle(role)})',
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: p.primarySoftBg,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: p.primarySoftBorder),
-                  ),
-                  child: Text(
-                    _initialsFor(user.displayName),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: p.primary,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (user != null) ...[
+                  Tooltip(
+                    message: '${user.displayName} (${_roleTitle(role)})',
+                    preferBelow: false,
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: p.primarySoftBg,
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(color: p.primarySoftBorder),
+                      ),
+                      child: Text(
+                        _initialsFor(user.displayName),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: p.primary,
+                        ),
+                      ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                ],
+                if (!inDrawer)
+                  Tooltip(
+                    message: _sidebarLockedOpen
+                        ? 'Collapse to Icon Rail'
+                        : 'Lock Sidebar Open',
+                    preferBelow: false,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => setState(
+                        () => _sidebarLockedOpen = !_sidebarLockedOpen,
+                      ),
+                      child: Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: _sidebarLockedOpen
+                              ? p.primarySoftBg
+                              : p.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: _sidebarLockedOpen
+                                ? p.primarySoftBorder
+                                : p.border,
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Icon(
+                          _sidebarLockedOpen
+                              ? Icons.view_sidebar_outlined
+                              : Icons.tune_outlined,
+                          size: 20,
+                          color: _sidebarLockedOpen
+                              ? p.primary
+                              : p.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (inDrawer)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      ref.read(themeModeProvider.notifier).state =
+                          isDark ? ThemeMode.light : ThemeMode.dark;
+                    },
+                    icon: Icon(
+                      isDark
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
+                      size: 15,
+                    ),
+                    label: Text(isDark ? 'Light' : 'Dark'),
+                  ),
                 ),
-              ),
+                if (user != null) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _handleSignOut(context, user, firebaseReady);
+                      },
+                      icon: const Icon(Icons.logout, size: 15),
+                      label: Text(_tr('Sign Out')),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
       ],
