@@ -56,6 +56,7 @@ Future<bool> initializeScholaFirebase() async {
             final authDomain = (jsonMap['authDomain'] as String? ?? '').trim();
             final storageBucket = (jsonMap['storageBucket'] as String? ?? '')
                 .trim();
+
             if (apiKey.isNotEmpty &&
                 appId.isNotEmpty &&
                 messagingSenderId.isNotEmpty &&
