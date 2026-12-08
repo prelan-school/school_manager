@@ -309,7 +309,7 @@ Future<void> showSpreadsheetImportDialog({
                                 );
                               },
                         icon: const Icon(Icons.download_outlined, size: 16),
-                        label: const Text('Sample CSV Template'),
+                        label: const Text('Blank Template (.csv)'),
                       ),
                       if (prefilledTemplateCsv != null &&
                           prefilledTemplateFileName != null)
@@ -540,7 +540,7 @@ Future<void> showSpreadsheetImportDialog({
                           if (preview.sampleLines.isNotEmpty) ...[
                             const SizedBox(height: 8),
                             Text(
-                              'Sample Parsed Records',
+                              'Preview of Parsed Records',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,

@@ -127,7 +127,7 @@ Future<void> showDataEntryTemplatesDialog({
                 'Required: classroom, subject, strand_code, strand_title, substrand_code, substrand_title, learning_outcome',
             sampleFileBase: 'schemes-of-work-template',
             sampleCsv: schemeCsvTemplate,
-            prefilledFileBase: 'schemes-$classSlug-starter',
+            prefilledFileBase: 'schemes-$classSlug-template',
             prefilledCsv:
                 schemePrefilled != schemeCsvTemplate ? schemePrefilled : null,
           ),
@@ -342,7 +342,7 @@ Future<void> showDataEntryTemplatesDialog({
                                   Icons.download_outlined,
                                   size: 15,
                                 ),
-                                label: const Text('Sample CSV (.csv)'),
+                                label: const Text('Blank Template (.csv)'),
                               ),
                               OutlinedButton.icon(
                                 onPressed: () => triggerDownload(

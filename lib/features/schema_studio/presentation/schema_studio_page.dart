@@ -49,7 +49,6 @@ class SchemaStudioPage extends ConsumerStatefulWidget {
 class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
   EntityType? _filterEntityType;
   bool _showArchived = false;
-  bool _seeding = false;
 
   Future<void> _importStaff() async {
     final firebaseReady = ref.read(firebaseReadyProvider);
@@ -61,7 +60,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
       title: 'Import Teachers (CSV)',
       subtitle: firebaseReady
           ? 'Columns: name, email; optional: subjects (separate several with ;). Each teacher is registered and emailed a link to set their password.'
-          : 'Columns: name, email; optional: subjects (separate several with ;). Demo mode: teacher records are created but no emails are sent.',
+          : 'Columns: name, email; optional: subjects (separate several with ;). Offline mode: teacher records are created without sending emails.',
       noun: 'teacher',
       templateCsv: staffCsvTemplate,
       templateFileName: 'teachers-template.csv',
@@ -182,9 +181,9 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                         controller: starterPassCtrl,
                         obscureText: obscureStarterPass,
                         decoration: InputDecoration(
-                          labelText: 'Starter Password *',
+                          labelText: 'Temporary Password *',
                           helperText:
-                              'Share this password for immediate sign-in; user can change it inside the app.',
+                              'Share this temporary password for initial sign-in; the user can change it inside the app.',
                           helperMaxLines: 2,
                           suffixIcon: IconButton(
                             icon: Icon(
@@ -336,7 +335,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   if (existing == null && !firebaseReady && starterPassword.length < 6) {
                     setModalState(
                       () => error =
-                          'Starter password must be at least 6 characters.',
+                          'Temporary password must be at least 6 characters.',
                     );
                     return;
                   }
@@ -421,7 +420,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                               'Registered ${emailCtrl.text.trim()} and emailed them a link to set their password and sign in.';
                         } else {
                           feedbackMessage =
-                              'Registered ${emailCtrl.text.trim()} with starter password $starterPassword.';
+                              'Registered ${emailCtrl.text.trim()} with temporary password $starterPassword.';
                         }
                       } else {
                         await repo.createOrUpdateUserRecord(
@@ -787,44 +786,6 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   : 'Read-only directory of custom fields and learner profile sections.'),
           actions: isAdmin
               ? [
-                  if (showFields)
-                  OutlinedButton.icon(
-                    onPressed: _seeding
-                        ? null
-                        : () async {
-                            setState(() => _seeding = true);
-                            try {
-                              final count =
-                                  await notifier.seedFirestoreDemoData();
-                              if (!context.mounted) {
-                                return;
-                              }
-                              showActionSnackBar(
-                                context,
-                                kind: ActionFeedbackKind.success,
-                                message: count > 0
-                                    ? 'Loaded $count starter school records.'
-                                    : 'Starter school records refreshed.',
-                              );
-                            } catch (e) {
-                              if (context.mounted) {
-                                showActionSnackBar(
-                                  context,
-                                  kind: ActionFeedbackKind.error,
-                                  message: 'Could not load starter data: $e',
-                                );
-                              }
-                            } finally {
-                              if (mounted) {
-                                setState(() {
-                                  _seeding = false;
-                                });
-                              }
-                            }
-                          },
-                    icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                    label: Text(_seeding ? 'Loading...' : 'Load Starter Data'),
-                  ),
                   if (showUsers)
                   OutlinedButton.icon(
                     onPressed: () => showDataEntryTemplatesDialog(
@@ -1261,7 +1222,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
             icon: Icons.manage_accounts_outlined,
             title: 'Accounts & Guardian-Child Mapping',
             subtitle:
-                'Default Admin ($defaultAdminEmail) has administrator rights. Link teacher profiles or multi-child guardian accounts.',
+                'Manage administrator, teacher, and parent accounts and link guardians to their children.',
             badgeText: usersAsync.value != null
                 ? '${usersAsync.value!.length} accounts'
                 : null,
@@ -1346,7 +1307,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                       ),
                                       if (u.inviteStatus == 'pending')
                                         ScholaBadge(
-                                          label: 'Starter password',
+                                          label: 'Pending setup',
                                           foreground: p.warning,
                                           background: p.warningSoftBg,
                                         ),

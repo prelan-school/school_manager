@@ -318,7 +318,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           ),
         ],
 
-        // Empty workspace starter banner
+        // Empty workspace setup prompt
         if (ecsState.isLiveSynced &&
             ecsState.learners.isEmpty &&
             ecsState.classrooms.isEmpty &&
@@ -350,8 +350,8 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                       const SizedBox(height: 3),
                       Text(
                         isAdmin
-                            ? 'Your school records are currently empty. Add records in School Setup or load starter curriculum and class records once.'
-                            : 'This school workspace has not been populated yet. Ask an administrator to add classrooms and learners.',
+                            ? 'Your school directory is ready for setup. Add subjects, classrooms, teachers, and learners in School Setup to begin.'
+                            : 'Your school workspace has not been configured yet. Contact your school administrator to add classrooms and learners.',
                         style: TextStyle(
                           fontSize: 12.5,
                           color: p.textSecondary,
@@ -364,19 +364,9 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   FilledButton.icon(
                     onPressed: isBusy
                         ? null
-                        : () => runLockedAction(() async {
-                            final count = await ref
-                                .read(schoolEcsProvider.notifier)
-                                .seedFirestoreDemoData();
-                            if (!context.mounted) return;
-                            showActionSnackBar(
-                              context,
-                              kind: ActionFeedbackKind.success,
-                              message: 'Loaded $count starter school records.',
-                            );
-                          }),
-                    icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                    label: const Text('Load Starter School Data'),
+                        : () => PortalNavigator.go(context, '/setup'),
+                    icon: const Icon(Icons.settings_outlined, size: 16),
+                    label: const Text('Open School Setup'),
                   ),
               ],
             ),

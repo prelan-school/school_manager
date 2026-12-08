@@ -373,7 +373,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     firebaseReady: firebaseReady,
                   ),
                   if (pendingStarterPasswordUser != null)
-                    _buildStarterPasswordBanner(
+                    _buildPendingSetupBanner(
                       context: context,
                       p: p,
                       user: pendingStarterPasswordUser,
@@ -1185,7 +1185,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     );
   }
 
-  Widget _buildStarterPasswordBanner({
+  Widget _buildPendingSetupBanner({
     required BuildContext context,
     required ScholaPalette p,
     required AuthUser user,
@@ -1217,7 +1217,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
-                        'Signed in with a starter password. Set your own password inside the app or send a reset link.',
+                        'Signed in with a temporary password. Set your own password inside the app or send a reset link.',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,

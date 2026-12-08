@@ -97,7 +97,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       templateFileName: 'schemes-of-work-template.csv',
       prefilledTemplateCsv:
           prefilled != schemeCsvTemplate ? prefilled : null,
-      prefilledTemplateFileName: 'schemes-school-starter.csv',
+      prefilledTemplateFileName: 'schemes-school-template.csv',
       onPreview: (rawText) {
         final ecs = ref.read(schoolEcsProvider);
         final plan = planSchemeImport(

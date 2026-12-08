@@ -52,7 +52,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       case 'invalid-credential':
       case 'wrong-password':
       case 'user-not-found':
-        return 'Invalid email or password. Sign in with the starter password from your school administrator or request a reset link.';
+        return 'Invalid email or password. Check your credentials, contact your school administrator, or request a password reset link.';
       case 'too-many-requests':
         return 'Too many attempts. Wait a moment and try again.';
       default:
@@ -94,7 +94,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             _isResetMode = false;
             _error = null;
             _info =
-                'Reset link requested for $trimmedEmail. Check Inbox and Spam/Junk, or ask your school administrator for your starter password.';
+                'Reset link requested for $trimmedEmail. Check your Inbox and Spam/Junk folders, or contact your school administrator for assistance.';
           });
         }
       } on FirebaseAuthException catch (e) {
@@ -580,8 +580,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             ),
             child: Text(
               _isResetMode
-                  ? 'If you do not receive the email within a few minutes (check Spam/Junk), ask your school administrator to confirm your starter password so you can sign in and change it inside the portal.'
-                  : 'Teachers and parents are registered by the school administrator. Sign in with the starter password provided by your school (or Google), and update it anytime once signed in.',
+                  ? 'If you do not receive the reset email within a few minutes (check Spam/Junk), contact your school administrator for account assistance.'
+                  : 'Teachers and parents are registered by the school administrator. Sign in with your school credentials or Google, and update your password anytime once signed in.',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.45,

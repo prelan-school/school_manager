@@ -93,23 +93,6 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               icon: const Icon(Icons.download_outlined, size: 16),
               label: const Text('Templates'),
             ),
-            OutlinedButton.icon(
-              onPressed: isBusy
-                  ? null
-                  : () => _showClearSampleDataDialog(context, notifier),
-              icon: Icon(
-                Icons.delete_sweep_outlined,
-                size: 16,
-                color: p.danger,
-              ),
-              label: Text(
-                'Clear Sample Data',
-                style: TextStyle(color: p.danger),
-              ),
-              style: OutlinedButton.styleFrom(
-                side: BorderSide(color: p.dangerBorder),
-              ),
-            ),
           ],
         ),
         const SizedBox(height: 16),
@@ -152,7 +135,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               ),
               const SizedBox(height: 10),
               Text(
-                'Follow the checklist below to add your school subjects, teachers, classrooms, and learners. You can clear starter records anytime to begin with fresh live data.',
+                'Follow the checklist below to configure your school subjects, classrooms, faculty, enrolled learners, and catchment zones.',
                 style: TextStyle(fontSize: 12.5, color: p.textSecondary),
               ),
             ],
@@ -2043,7 +2026,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       templateCsv: learnerCsvTemplate,
       templateFileName: 'learners-roster-template.csv',
       prefilledTemplateCsv: prefilled != learnerCsvTemplate ? prefilled : null,
-      prefilledTemplateFileName: 'learners-school-starter.csv',
+      prefilledTemplateFileName: 'learners-school-template.csv',
       onPreview: (rawText) {
         final latestEcs = ref.read(schoolEcsProvider);
         final plan = planLearnerImport(
@@ -2092,72 +2075,6 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
         }
         return CsvImportOutcome(saved, plan.errors);
       },
-    );
-  }
-
-  void _showClearSampleDataDialog(
-    BuildContext context,
-    SchoolEcsNotifier notifier,
-  ) {
-    final confirmCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (modalCtx, setModalState) {
-          final p = modalCtx.schola;
-          final canClear =
-              confirmCtrl.text.trim().toUpperCase() == 'CLEAR STARTER';
-          return AlertDialog(
-            title: const Text('Clear Starter Sample Data?'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Starter learners will be moved to the Archive Vault (not destroyed), while sample attendance, timetable slots, and diary logs will be cleared for clean live school setup.\n\nYour classrooms, subjects, teachers, and custom fields are preserved.',
-                    style: TextStyle(fontSize: 13, color: p.textSecondary),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: confirmCtrl,
-                    onChanged: (_) => setModalState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'Type CLEAR STARTER to confirm',
-                      hintText: 'CLEAR STARTER',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: p.danger),
-                onPressed: canClear
-                    ? () async {
-                        Navigator.pop(ctx);
-                        await notifier.removeSampleData();
-                        if (context.mounted) {
-                          showActionSnackBar(
-                            context,
-                            kind: ActionFeedbackKind.info,
-                            message:
-                                'Starter learners archived and sample activity cleared.',
-                          );
-                        }
-                      }
-                    : null,
-                child: const Text('Confirm Clear'),
-              ),
-            ],
-          );
-        },
-      ),
     );
   }
 }
