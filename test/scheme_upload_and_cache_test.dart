@@ -324,6 +324,9 @@ void main() {
         substrandId: 'sub_test',
         title: 'Intro',
         scheduledDate: '2026-05-01',
+        lessonsDelivered: 0,
+        status: LessonStatus.planned,
+        reflectionNote: '',
         specificLearningOutcomes: 'Manual Outcome',
       );
 
