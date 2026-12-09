@@ -47,9 +47,11 @@ String? evaluatePortalRedirect({
   if (authLoading) {
     return null;
   }
+
   if (user == null) {
     return location == '/login' ? null : '/login';
   }
+
   if (location == '/login') {
     return '/';
   }
