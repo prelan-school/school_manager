@@ -1,8 +1,0 @@
-node_modules
-dist
-dist-server
-.aistudio
-flutter_app
-dev-dist
-.git
-.env*

@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart';
+import 'package:fullscreen_window/fullscreen_window.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:schola_ecs/features/learners/domain/learner.dart';
+import 'package:web/web.dart' as web;
 import '../core/ecs/ecs_providers.dart';
 import '../core/i18n/i18n.dart';
 import '../core/ecs/school_entity.dart';
@@ -194,6 +197,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
   /// child page is active).
   final Set<String> _expandedParents = {};
 
+  bool isFullScreen = false;
+
   bool _isSelected(_NavItem item) {
     return item.path == '/'
         ? widget.currentPath == '/'
@@ -229,10 +234,15 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         .split(RegExp(r'\s+'))
         .where((part) => part.isNotEmpty)
         .toList();
+
     if (parts.isEmpty) return 'SC';
+
     if (parts.length == 1) {
-      return parts.first.substring(0, parts.first.length >= 2 ? 2 : 1).toUpperCase();
+      return parts.first
+          .substring(0, parts.first.length >= 2 ? 2 : 1)
+          .toUpperCase();
     }
+
     return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
   }
 
@@ -543,9 +553,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   onTap: () => _showQuickJumpDialog(context),
                   child: Container(
                     height: 36,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isSm ? 12 : 9,
-                    ),
+                    padding: EdgeInsets.symmetric(horizontal: isSm ? 12 : 9),
                     decoration: BoxDecoration(
                       color: p.surfaceSubtle,
                       borderRadius: BorderRadius.circular(8),
@@ -617,6 +625,39 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       isDark
                           ? Icons.light_mode_outlined
                           : Icons.dark_mode_outlined,
+                      size: 17,
+                      color: isDark ? const Color(0xFFF59E0B) : p.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Tooltip(
+                message: isFullScreen ? 'Exit FullScreen' : 'Enter FullScreen',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () async {
+                    try {
+                      if (kIsWeb) {
+                        if (web.document.fullscreenElement == null) {
+                          return;
+                        }
+                      }
+                      await FullScreenWindow.setFullScreen(isFullScreen);
+                    } catch (e) {}
+                  },
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: p.inputBorder),
+                    ),
+                    child: Icon(
+                      isFullScreen
+                          ? Icons.fullscreen_exit_outlined
+                          : Icons.fullscreen_outlined,
                       size: 17,
                       color: isDark ? const Color(0xFFF59E0B) : p.textSecondary,
                     ),
@@ -741,8 +782,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
             border: Border(bottom: BorderSide(color: p.divider)),
           ),
           child: Row(
-            mainAxisAlignment:
-                collapsed ? MainAxisAlignment.center : MainAxisAlignment.start,
+            mainAxisAlignment: collapsed
+                ? MainAxisAlignment.center
+                : MainAxisAlignment.start,
             children: [
               InkWell(
                 borderRadius: BorderRadius.circular(8),
@@ -902,8 +944,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       color: selected
                           ? p.primarySoftBg
                           : (childActive && !collapsed
-                              ? p.surfaceSubtle
-                              : Colors.transparent),
+                                ? p.surfaceSubtle
+                                : Colors.transparent),
                       borderRadius: BorderRadius.circular(9),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(9),
@@ -1026,8 +1068,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               decoration: BoxDecoration(
                                 border: Border(
                                   left: BorderSide(
-                                    color:
-                                        selected ? p.primary : p.border,
+                                    color: selected ? p.primary : p.border,
                                     width: selected ? 2 : 1.5,
                                   ),
                                 ),
@@ -1125,8 +1166,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: () {
-                            ref.read(themeModeProvider.notifier).state =
-                                isDark ? ThemeMode.light : ThemeMode.dark;
+                            ref.read(themeModeProvider.notifier).state = isDark
+                                ? ThemeMode.light
+                                : ThemeMode.dark;
                           },
                           icon: Icon(
                             isDark
@@ -1626,7 +1668,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         ],
                       ),
                       IconButton(
-                        icon: Icon(Icons.close, size: 20, color: p.textSecondary),
+                        icon: Icon(
+                          Icons.close,
+                          size: 20,
+                          color: p.textSecondary,
+                        ),
                         onPressed: () => Navigator.pop(sheetCtx),
                       ),
                     ],
@@ -1655,7 +1701,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           return Wrap(
                             spacing: 8,
                             runSpacing: 8,
-                            children: items.where((i) => i.group == grp).map((item) {
+                            children: items.where((i) => i.group == grp).map((
+                              item,
+                            ) {
                               final isSelected = _isSelected(item);
                               return SizedBox(
                                 width: tileWidth,
@@ -1692,8 +1740,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                               color: isSelected
                                                   ? p.surface
                                                   : p.surfaceMuted,
-                                              borderRadius: BorderRadius.circular(8),
-                                              border: Border.all(color: p.border),
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              border: Border.all(
+                                                color: p.border,
+                                              ),
                                             ),
                                             child: Icon(
                                               item.icon,
@@ -1712,7 +1763,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                                 Text(
                                                   _tr(item.labelFor(role)),
                                                   maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                   style: TextStyle(
                                                     fontSize: 12.5,
                                                     fontWeight: FontWeight.w700,
@@ -1725,7 +1777,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                                   Text(
                                                     item.subtitle!,
                                                     maxLines: 1,
-                                                    overflow: TextOverflow.ellipsis,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
                                                     style: TextStyle(
                                                       fontSize: 11,
                                                       color: p.textMuted,

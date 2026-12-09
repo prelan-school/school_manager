@@ -192,6 +192,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  fullscreen_window:
+    dependency: "direct main"
+    description:
+      name: fullscreen_window
+      sha256: "40a70b0f4968fce806f7a8494b206f99a3a1c062d78eafcb395066eb418b5432"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.2.2"
   go_router:
     dependency: "direct main"
     description:

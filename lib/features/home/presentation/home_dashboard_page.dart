@@ -212,19 +212,19 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                       onPressed: isBusy
                           ? null
                           : () => showDataEntryTemplatesDialog(
-                                context: context,
-                                ecs: ecsState,
-                              ),
+                              context: context,
+                              ecs: ecsState,
+                            ),
                       icon: const Icon(Icons.download_outlined, size: 16),
                       label: const Text('Data Templates'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: Color(0x59FFFFFF)),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 11,
-                        ),
-                      ),
+                      // style: OutlinedButton.styleFrom(
+                      //   foregroundColor: Colors.white,
+                      //   side: const BorderSide(color: Color(0x59FFFFFF)),
+                      //   padding: const EdgeInsets.symmetric(
+                      //     horizontal: 14,
+                      //     vertical: 11,
+                      //   ),
+                      // ),
                     ),
                     FilledButton.icon(
                       onPressed: isBusy
