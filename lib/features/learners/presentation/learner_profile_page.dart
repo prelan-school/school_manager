@@ -974,7 +974,7 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                         e.category == _timelineFilter,
                   )
                   .toList();
-              final learnerLogs = ecs.auditLogs
+              final learnerLogs = ecs.activeYearAuditLogs
                   .where((log) => log.learnerId == report.learner.id)
                   .toList();
               return Column(
@@ -1844,7 +1844,7 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                 for (final d in ecs.scheduleDays)
                   d.code.toLowerCase(): d.order,
               };
-              final sortedSlots = ecs.timetableSlots
+              final sortedSlots = ecs.activeYearTimetableSlots
                   .where((s) => s.classroomId == report.learner.classroomId)
                   .toList()
                 ..sort((a, b) {
@@ -1881,7 +1881,7 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                         final subj = ecs.subjects
                             .where((s) => s.id == slot.subjectId)
                             .firstOrNull;
-                        final plan = ecs.lessonPlans
+                        final plan = ecs.activeYearLessonPlans
                             .where(
                               (lp) =>
                                   lp.id == slot.lessonPlanId ||

@@ -60,15 +60,17 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
         builder: (ctx, modalRef, _) {
           final dp = ctx.schola;
           final ecs = modalRef.watch(schoolEcsProvider);
-          final liveSlot =
-              ecs.timetableSlots.where((s) => s.id == slot.id).firstOrNull ?? slot;
+          final liveSlot = ecs.activeYearTimetableSlots
+                  .where((s) => s.id == slot.id)
+                  .firstOrNull ??
+              slot;
           final classroom =
               ecs.classrooms.where((c) => c.id == liveSlot.classroomId).firstOrNull;
           final subj =
               ecs.subjects.where((s) => s.id == liveSlot.subjectId).firstOrNull;
           final teacher =
               ecs.teachers.where((t) => t.id == liveSlot.teacherId).firstOrNull;
-          final plan = ecs.lessonPlans
+          final plan = ecs.activeYearLessonPlans
               .where(
                 (lp) =>
                     lp.id == liveSlot.lessonPlanId ||
@@ -77,8 +79,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
               .firstOrNull;
           final sub = plan == null
               ? null
-              : ecs.substrands.where((s) => s.id == plan.substrandId).firstOrNull;
-          final candidatePlans = ecs.lessonPlans
+              : ecs.activeYearSubstrands
+                  .where((s) => s.id == plan.substrandId)
+                  .firstOrNull;
+          final candidatePlans = ecs.activeYearLessonPlans
               .where(
                 (lp) =>
                     lp.timetableSlotId == null ||
@@ -329,7 +333,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
         (allDays.isNotEmpty ? allDays.first.code : 'Mon');
 
     var selectedLessonId = existing?.lessonPlanId ??
-        ecs.lessonPlans
+        ecs.activeYearLessonPlans
             .where((lp) => lp.timetableSlotId == existing?.id)
             .firstOrNull
             ?.id ??
@@ -440,7 +444,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        ...ecs.lessonPlans.map((lp) {
+                        ...ecs.activeYearLessonPlans.map((lp) {
                           final subj = ecs.subjects
                               .where((s) => s.id == lp.subjectId)
                               .firstOrNull;
@@ -464,7 +468,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                         setModalState(() {
                           selectedLessonId = v;
                           if (v.isNotEmpty) {
-                            final picked = ecs.lessonPlans
+                            final picked = ecs.activeYearLessonPlans
                                 .where((lp) => lp.id == v)
                                 .firstOrNull;
                             if (picked != null) {
@@ -720,6 +724,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           room: room,
                           lessonPlanId:
                               selectedLessonId.isEmpty ? null : selectedLessonId,
+                          academicYear:
+                              existing?.effectiveAcademicYear ?? ecs.activeAcademicYear,
                         );
                         final conflictError = await notifier.upsertTimetableSlot(
                           slot,
@@ -1361,9 +1367,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
     }
 
     final mappedDays = notifier.scheduleDaysForClassroom(_classroomId);
-    final slots =
-        ecs.timetableSlots.where((s) => s.classroomId == _classroomId).toList();
-    final unassignedLessons = ecs.lessonPlans
+    final slots = ecs.activeYearTimetableSlots
+        .where((s) => s.classroomId == _classroomId)
+        .toList();
+    final unassignedLessons = ecs.activeYearLessonPlans
         .where((lp) => lp.timetableSlotId == null || lp.timetableSlotId!.isEmpty)
         .toList();
 
@@ -1589,7 +1596,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           final tch = ecs.teachers
                               .where((t) => t.id == slot.teacherId)
                               .firstOrNull;
-                          final plan = ecs.lessonPlans
+                          final plan = ecs.activeYearLessonPlans
                               .where(
                                 (lp) =>
                                     lp.id == slot.lessonPlanId ||
@@ -1839,7 +1846,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                 runSpacing: 10,
                 children: ecs.classrooms.map((cls) {
                   final classIsOn = day.classroomIds.contains(cls.id);
-                  final dayClassSlots = ecs.timetableSlots
+                  final dayClassSlots = ecs.activeYearTimetableSlots
                       .where(
                         (s) =>
                             s.classroomId == cls.id &&

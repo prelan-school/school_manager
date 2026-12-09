@@ -3,6 +3,7 @@ import '../../features/learners/domain/learner.dart';
 import '../../features/lesson_plans/domain/lesson_plan.dart';
 import '../../features/schemes/domain/scheme_nodes.dart';
 import '../utils/csv_parse.dart';
+import 'academic_year.dart';
 import 'ecs_seed_data.dart';
 import 'school_entity.dart';
 
@@ -10,22 +11,23 @@ const int maxImportRows = 1000;
 
 const String assessmentCsvTemplate =
     'admission_no,substrand_code,date,score,mastery,type,comment\r\n'
-    'ADM-001,4.1.1,2026-03-02,82,,formative,Solid understanding of place value\r\n';
+    'ADM-2025-014,1.1,2026-11-24,88,,formative,Solid understanding of equivalent fractions and decimals\r\n';
 
 const String staffCsvTemplate = 'name,email,subjects\r\n'
-    'Jane Wanjiru,jane.wanjiru@school.edu,Mathematics;Science\r\n';
+    'Jane Wanjiru,jane.wanjiru@school.edu,MATH;SCI\r\n';
 
 const String learnerCsvTemplate =
     'admission_no,name,classroom,parent_name,parent_email,guardian_phone,registered_at,status\r\n'
-    'ADM-2026-050,Faith Wanjiku,Grade 5A,Mary Wanjiku,mary.wanjiku@family.org,+254 711 123456,2026-09-01,Active\r\n';
+    'ADM-2026-050,Faith Wanjiku,Grade 5A — Acacia,Mary Wanjiku,mary.wanjiku@family.org,+254 711 123456,2026-09-01,Active\r\n';
 
 const String schemeCsvTemplate =
     'classroom,subject,term,week,strand_code,strand_title,substrand_code,substrand_title,learning_outcome,target_lessons,indicators,key_inquiry_questions,learning_experiences,learning_resources,assessment_methods,suggested_evidence,core_competencies,core_values,pci_focus,rubric_ee,rubric_me,rubric_ae,rubric_be\r\n'
-    'Grade 5,MATH,Term 1,Weeks 1-2,STR-M1,"Fractions, Decimals & Proportional Reasoning",1.1,Equivalent Fractions & Decimals,"Convert between fractions, decimals, and visual area models accurately.",6,"Identifies equivalent tenths;Matches fraction strips to decimal place value","How do fractions and decimals show the same part of a whole?","Learners fold paper strips into equal parts and record matching decimal values on number lines.","Fraction wall chart;Place value grid;Squared exercise book","Observation;Oral questioning;Written exercise","Completed fraction-to-decimal equivalence chart","Critical Thinking & Problem Solving;Communication & Collaboration","Accuracy;Responsibility","Financial Literacy","Converts and explains multi-step equivalent models fluently without support.","Converts common fractions and decimals accurately on number lines.","Matches simple halves and quarters with occasional teacher prompts.","Requires concrete manipulatives and step-by-step guidance to identify fractions."\r\n';
+    'Grade 5,MATH,Term 1,Weeks 1-2,STR-M1,"Fractions, Decimals & Proportional Reasoning",1.1,Equivalent Fractions & Decimals,"Convert between fractions, decimals, and visual area models accurately.",6,"Identifies equivalent tenths;Matches fraction strips to decimal place value","How do fractions and decimals show the same part of a whole?","Learners fold paper strips into equal parts and record matching decimal values on number lines.","Fraction wall chart;Place value grid;Squared exercise book","Observation;Oral questioning;Written exercise","Completed fraction-to-decimal equivalence chart","Critical Thinking & Problem Solving;Communication & Collaboration","Accuracy;Responsibility","Financial Literacy","Converts and explains multi-step equivalent models fluently without support.","Converts common fractions and decimals accurately on number lines.","Matches simple halves and quarters with occasional teacher prompts.","Requires concrete manipulatives and step-by-step guidance to identify fractions."\r\n'
+    'Grade 5A — Acacia,MATH,Term 1,Weeks 3-4,STR-M1,"Fractions, Decimals & Proportional Reasoning",1.2,Comparing Ratios in Word Problems,"Solve two-step ratio word problems using bar models.",4,"Draws labelled ratio bars correctly;Finds missing quantities from ratio totals","How do visual bar models help compare two quantities fairly?","Learners work in pairs to model classroom sharing ratios using rectangular strip diagrams.","Ratio strip cards;Squared exercise book;Worked example chart","Observation;Written exercise;Peer review","Two solved two-step ratio problems in exercise book","Critical Thinking & Problem Solving;Learning to Learn","Fairness;Responsibility","Financial Literacy","Creates and solves multi-step ratio comparisons independently and justifies steps.","Solves two-step ratio word problems accurately using bar models.","Sets up simple part-to-part bar models with guided prompts.","Requires step-by-step teacher modeling to draw proportional bars."\r\n';
 
 const String lessonPlanCsvTemplate =
     'classroom,subject,substrand_code,week,lesson_title,scheduled_date,periods,status,lessons_delivered,teacher,specific_learning_outcomes,key_inquiry_questions,learning_experiences,learning_resources,assessment_activity,reflection_note\r\n'
-    'Grade 5,MATH,1.1,Week 1,Fraction Walls & Tenths Number Lines,2026-11-24,2,planned,0,,,,,,,,Prepared fraction strip manipulatives for table groups.\r\n';
+    'Grade 5A — Acacia,MATH,1.1,Week 1,Fraction Walls & Tenths Number Lines,2026-11-24,2,planned,0,,,,,,,Prepared fraction strip manipulatives for table groups.\r\n';
 
 class LearnerImportPlan {
   const LearnerImportPlan({
@@ -42,9 +44,14 @@ class LearnerImportPlan {
 }
 
 class AssessmentImportPlan {
-  const AssessmentImportPlan(this.entries, this.errors);
+  const AssessmentImportPlan(
+    this.entries,
+    this.errors, {
+    this.warnings = const [],
+  });
   final List<AssessmentEntryEntity> entries;
   final List<String> errors;
+  final List<String> warnings;
 }
 
 class StaffImportRow {
@@ -68,6 +75,9 @@ class SchemeImportPlan {
     this.updatedStrandsCount = 0,
     this.newSubstrandsCount = 0,
     this.updatedSubstrandsCount = 0,
+    this.expandedRowsCount = 0,
+    this.targetAcademicYear = '2026',
+    this.resolvedTargets = const [],
   });
 
   final List<SchemeStrandEntity> strands;
@@ -78,6 +88,9 @@ class SchemeImportPlan {
   final int updatedStrandsCount;
   final int newSubstrandsCount;
   final int updatedSubstrandsCount;
+  final int expandedRowsCount;
+  final String targetAcademicYear;
+  final List<String> resolvedTargets;
 
   int get totalItems => strands.length + substrands.length;
 }
@@ -135,12 +148,13 @@ AssessmentImportPlan planAssessmentImport(
   final learners = {
     for (final l in state.learners) l.admissionNo.trim().toLowerCase(): l
   };
-  final substrands = {
-    for (final s in state.substrands) s.code.trim().toLowerCase(): s
+  final classGradeById = {
+    for (final c in state.classrooms) c.id: normalizeGradeLevel(c.gradeLevel),
   };
   final stamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
   final entries = <AssessmentEntryEntity>[];
   final errors = <String>[];
+  final warnings = <String>[];
 
   for (var i = 0; i < parsed.records.length; i++) {
     final rec = parsed.records[i];
@@ -150,13 +164,28 @@ AssessmentImportPlan planAssessmentImport(
       errors.add('Row $line: no learner with admission no "${rec['admission']}".');
       continue;
     }
-    final sub = substrands[rec['substrand']!.toLowerCase()];
-    if (sub == null) {
-      errors.add('Row $line: unknown substrand code "${rec['substrand']}".');
+    final dateStr = rec['date']!;
+    if (!isRealIsoDate(dateStr)) {
+      errors.add('Row $line: date must be YYYY-MM-DD.');
       continue;
     }
-    if (!isRealIsoDate(rec['date']!)) {
-      errors.add('Row $line: date must be YYYY-MM-DD.');
+    final dateYear = normalizeAcademicYear(dateStr.substring(0, 4));
+    if (dateYear != state.activeAcademicYear) {
+      warnings.add(
+        'Row $line: assessment date "$dateStr" targets academic year $dateYear while workspace is ${state.activeAcademicYear}.',
+      );
+    }
+    final yearSubstrands = state.substrandsForYear(dateYear);
+    final activeSubstrands =
+        yearSubstrands.isNotEmpty ? yearSubstrands : state.activeYearSubstrands;
+    final subLookup = {
+      for (final s in activeSubstrands) s.code.trim().toLowerCase(): s,
+    };
+    final sub = subLookup[rec['substrand']!.toLowerCase()];
+    if (sub == null) {
+      errors.add(
+        'Row $line: unknown substrand code "${rec['substrand']}" in academic year $dateYear.',
+      );
       continue;
     }
     final score = parseScore(rec['score']!);
@@ -188,14 +217,17 @@ AssessmentImportPlan planAssessmentImport(
       strandId: sub.strandId,
       substrandId: sub.id,
       teacherId: teacherId,
-      date: rec['date']!,
+      date: dateStr,
       mastery: mastery,
       scorePercent: score,
       performanceComment: comment.isEmpty ? 'Imported score' : comment,
       assessmentType: type,
+      academicYear: dateYear,
+      classroomId: learner.classroomId,
+      gradeLevel: classGradeById[learner.classroomId],
     ));
   }
-  return AssessmentImportPlan(entries, errors);
+  return AssessmentImportPlan(entries, errors, warnings: warnings);
 }
 
 String _slug(String value) {
@@ -205,6 +237,17 @@ String _slug(String value) {
       .replaceAll(RegExp(r'^_+|_+$'), '');
   final cut = s.length > 40 ? s.substring(0, 40) : s;
   return cut.isEmpty ? 'item' : cut;
+}
+
+String _effectiveTemplateDate(SchoolEcsState state, {DateTime? date}) {
+  if (date != null) {
+    return date.toIso8601String().substring(0, 10);
+  }
+  final today = DateTime.now();
+  if (today.year.toString() == state.activeAcademicYear) {
+    return today.toIso8601String().substring(0, 10);
+  }
+  return '${state.activeAcademicYear}-02-02';
 }
 
 Map<String, SubjectEntity> _subjectLookupMap(SchoolEcsState state) {
@@ -219,6 +262,212 @@ Map<String, SubjectEntity> _subjectLookupMap(SchoolEcsState state) {
   return lookup;
 }
 
+List<ClassroomEntity> _matchStreamCandidates(
+  List<ClassroomEntity> candidates,
+  String streamHint,
+) {
+  final cleanHint = streamHint.trim();
+  if (cleanHint.isEmpty) return candidates;
+  final hintLower = cleanHint.toLowerCase();
+  final hintNorm = normalizeHeader(cleanHint);
+  final hintTokens = hintLower
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((t) => t.isNotEmpty)
+      .toList();
+
+  final exact = candidates.where((c) {
+    final stream = extractStreamName(c);
+    final formatted = formatClassroomStreamName(c.gradeLevel, stream);
+    return c.id.toLowerCase() == hintLower ||
+        c.name.toLowerCase() == hintLower ||
+        normalizeHeader(c.name) == hintNorm ||
+        normalizeHeader(stream) == hintNorm ||
+        normalizeHeader(formatted) == hintNorm;
+  }).toList();
+  if (exact.isNotEmpty) return exact;
+
+  if (hintTokens.isEmpty) return const [];
+  return candidates.where((c) {
+    final streamTokens = extractStreamName(c)
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toSet();
+    final nameTokens = c.name
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toSet();
+    final allTokens = {...streamTokens, ...nameTokens};
+    return hintTokens.every(allTokens.contains);
+  }).toList();
+}
+
+({
+  List<ClassroomEntity> classrooms,
+  bool isGradeExpansion,
+  String canonicalGrade,
+  String? error,
+}) _resolveTargetClassrooms(
+  SchoolEcsState state,
+  String rawValue, {
+  String? rawGrade,
+}) {
+  final cleanClass = rawValue.trim();
+  final cleanGrade = (rawGrade ?? '').trim();
+  if (cleanClass.isEmpty && cleanGrade.isEmpty) {
+    return (
+      classrooms: const [],
+      isGradeExpansion: false,
+      canonicalGrade: '',
+      error: 'classroom (or grade) is required.',
+    );
+  }
+
+  final explicitGrade =
+      cleanGrade.isNotEmpty ? normalizeGradeLevel(cleanGrade) : '';
+  if (cleanGrade.isNotEmpty && !isValidStaticGradeLevel(explicitGrade)) {
+    return (
+      classrooms: const [],
+      isGradeExpansion: false,
+      canonicalGrade: '',
+      error: 'unknown grade "$cleanGrade". Use formats like 1, grade_1, Grade 1, PP1, or Creche.',
+    );
+  }
+
+  if (cleanClass.isNotEmpty) {
+    final lower = cleanClass.toLowerCase();
+    final normalized = normalizeHeader(cleanClass);
+    for (final c in state.classrooms) {
+      if (c.id.trim().toLowerCase() == lower ||
+          c.name.trim().toLowerCase() == lower ||
+          normalizeHeader(c.name) == normalized) {
+        final clsGrade = normalizeGradeLevel(c.gradeLevel);
+        if (explicitGrade.isNotEmpty && clsGrade != explicitGrade) {
+          return (
+            classrooms: const [],
+            isGradeExpansion: false,
+            canonicalGrade: clsGrade,
+            error:
+                'grade "$cleanGrade" does not match classroom "${c.name}" ($clsGrade).',
+          );
+        }
+        return (
+          classrooms: [c],
+          isGradeExpansion: false,
+          canonicalGrade: clsGrade,
+          error: null,
+        );
+      }
+    }
+  }
+
+  final parsed = parseClassroomReference(cleanClass);
+  final effectiveGrade = explicitGrade.isNotEmpty
+      ? explicitGrade
+      : parsed.gradeLabel;
+
+  if (effectiveGrade.isNotEmpty &&
+      parsed.gradeLabel.isNotEmpty &&
+      parsed.gradeLabel != effectiveGrade) {
+    return (
+      classrooms: const [],
+      isGradeExpansion: false,
+      canonicalGrade: effectiveGrade,
+      error:
+          'classroom "$cleanClass" (${parsed.gradeLabel}) conflicts with grade "$cleanGrade" ($effectiveGrade).',
+    );
+  }
+
+  if (effectiveGrade.isNotEmpty) {
+    final gradeClassrooms = sortClassroomsByGrade(
+      state.classrooms
+          .where((c) => normalizeGradeLevel(c.gradeLevel) == effectiveGrade)
+          .toList(),
+    );
+    if (gradeClassrooms.isEmpty) {
+      return (
+        classrooms: const [],
+        isGradeExpansion: false,
+        canonicalGrade: effectiveGrade,
+        error:
+            'no classrooms configured for "$effectiveGrade". Add a classroom in School Setup first.',
+      );
+    }
+
+    final hint = cleanClass.isEmpty
+        ? ''
+        : (parsed.gradeLabel.isNotEmpty ? parsed.streamHint : cleanClass);
+    if (hint.isEmpty) {
+      return (
+        classrooms: gradeClassrooms,
+        isGradeExpansion: gradeClassrooms.length > 1,
+        canonicalGrade: effectiveGrade,
+        error: null,
+      );
+    }
+
+    final streamMatches = _matchStreamCandidates(gradeClassrooms, hint);
+    if (streamMatches.length == 1) {
+      return (
+        classrooms: streamMatches,
+        isGradeExpansion: false,
+        canonicalGrade: effectiveGrade,
+        error: null,
+      );
+    }
+    if (streamMatches.length > 1) {
+      return (
+        classrooms: const [],
+        isGradeExpansion: false,
+        canonicalGrade: effectiveGrade,
+        error:
+            'multiple streams match "$cleanClass" (${streamMatches.map((c) => c.name).join(', ')}); specify the exact stream.',
+      );
+    }
+    return (
+      classrooms: const [],
+      isGradeExpansion: false,
+      canonicalGrade: effectiveGrade,
+      error:
+          'no stream matching "$hint" in $effectiveGrade (available: ${gradeClassrooms.map((c) => c.name).join(', ')}).',
+    );
+  }
+
+  final streamOnly = _matchStreamCandidates(state.classrooms, cleanClass);
+  if (streamOnly.length == 1) {
+    final matched = streamOnly.first;
+    return (
+      classrooms: [matched],
+      isGradeExpansion: false,
+      canonicalGrade: normalizeGradeLevel(matched.gradeLevel),
+      error: null,
+    );
+  }
+  if (streamOnly.length > 1) {
+    return (
+      classrooms: const [],
+      isGradeExpansion: false,
+      canonicalGrade: '',
+      error:
+          'multiple classrooms match "$cleanClass" (${streamOnly.map((c) => c.name).join(', ')}); include the grade (e.g. Grade 5A).',
+    );
+  }
+
+  return (
+    classrooms: const [],
+    isGradeExpansion: false,
+    canonicalGrade: '',
+    error: 'unknown classroom "$cleanClass".',
+  );
+}
+
 ({ClassroomEntity? classroom, String? error}) _resolveClassroom(
   SchoolEcsState state,
   String rawValue,
@@ -227,34 +476,20 @@ Map<String, SubjectEntity> _subjectLookupMap(SchoolEcsState state) {
   if (clean.isEmpty) {
     return (classroom: null, error: 'classroom is required.');
   }
-  final lower = clean.toLowerCase();
-  final normalized = normalizeHeader(clean);
-
-  // Exact id or name match first
-  for (final c in state.classrooms) {
-    if (c.id.trim().toLowerCase() == lower ||
-        c.name.trim().toLowerCase() == lower ||
-        normalizeHeader(c.name) == normalized) {
-      return (classroom: c, error: null);
-    }
+  final resolved = _resolveTargetClassrooms(state, clean);
+  if (resolved.error != null) {
+    return (classroom: null, error: resolved.error);
   }
-
-  // Grade level match (e.g. "Grade 5" or "PP1" or "Creche")
-  final gradeMatches = state.classrooms.where((c) {
-    return c.gradeLevel.trim().toLowerCase() == lower ||
-        normalizeHeader(c.gradeLevel) == normalized;
-  }).toList();
-  if (gradeMatches.length == 1) {
-    return (classroom: gradeMatches.first, error: null);
+  if (resolved.classrooms.length == 1) {
+    return (classroom: resolved.classrooms.first, error: null);
   }
-  if (gradeMatches.length > 1) {
+  if (resolved.classrooms.length > 1) {
     return (
       classroom: null,
       error:
-          'multiple classrooms match "$clean" (${gradeMatches.map((c) => c.name).join(', ')}); specify the exact classroom name.',
+          'multiple classrooms match "$clean" (${resolved.classrooms.map((c) => c.name).join(', ')}); specify the exact classroom name.',
     );
   }
-
   return (classroom: null, error: 'unknown classroom "$clean".');
 }
 
@@ -357,8 +592,10 @@ SchemeImportPlan planSchemeImport(
   String rawText, {
   required String defaultTeacherId,
 }) {
+  final targetYear = normalizeAcademicYear(state.activeAcademicYear);
   final parsed = toRecords(parseCsv(rawText), const {
-    'classroom': ['classroom', 'class', 'grade', 'gradelevel', 'classname'],
+    'classroom': ['classroom', 'classname', 'class', 'stream'],
+    'grade': ['grade', 'gradelevel'],
     'subject': ['subject', 'subjectcode', 'learningarea', 'studyarea'],
     'term': ['term', 'academicterm'],
     'week': ['week', 'weeks', 'weeklabel', 'weekno'],
@@ -409,7 +646,6 @@ SchemeImportPlan planSchemeImport(
   });
 
   const required = [
-    'classroom',
     'subject',
     'strandCode',
     'strandTitle',
@@ -418,18 +654,25 @@ SchemeImportPlan planSchemeImport(
     'learningOutcome',
   ];
   final missing = parsed.missing.where(required.contains).toList();
+  final hasClassroomCol = !parsed.missing.contains('classroom');
+  final hasGradeCol = !parsed.missing.contains('grade');
+  if (!hasClassroomCol && !hasGradeCol) {
+    missing.insert(0, 'classroom');
+  }
   if (missing.isNotEmpty) {
     return SchemeImportPlan(
       strands: const [],
       substrands: const [],
       errors: ['Missing required column(s): ${missing.join(', ')}.'],
+      targetAcademicYear: targetYear,
     );
   }
   if (parsed.records.isEmpty) {
-    return const SchemeImportPlan(
-      strands: [],
-      substrands: [],
-      errors: ['No data rows found below the header.'],
+    return SchemeImportPlan(
+      strands: const [],
+      substrands: const [],
+      errors: const ['No data rows found below the header.'],
+      targetAcademicYear: targetYear,
     );
   }
   if (parsed.records.length > maxImportRows) {
@@ -439,16 +682,19 @@ SchemeImportPlan planSchemeImport(
       errors: [
         'Too many rows (${parsed.records.length}). Import at most $maxImportRows at a time.'
       ],
+      targetAcademicYear: targetYear,
     );
   }
 
   final subjectLookup = _subjectLookupMap(state);
+  final activeStrands = state.strandsForYear(targetYear);
+  final activeSubstrands = state.substrandsForYear(targetYear);
   final existingStrandByKey = <String, SchemeStrandEntity>{
-    for (final s in state.strands)
+    for (final s in activeStrands)
       '${s.classroomId}|${s.subjectId}|${s.code.trim().toLowerCase()}': s,
   };
   final existingSubByKey = <String, SchemeSubstrandEntity>{
-    for (final sub in state.substrands)
+    for (final sub in activeSubstrands)
       '${sub.strandId}|${sub.code.trim().toLowerCase()}': sub,
   };
 
@@ -456,21 +702,26 @@ SchemeImportPlan planSchemeImport(
   final stagedSubstrands = <String, SchemeSubstrandEntity>{};
   final errors = <String>[];
   final warnings = <String>[];
+  final resolvedTargets = <String>{};
   var newStrands = 0;
   var updatedStrands = 0;
   var newSubstrands = 0;
   var updatedSubstrands = 0;
+  var expandedRows = 0;
 
   for (var i = 0; i < parsed.records.length; i++) {
     final rec = parsed.records[i];
     final line = parsed.rowNumbers[i];
 
-    final classRes = _resolveClassroom(state, rec['classroom'] ?? '');
-    if (classRes.classroom == null) {
+    final classRes = _resolveTargetClassrooms(
+      state,
+      rec['classroom'] ?? '',
+      rawGrade: rec['grade'],
+    );
+    if (classRes.classrooms.isEmpty) {
       errors.add('Row $line: ${classRes.error}');
       continue;
     }
-    final classroom = classRes.classroom!;
 
     final subjRaw = (rec['subject'] ?? '').trim();
     final subject = subjectLookup[subjRaw.toLowerCase()] ??
@@ -504,43 +755,32 @@ SchemeImportPlan planSchemeImport(
     if (rawLessons.isNotEmpty) {
       final parsedLessons = int.tryParse(rawLessons);
       if (parsedLessons == null || parsedLessons <= 0) {
-        errors.add('Row $line: target_lessons "$rawLessons" must be a positive integer.');
+        errors.add(
+          'Row $line: target_lessons "$rawLessons" must be a positive integer.',
+        );
         continue;
       }
       targetLessons = parsedLessons;
     }
 
     final termRaw = (rec['term'] ?? '').trim();
-    final term = termRaw.isEmpty ? 'Term 1' : termRaw;
+    final normalizedTerm =
+        termRaw.isEmpty ? 'Term 1' : tryNormalizeTermLabel(termRaw);
+    if (normalizedTerm == null) {
+      errors.add(
+        'Row $line: unknown term "$termRaw". Use Term 1, Term 2, or Term 3 (or 1, 2, 3).',
+      );
+      continue;
+    }
+    final normalizedWeek = normalizeWeekLabel(rec['week'] ?? '');
 
-    final strandKey =
-        '${classroom.id}|${subject.id}|${strandCode.toLowerCase()}';
-    var strand = stagedStrands[strandKey];
-    if (strand == null) {
-      final existingStrand = existingStrandByKey[strandKey];
-      if (existingStrand != null) {
-        strand = existingStrand.copyWith(
-          title: strandTitle,
-          term: term,
-        );
-        updatedStrands++;
-      } else {
-        strand = SchemeStrandEntity(
-          id: 'str_${_slug(classroom.id)}_${_slug(subject.code)}_${_slug(strandCode)}',
-          classroomId: classroom.id,
-          subjectId: subject.id,
-          code: strandCode,
-          title: strandTitle,
-          term: term,
-          createdByTeacherId: defaultTeacherId,
-        );
-        newStrands++;
-      }
-      stagedStrands[strandKey] = strand;
+    if (classRes.isGradeExpansion && classRes.classrooms.length > 1) {
+      expandedRows++;
+      warnings.add(
+        'Row $line: ${classRes.canonicalGrade} applied to ${classRes.classrooms.length} streams (${classRes.classrooms.map((c) => c.name).join(', ')}).',
+      );
     }
 
-    final subKey = '${strand.id}|${subCode.toLowerCase()}';
-    final existingSub = existingSubByKey[subKey];
     final rubrics = <String, String>{
       if ((rec['rubricEe'] ?? '').trim().isNotEmpty)
         'EE': rec['rubricEe']!.trim(),
@@ -552,38 +792,77 @@ SchemeImportPlan planSchemeImport(
         'BE': rec['rubricBe']!.trim(),
     };
 
-    if (stagedSubstrands.containsKey(subKey)) {
-      warnings.add(
-        'Row $line: duplicate substrand "$subCode" in same import batch — keeping latest row.',
-      );
-    } else if (existingSub != null) {
-      updatedSubstrands++;
-    } else {
-      newSubstrands++;
-    }
+    for (final classroom in classRes.classrooms) {
+      final canonicalGrade = normalizeGradeLevel(classroom.gradeLevel);
+      resolvedTargets.add(classroom.name);
 
-    stagedSubstrands[subKey] = SchemeSubstrandEntity(
-      id: existingSub?.id ??
-          'sub_${_slug(classroom.id)}_${_slug(subject.code)}_${_slug(subCode)}',
-      strandId: strand.id,
-      subjectId: subject.id,
-      code: subCode,
-      title: subTitle,
-      learningOutcome: outcome,
-      targetLessons: targetLessons,
-      weekLabel: (rec['week'] ?? '').trim(),
-      indicators: splitMultiValueCell(rec['indicators'] ?? ''),
-      keyInquiryQuestions:
-          splitMultiValueCell(rec['keyInquiryQuestions'] ?? ''),
-      learningExperiences: (rec['learningExperiences'] ?? '').trim(),
-      learningResources: splitMultiValueCell(rec['learningResources'] ?? ''),
-      assessmentMethods: splitMultiValueCell(rec['assessmentMethods'] ?? ''),
-      suggestedEvidence: (rec['suggestedEvidence'] ?? '').trim(),
-      coreCompetencies: splitMultiValueCell(rec['coreCompetencies'] ?? ''),
-      coreValues: splitMultiValueCell(rec['coreValues'] ?? ''),
-      pciFocus: splitMultiValueCell(rec['pciFocus'] ?? ''),
-      rubrics: rubrics,
-    );
+      final strandKey =
+          '${classroom.id}|${subject.id}|${strandCode.toLowerCase()}';
+      var strand = stagedStrands[strandKey];
+      if (strand == null) {
+        final existingStrand = existingStrandByKey[strandKey];
+        if (existingStrand != null) {
+          strand = existingStrand.copyWith(
+            title: strandTitle,
+            term: normalizedTerm,
+            academicYear: targetYear,
+            gradeLevel: canonicalGrade,
+          );
+          updatedStrands++;
+        } else {
+          strand = SchemeStrandEntity(
+            id: 'str_${targetYear}_${_slug(classroom.id)}_${_slug(subject.code)}_${_slug(strandCode)}',
+            classroomId: classroom.id,
+            subjectId: subject.id,
+            code: strandCode,
+            title: strandTitle,
+            term: normalizedTerm,
+            createdByTeacherId: defaultTeacherId,
+            academicYear: targetYear,
+            gradeLevel: canonicalGrade,
+          );
+          newStrands++;
+        }
+        stagedStrands[strandKey] = strand;
+      }
+
+      final subKey = '${strand.id}|${subCode.toLowerCase()}';
+      final existingSub = existingSubByKey[subKey];
+      if (stagedSubstrands.containsKey(subKey)) {
+        warnings.add(
+          'Row $line: duplicate substrand "$subCode" for ${classroom.name} in same import batch — keeping latest row.',
+        );
+      } else if (existingSub != null) {
+        updatedSubstrands++;
+      } else {
+        newSubstrands++;
+      }
+
+      stagedSubstrands[subKey] = SchemeSubstrandEntity(
+        id: existingSub?.id ??
+            'sub_${targetYear}_${_slug(classroom.id)}_${_slug(subject.code)}_${_slug(subCode)}',
+        strandId: strand.id,
+        subjectId: subject.id,
+        code: subCode,
+        title: subTitle,
+        learningOutcome: outcome,
+        targetLessons: targetLessons,
+        academicYear: targetYear,
+        gradeLevel: canonicalGrade,
+        weekLabel: normalizedWeek,
+        indicators: splitMultiValueCell(rec['indicators'] ?? ''),
+        keyInquiryQuestions:
+            splitMultiValueCell(rec['keyInquiryQuestions'] ?? ''),
+        learningExperiences: (rec['learningExperiences'] ?? '').trim(),
+        learningResources: splitMultiValueCell(rec['learningResources'] ?? ''),
+        assessmentMethods: splitMultiValueCell(rec['assessmentMethods'] ?? ''),
+        suggestedEvidence: (rec['suggestedEvidence'] ?? '').trim(),
+        coreCompetencies: splitMultiValueCell(rec['coreCompetencies'] ?? ''),
+        coreValues: splitMultiValueCell(rec['coreValues'] ?? ''),
+        pciFocus: splitMultiValueCell(rec['pciFocus'] ?? ''),
+        rubrics: rubrics,
+      );
+    }
   }
 
   return SchemeImportPlan(
@@ -595,6 +874,9 @@ SchemeImportPlan planSchemeImport(
     updatedStrandsCount: updatedStrands,
     newSubstrandsCount: newSubstrands,
     updatedSubstrandsCount: updatedSubstrands,
+    expandedRowsCount: expandedRows,
+    targetAcademicYear: targetYear,
+    resolvedTargets: resolvedTargets.toList(),
   );
 }
 
@@ -683,19 +965,12 @@ LessonPlanImportPlan planLessonPlanImport(
   }
 
   final subjectLookup = _subjectLookupMap(state);
-  final strandById = {for (final st in state.strands) st.id: st};
   final teacherLookup = <String, TeacherEntity>{};
   for (final t in state.teachers) {
     teacherLookup[t.id.trim().toLowerCase()] = t;
     teacherLookup[t.email.trim().toLowerCase()] = t;
     teacherLookup[t.name.trim().toLowerCase()] = t;
   }
-
-  final existingPlanByKey = <String, LessonPlanEntity>{
-    for (final lp in state.lessonPlans)
-      '${lp.classroomId}|${lp.substrandId}|${lp.scheduledDate}|${lp.title.trim().toLowerCase()}':
-          lp,
-  };
 
   final stamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
   final plans = <LessonPlanEntity>[];
@@ -724,14 +999,40 @@ LessonPlanImportPlan planLessonPlanImport(
       continue;
     }
 
+    final date = (rec['scheduledDate'] ?? '').trim();
+    if (!isRealIsoDate(date)) {
+      errors.add('Row $line: scheduled_date "$date" must be YYYY-MM-DD.');
+      continue;
+    }
+    final dateYear = normalizeAcademicYear(date.substring(0, 4));
+    if (dateYear != state.activeAcademicYear) {
+      warnings.add(
+        'Row $line: scheduled_date "$date" targets academic year $dateYear while workspace is ${state.activeAcademicYear}.',
+      );
+    }
+
+    final yearStrands = state.strandsForYear(dateYear);
+    final yearSubstrands = state.substrandsForYear(dateYear);
+    final yearPlans = state.lessonPlansForYear(dateYear);
+    final effectiveStrands =
+        yearStrands.isNotEmpty ? yearStrands : state.activeYearStrands;
+    final effectiveSubstrands =
+        yearSubstrands.isNotEmpty ? yearSubstrands : state.activeYearSubstrands;
+    final strandById = {for (final st in effectiveStrands) st.id: st};
+    final existingPlanByKey = <String, LessonPlanEntity>{
+      for (final lp in yearPlans)
+        '${lp.classroomId}|${lp.substrandId}|${lp.scheduledDate}|${lp.title.trim().toLowerCase()}':
+            lp,
+    };
+
     final subCode = (rec['substrandCode'] ?? '').trim();
     if (subCode.isEmpty) {
       errors.add('Row $line: substrand_code is required.');
       continue;
     }
 
-    // Match substrand scoped to (classroom + subject) first, fallback to subject-wide.
-    final classScopedSub = state.substrands.where((sub) {
+    // Match substrand scoped to (classroom + subject) first, fallback to grade/subject-wide.
+    final classScopedSub = effectiveSubstrands.where((sub) {
       if (sub.subjectId != subject.id) return false;
       if (sub.code.trim().toLowerCase() != subCode.toLowerCase()) return false;
       final parentStrand = strandById[sub.strandId];
@@ -739,7 +1040,7 @@ LessonPlanImportPlan planLessonPlanImport(
     }).firstOrNull;
 
     final fallbackSub = classScopedSub ??
-        state.substrands
+        effectiveSubstrands
             .where(
               (sub) =>
                   sub.subjectId == subject.id &&
@@ -749,25 +1050,19 @@ LessonPlanImportPlan planLessonPlanImport(
 
     if (fallbackSub == null) {
       errors.add(
-        'Row $line: substrand "$subCode" not found in Schemes of Work for ${subject.name}. Import Schemes first.',
+        'Row $line: substrand "$subCode" not found in Schemes of Work for ${subject.name} ($dateYear). Import Schemes first.',
       );
       continue;
     }
     if (classScopedSub == null) {
       warnings.add(
-        'Row $line: substrand "$subCode" matched via ${subject.name} global scheme rather than ${classroom.name} scheme.',
+        'Row $line: substrand "$subCode" matched via ${subject.name} scheme in $dateYear rather than ${classroom.name} scheme.',
       );
     }
 
     final title = (rec['title'] ?? '').trim();
     if (title.isEmpty) {
       errors.add('Row $line: lesson_title is required.');
-      continue;
-    }
-
-    final date = (rec['scheduledDate'] ?? '').trim();
-    if (!isRealIsoDate(date)) {
-      errors.add('Row $line: scheduled_date "$date" must be YYYY-MM-DD.');
       continue;
     }
 
@@ -862,13 +1157,15 @@ LessonPlanImportPlan planLessonPlanImport(
       lessonsDelivered: delivered,
       status: status,
       reflectionNote: (rec['reflectionNote'] ?? '').trim(),
-      weekNumber: (rec['week'] ?? '').trim(),
+      weekNumber: normalizeWeekLabel(rec['week'] ?? ''),
       periodsAllocated: periods,
       specificLearningOutcomes: rawOutcome,
       keyInquiryQuestions: rawKiq,
       learningExperiences: rawExp,
       learningResources: rawRes,
       assessmentActivity: rawAssess,
+      academicYear: dateYear,
+      gradeLevel: normalizeGradeLevel(classroom.gradeLevel),
     ).inheritMissingFromSubstrand(fallbackSub);
 
     plans.add(draft);
@@ -1035,17 +1332,28 @@ LearnerImportPlan planLearnerImport(
 }
 
 /// Generates a school-aware Scheme of Work Excel CSV template pre-populated with
-/// real classroom names and subject codes so teachers avoid typo lookup failures.
+/// canonical classroom/grade labels, existing strand codes (where available), and active subject codes.
 String buildSchemeEntryTemplateCsv(
   SchoolEcsState state, {
   String? classroomId,
   String? subjectId,
+  String? gradeLevel,
 }) {
-  final classrooms = (classroomId != null &&
-          classroomId.isNotEmpty &&
-          classroomId != 'ALL')
-      ? state.classrooms.where((c) => c.id == classroomId).toList()
-      : state.classrooms.take(1).toList();
+  final sortedClasses = sortClassroomsByGrade(state.classrooms);
+  List<ClassroomEntity> classrooms;
+  if (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL') {
+    classrooms = sortedClasses.where((c) => c.id == classroomId).toList();
+  } else if (gradeLevel != null &&
+      gradeLevel.isNotEmpty &&
+      gradeLevel != 'ALL') {
+    final normGrade = normalizeGradeLevel(gradeLevel);
+    classrooms = sortedClasses
+        .where((c) => normalizeGradeLevel(c.gradeLevel) == normGrade)
+        .toList();
+  } else {
+    classrooms = sortedClasses.take(1).toList();
+  }
+
   final subjects = (subjectId != null &&
           subjectId.isNotEmpty &&
           subjectId != 'ALL')
@@ -1085,17 +1393,41 @@ String buildSchemeEntryTemplateCsv(
   ];
 
   final targetClass = classrooms.first;
+  final useGradeTarget =
+      (classroomId == null || classroomId.isEmpty || classroomId == 'ALL') &&
+          gradeLevel != null &&
+          gradeLevel.isNotEmpty &&
+          gradeLevel != 'ALL';
+  final targetCell = useGradeTarget
+      ? normalizeGradeLevel(targetClass.gradeLevel)
+      : targetClass.name;
+  final defaultTerm = normalizeTermLabel(state.activeYearEntity.activeTerm);
+  final activeStrands = state.activeYearStrands;
+
   for (var i = 0; i < subjects.length; i++) {
     final subj = subjects[i];
+    final existingStrand = activeStrands
+        .where(
+          (st) => st.classroomId == targetClass.id && st.subjectId == subj.id,
+        )
+        .firstOrNull;
+    final strandCode =
+        existingStrand?.code ?? 'STR-${subj.code.toUpperCase()}1';
+    final strandTitle =
+        existingStrand?.title ?? '${subj.name} Core Strand ${i + 1}';
+    final termLabel = existingStrand != null
+        ? normalizeTermLabel(existingStrand.term, fallback: defaultTerm)
+        : defaultTerm;
+
     rows.add([
-      targetClass.name,
+      targetCell,
       subj.code,
-      'Term 1',
+      termLabel,
       'Weeks ${i * 2 + 1}-${i * 2 + 2}',
-      '1.0',
-      '${subj.name} Core Strand ${i + 1}',
-      '1.${i + 1}',
-      'Foundational Concept ${i + 1}',
+      strandCode,
+      strandTitle,
+      '${i + 1}.1',
+      'Foundational ${subj.name} Concept ${i + 1}',
       'Demonstrate practical understanding of ${subj.name.toLowerCase()} concept ${i + 1}.',
       '6',
       'Explains key rule clearly;Applies concept in guided activity',
@@ -1117,7 +1449,7 @@ String buildSchemeEntryTemplateCsv(
 }
 
 /// Generates a pre-linked Lesson Plan Excel CSV template containing real substrands
-/// from the school's Schemes of Work. Instructional columns stay blank so auto-inheritance fills them on import.
+/// from the active academic year's Schemes of Work. Instructional columns stay blank so auto-inheritance fills them on import.
 String buildLessonPlanEntryTemplateCsv(
   SchoolEcsState state, {
   String? classroomId,
@@ -1128,14 +1460,16 @@ String buildLessonPlanEntryTemplateCsv(
           classroomId.isNotEmpty &&
           classroomId != 'ALL')
       ? state.classrooms.where((c) => c.id == classroomId).firstOrNull
-      : state.classrooms.firstOrNull;
+      : sortClassroomsByGrade(state.classrooms).firstOrNull;
   if (effectiveClass == null) {
     return lessonPlanCsvTemplate;
   }
 
-  final strandById = {for (final st in state.strands) st.id: st};
+  final yearStrands = state.activeYearStrands;
+  final yearSubstrands = state.activeYearSubstrands;
+  final strandById = {for (final st in yearStrands) st.id: st};
   final subjectById = {for (final s in state.subjects) s.id: s};
-  final matchedSubstrands = state.substrands.where((sub) {
+  final matchedSubstrands = yearSubstrands.where((sub) {
     final st = strandById[sub.strandId];
     if (st == null || st.classroomId != effectiveClass.id) return false;
     if (subjectId != null &&
@@ -1151,7 +1485,7 @@ String buildLessonPlanEntryTemplateCsv(
     return lessonPlanCsvTemplate;
   }
 
-  final isoDate = (date ?? DateTime.now()).toIso8601String().substring(0, 10);
+  final isoDate = _effectiveTemplateDate(state, date: date);
   final defaultTeacher = state.teachers
           .where((t) => t.id == effectiveClass.classTeacherId)
           .firstOrNull ??
@@ -1181,11 +1515,12 @@ String buildLessonPlanEntryTemplateCsv(
   for (final sub in matchedSubstrands) {
     final subj = subjectById[sub.subjectId];
     if (subj == null) continue;
+    final cleanWeek = normalizeWeekLabel(sub.weekLabel);
     rows.add([
       effectiveClass.name,
       subj.code,
       sub.code,
-      sub.weekLabel.isNotEmpty ? sub.weekLabel : 'Week 1',
+      cleanWeek.isNotEmpty ? cleanWeek : 'Week 1',
       '${sub.title} — Lesson 1',
       isoDate,
       '1',
@@ -1205,7 +1540,7 @@ String buildLessonPlanEntryTemplateCsv(
 }
 
 /// Generates a pre-filled Class Assessment Book Excel CSV sheet listing every
-/// active learner in [classroomId] against the chosen [substrandId] so teachers only enter scores.
+/// active learner in [classroomId] against the chosen [substrandId] for the active year.
 String buildAssessmentEntryTemplateCsv(
   SchoolEcsState state, {
   String? classroomId,
@@ -1216,7 +1551,7 @@ String buildAssessmentEntryTemplateCsv(
           classroomId.isNotEmpty &&
           classroomId != 'ALL')
       ? state.classrooms.where((c) => c.id == classroomId).firstOrNull
-      : state.classrooms.firstOrNull;
+      : sortClassroomsByGrade(state.classrooms).firstOrNull;
   if (effectiveClass == null) {
     return assessmentCsvTemplate;
   }
@@ -1227,21 +1562,24 @@ String buildAssessmentEntryTemplateCsv(
             l.classroomId == effectiveClass.id && l.enrollmentStatus != 'Alumni',
       )
       .toList();
-  final strandById = {for (final st in state.strands) st.id: st};
+  final yearStrands = state.activeYearStrands;
+  final yearSubstrands = state.activeYearSubstrands;
+  final strandById = {for (final st in yearStrands) st.id: st};
   final targetSub = (substrandId != null && substrandId.isNotEmpty)
-      ? state.substrands.where((s) => s.id == substrandId).firstOrNull
-      : state.substrands.where((sub) {
+      ? yearSubstrands.where((s) => s.id == substrandId).firstOrNull
+      : yearSubstrands.where((sub) {
           final st = strandById[sub.strandId];
           return st?.classroomId == effectiveClass.id;
-        }).firstOrNull ?? state.substrands.firstOrNull;
+        }).firstOrNull ?? yearSubstrands.firstOrNull;
 
   if (classLearners.isEmpty || targetSub == null) {
     return assessmentCsvTemplate;
   }
 
-  final isoDate = (date ?? DateTime.now()).toIso8601String().substring(0, 10);
+  final isoDate = _effectiveTemplateDate(state, date: date);
   final existingByLearner = {
-    for (final a in state.assessments.where((a) => a.substrandId == targetSub.id))
+    for (final a
+        in state.activeYearAssessments.where((a) => a.substrandId == targetSub.id))
       a.learnerId: a,
   };
 
@@ -1282,11 +1620,12 @@ String buildLearnerEntryTemplateCsv(
           classroomId.isNotEmpty &&
           classroomId != 'ALL')
       ? state.classrooms.where((c) => c.id == classroomId).firstOrNull
-      : state.classrooms.firstOrNull;
+      : sortClassroomsByGrade(state.classrooms).firstOrNull;
   if (cls == null) {
     return learnerCsvTemplate;
   }
-  final isoDate = (date ?? DateTime.now()).toIso8601String().substring(0, 10);
+  final isoDate = _effectiveTemplateDate(state, date: date);
+  final yr = state.activeAcademicYear;
   return formatSpreadsheet([
     const [
       'admission_no',
@@ -1299,7 +1638,7 @@ String buildLearnerEntryTemplateCsv(
       'status',
     ],
     [
-      'ADM-2026-050',
+      'ADM-$yr-050',
       'Faith Wanjiku',
       cls.name,
       'Mary Wanjiku',
@@ -1309,7 +1648,7 @@ String buildLearnerEntryTemplateCsv(
       'Active',
     ],
     [
-      'ADM-2026-051',
+      'ADM-$yr-051',
       'Brian Otieno',
       cls.name,
       'Peter Otieno',

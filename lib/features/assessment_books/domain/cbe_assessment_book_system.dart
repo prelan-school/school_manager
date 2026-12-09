@@ -118,18 +118,21 @@ LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) 
       .where((c) => c.id == learner.classroomId)
       .firstOrNull;
   final classroomName = classroom?.name ?? 'Unassigned';
-  final learnerAssessments =
-      state.assessments.where((a) => a.learnerId == learnerId).toList();
+  final learnerAssessments = state.activeYearAssessments
+      .where((a) => a.learnerId == learnerId)
+      .toList();
 
   final subjectBreakdowns = state.subjects.map((subj) {
-    final classStrands = state.strands
+    final classStrands = state.activeYearStrands
         .where(
           (st) => st.subjectId == subj.id && st.classroomId == learner.classroomId,
         )
         .toList();
     final strands = classStrands.isNotEmpty
         ? classStrands
-        : state.strands.where((st) => st.subjectId == subj.id).toList();
+        : state.activeYearStrands
+            .where((st) => st.subjectId == subj.id)
+            .toList();
 
     var subjAssessed = 0;
     var subjTotalSubstrands = 0;
@@ -140,8 +143,9 @@ LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) 
     var totalScoreSum = 0;
 
     final strandBreakdowns = strands.map((st) {
-      final substrands =
-          state.substrands.where((sub) => sub.strandId == st.id).toList();
+      final substrands = state.activeYearSubstrands
+          .where((sub) => sub.strandId == st.id)
+          .toList();
       subjTotalSubstrands += substrands.length;
 
       final subBreakdowns = substrands.map((sub) {
@@ -292,20 +296,23 @@ List<SchemeSubstrandAuditItem> buildSchemeAssessmentAudit(
   final totalLearners = learners.length;
   final learnerIds = learners.map((l) => l.id).toSet();
 
-  final classStrands = state.strands
+  final classStrands = state.activeYearStrands
       .where((st) => st.subjectId == subjectId && st.classroomId == classroomId)
       .toList();
   final strands = classStrands.isNotEmpty
       ? classStrands
-      : state.strands.where((st) => st.subjectId == subjectId).toList();
+      : state.activeYearStrands
+          .where((st) => st.subjectId == subjectId)
+          .toList();
 
   final results = <SchemeSubstrandAuditItem>[];
 
   for (final strand in strands) {
-    final substrands =
-        state.substrands.where((sub) => sub.strandId == strand.id).toList();
+    final substrands = state.activeYearSubstrands
+        .where((sub) => sub.strandId == strand.id)
+        .toList();
     for (final sub in substrands) {
-      final taughtLessons = state.lessonPlans
+      final taughtLessons = state.activeYearLessonPlans
           .where(
             (lp) =>
                 lp.classroomId == classroomId &&
@@ -314,7 +321,7 @@ List<SchemeSubstrandAuditItem> buildSchemeAssessmentAudit(
           )
           .length;
 
-      final assessedLearnersCount = state.assessments
+      final assessedLearnersCount = state.activeYearAssessments
           .where((a) => a.substrandId == sub.id && learnerIds.contains(a.learnerId))
           .length;
 

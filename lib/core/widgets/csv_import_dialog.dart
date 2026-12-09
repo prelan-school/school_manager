@@ -221,6 +221,7 @@ Future<void> showSpreadsheetImportDialog({
   required String templateFileName,
   String? prefilledTemplateCsv,
   String? prefilledTemplateFileName,
+  String? normalizationNote,
   required SpreadsheetPreviewSummary Function(String rawText) onPreview,
   required Future<CsvImportOutcome> Function(String rawText) onImport,
 }) {
@@ -436,6 +437,18 @@ Future<void> showSpreadsheetImportDialog({
                                   .toList(),
                             ),
                           ],
+                          if (normalizationNote != null &&
+                              normalizationNote.trim().isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              normalizationNote,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: p.textSecondary,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -564,7 +577,7 @@ Future<void> showSpreadsheetImportDialog({
                           ],
                           if (preview.warnings.isNotEmpty) ...[
                             const SizedBox(height: 8),
-                            for (final warn in preview.warnings.take(4))
+                            for (final warn in preview.warnings.take(6))
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 2),
                                 child: Text(
@@ -573,6 +586,14 @@ Future<void> showSpreadsheetImportDialog({
                                     fontSize: 11.5,
                                     color: p.warning,
                                   ),
+                                ),
+                              ),
+                            if (preview.warnings.length > 6)
+                              Text(
+                                '...and ${preview.warnings.length - 6} more notes.',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: p.warning,
                                 ),
                               ),
                           ],

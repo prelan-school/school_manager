@@ -2,9 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
+import '../../../core/ecs/academic_year.dart';
 import '../../../core/ecs/archived_record.dart';
 import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
+import '../../../core/ecs/ecs_seed_data.dart';
+import '../../../core/ecs/schola_ecs_repository.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/platform/web_io.dart';
 import '../../../core/widgets/action_feedback.dart';
@@ -180,6 +183,11 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                   label: 'Archive Vault (${ecsState.totalArchivedCount})',
                   icon: Icons.inventory_2_outlined,
                 ),
+                ScholaSegmentOption(
+                  value: 6,
+                  label: 'Academic Years (${ecsState.academicYears.length})',
+                  icon: Icons.calendar_month_outlined,
+                ),
               ],
             ),
           ),
@@ -191,6 +199,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           3 => _buildTeachersTab(context, ecsState, notifier),
           4 => _buildLearnersTab(context, ecsState, notifier),
           5 => _buildArchiveVaultTab(context, ecsState, notifier),
+          6 => _buildAcademicYearsTab(context, ecsState, notifier),
           _ => _buildChecklistTab(context, ecsState, notifier),
         },
       ],
@@ -1283,6 +1292,403 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
             );
           }),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAcademicYearsTab(
+    BuildContext context,
+    SchoolEcsState ecs,
+    SchoolEcsNotifier notifier,
+  ) {
+    final p = context.schola;
+    final years = ecs.academicYears.isNotEmpty
+        ? ecs.academicYears
+        : defaultAcademicYears;
+    return ScholaCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Academic Years & Chronological Partitions',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    'Each year isolates audits, schemes, lesson plans, diaries, assessments, registers, events, and timetable slots under year-grouped collections.',
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: isBusy
+                        ? null
+                        : () => runLockedAction(() async {
+                              final res = await notifier
+                                  .migrateLegacyRecordsToYearGroups();
+                              if (!context.mounted) return;
+                              showActionSnackBar(
+                                context,
+                                kind: res.migratedCount > 0
+                                    ? ActionFeedbackKind.success
+                                    : ActionFeedbackKind.info,
+                                message: res.migratedCount > 0
+                                    ? 'Migrated ${res.migratedCount} legacy records into year partitions (${res.yearsTouched.join(", ")}).'
+                                    : 'All legacy records are already synced into year collections.',
+                              );
+                            }),
+                    icon: const Icon(Icons.sync_alt_outlined, size: 16),
+                    label: const Text('Sync Legacy Records'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: isBusy
+                        ? null
+                        : () =>
+                            _showAcademicYearDialog(context, notifier, null),
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('Add Academic Year'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          ...years.map((yr) {
+            final isViewing = yr.year == ecs.activeAcademicYear;
+            final statusColor = yr.status == AcademicYearStatus.active
+                ? p.success
+                : (yr.status == AcademicYearStatus.planned
+                      ? p.primary
+                      : p.textMuted);
+            final statusBg = yr.status == AcademicYearStatus.active
+                ? p.successSoftBg
+                : (yr.status == AcademicYearStatus.planned
+                      ? p.primarySoftBg
+                      : p.surfaceMuted);
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: ScholaCard(
+                padding: const EdgeInsets.all(14),
+                radius: 10,
+                color: isViewing ? p.primarySoftBg : p.surfaceSubtle,
+                borderColor: isViewing ? p.primarySoftBorder : p.border,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              yr.label,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            ScholaBadge(
+                              label: yr.status.label,
+                              foreground: statusColor,
+                              background: statusBg,
+                            ),
+                            if (isViewing)
+                              ScholaBadge(
+                                label: 'Currently Viewing',
+                                foreground: p.primary,
+                                background: p.surface,
+                                borderColor: p.primarySoftBorder,
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Partition ID: ${yr.year} · Default Term: ${yr.activeTerm}${yr.updatedBy != null ? ' · Updated by ${yr.updatedBy}' : ''}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: p.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        if (!isViewing)
+                          OutlinedButton(
+                            onPressed: isBusy
+                                ? null
+                                : () => runLockedAction(() async {
+                                      await notifier.setActiveAcademicYear(
+                                        yr.year,
+                                      );
+                                      if (!context.mounted) return;
+                                      showActionSnackBar(
+                                        context,
+                                        kind: ActionFeedbackKind.info,
+                                        message:
+                                            'Switched workspace view to ${yr.year}.',
+                                      );
+                                    }),
+                            child: const Text('View Year'),
+                          ),
+                        if (yr.status != AcademicYearStatus.active)
+                          OutlinedButton(
+                            onPressed: isBusy
+                                ? null
+                                : () => runLockedAction(() async {
+                                      await notifier.upsertAcademicYear(
+                                        yr.copyWith(
+                                          status: AcademicYearStatus.active,
+                                        ),
+                                        setAsActive: true,
+                                      );
+                                      if (!context.mounted) return;
+                                      showActionSnackBar(
+                                        context,
+                                        kind: ActionFeedbackKind.success,
+                                        message:
+                                            '${yr.year} marked as Active Academic Year.',
+                                      );
+                                    }),
+                            child: const Text('Set Active'),
+                          ),
+                        IconButton(
+                          tooltip: 'Edit Academic Year',
+                          icon: Icon(
+                            Icons.edit_outlined,
+                            size: 18,
+                            color: p.textSecondary,
+                          ),
+                          onPressed: isBusy
+                              ? null
+                              : () => _showAcademicYearDialog(
+                                    context,
+                                    notifier,
+                                    yr,
+                                  ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  void _showAcademicYearDialog(
+    BuildContext context,
+    SchoolEcsNotifier notifier,
+    AcademicYearEntity? existing,
+  ) {
+    final yearCtrl = TextEditingController(text: existing?.year ?? '2027');
+    final labelCtrl = TextEditingController(text: existing?.label ?? '');
+    var selectedStatus = existing?.status ?? AcademicYearStatus.planned;
+    var selectedTerm = existing?.activeTerm ?? 'Term 1';
+    var switchViewing = existing == null;
+    String? error;
+    var isSaving = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (modalCtx, setModalState) {
+          final dp = modalCtx.schola;
+          return AlertDialog(
+            title: Text(
+              existing == null
+                  ? 'Create Academic Year'
+                  : 'Edit Academic Year (${existing.year})',
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: yearCtrl,
+                      enabled: existing == null,
+                      decoration: const InputDecoration(
+                        labelText: '4-Digit Academic Year * (e.g. 2027)',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: labelCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Display Label (e.g. Academic Year 2027)',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<AcademicYearStatus>(
+                      key: ValueKey(('yr_status', selectedStatus)),
+                      initialValue: selectedStatus,
+                      decoration: const InputDecoration(
+                        labelText: 'Lifecycle Status',
+                      ),
+                      items: AcademicYearStatus.values
+                          .map(
+                            (s) => DropdownMenuItem<AcademicYearStatus>(
+                              value: s,
+                              child: Text(s.label),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isSaving
+                          ? null
+                          : (val) {
+                              if (val != null) {
+                                setModalState(() => selectedStatus = val);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('yr_term', selectedTerm)),
+                      initialValue: const ['Term 1', 'Term 2', 'Term 3']
+                              .contains(selectedTerm)
+                          ? selectedTerm
+                          : 'Term 1',
+                      decoration: const InputDecoration(
+                        labelText: 'Default Term',
+                      ),
+                      items: const ['Term 1', 'Term 2', 'Term 3']
+                          .map(
+                            (t) => DropdownMenuItem<String>(
+                              value: t,
+                              child: Text(t),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isSaving
+                          ? null
+                          : (val) {
+                              if (val != null) {
+                                setModalState(() => selectedTerm = val);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      value: switchViewing,
+                      title: const Text(
+                        'Switch workspace to this year after saving',
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                      onChanged: isSaving
+                          ? null
+                          : (v) => setModalState(() => switchViewing = v ?? false),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: dp.dangerSoftBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: dp.dangerBorder),
+                        ),
+                        child: Text(
+                          error!,
+                          style: TextStyle(
+                            color: dp.danger,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        final yearText = yearCtrl.text.trim();
+                        if (!isValidAcademicYearId(yearText)) {
+                          setModalState(() {
+                            error =
+                                'Enter a valid 4-digit year between 2000 and 2099.';
+                          });
+                          return;
+                        }
+                        setModalState(() {
+                          isSaving = true;
+                          error = null;
+                        });
+                        final err = await notifier.upsertAcademicYear(
+                          AcademicYearEntity(
+                            year: yearText,
+                            label: labelCtrl.text.trim().isEmpty
+                                ? 'Academic Year $yearText'
+                                : labelCtrl.text.trim(),
+                            status: selectedStatus,
+                            activeTerm: selectedTerm,
+                          ),
+                          setAsActive: switchViewing,
+                        );
+                        if (err != null) {
+                          if (ctx.mounted) {
+                            setModalState(() {
+                              isSaving = false;
+                              error = err;
+                            });
+                          }
+                          return;
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.success,
+                            message: 'Academic Year $yearText saved.',
+                          );
+                        }
+                      },
+                child: Text(isSaving ? 'Saving...' : 'Save Year'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

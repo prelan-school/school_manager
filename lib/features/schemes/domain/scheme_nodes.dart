@@ -1,3 +1,5 @@
+import '../../../core/ecs/academic_year.dart';
+
 class SchemeStrandEntity {
   const SchemeStrandEntity({
     required this.id,
@@ -7,6 +9,8 @@ class SchemeStrandEntity {
     required this.title,
     required this.term,
     required this.createdByTeacherId,
+    this.academicYear,
+    this.gradeLevel,
   });
 
   final String id;
@@ -16,6 +20,13 @@ class SchemeStrandEntity {
   final String title;
   final String term;
   final String createdByTeacherId;
+  final String? academicYear;
+  final String? gradeLevel;
+
+  String get effectiveAcademicYear =>
+      (academicYear != null && isValidAcademicYearId(academicYear!))
+          ? academicYear!
+          : '2026';
 
   SchemeStrandEntity copyWith({
     String? classroomId,
@@ -24,6 +35,8 @@ class SchemeStrandEntity {
     String? title,
     String? term,
     String? createdByTeacherId,
+    String? academicYear,
+    String? gradeLevel,
   }) {
     return SchemeStrandEntity(
       id: id,
@@ -33,10 +46,13 @@ class SchemeStrandEntity {
       title: title ?? this.title,
       term: term ?? this.term,
       createdByTeacherId: createdByTeacherId ?? this.createdByTeacherId,
+      academicYear: academicYear ?? this.academicYear,
+      gradeLevel: gradeLevel ?? this.gradeLevel,
     );
   }
 
   factory SchemeStrandEntity.fromMap(String id, Map<String, dynamic> map) {
+    final rawYear = map['academicYear'] as String?;
     return SchemeStrandEntity(
       id: id,
       classroomId: map['classroomId'] as String? ?? 'cls_5a',
@@ -45,6 +61,10 @@ class SchemeStrandEntity {
       title: map['title'] as String? ?? '',
       term: map['term'] as String? ?? 'Term 1',
       createdByTeacherId: map['createdByTeacherId'] as String? ?? '',
+      academicYear: (rawYear != null && isValidAcademicYearId(rawYear))
+          ? rawYear
+          : null,
+      gradeLevel: map['gradeLevel'] as String?,
     );
   }
 
@@ -55,6 +75,8 @@ class SchemeStrandEntity {
         'title': title,
         'term': term,
         'createdByTeacherId': createdByTeacherId,
+        if (academicYear != null) 'academicYear': academicYear,
+        if (gradeLevel != null) 'gradeLevel': gradeLevel,
       };
 }
 
@@ -67,6 +89,8 @@ class SchemeSubstrandEntity {
     required this.title,
     required this.learningOutcome,
     required this.targetLessons,
+    this.academicYear,
+    this.gradeLevel,
     this.weekLabel = '',
     this.indicators = const [],
     this.keyInquiryQuestions = const [],
@@ -87,6 +111,13 @@ class SchemeSubstrandEntity {
   final String title;
   final String learningOutcome;
   final int targetLessons;
+  final String? academicYear;
+  final String? gradeLevel;
+
+  String get effectiveAcademicYear =>
+      (academicYear != null && isValidAcademicYearId(academicYear!))
+          ? academicYear!
+          : '2026';
 
   /// Rich CBE / Scheme of Work & Assessment Book alignment fields
   final String weekLabel;
@@ -128,6 +159,8 @@ class SchemeSubstrandEntity {
     String? title,
     String? learningOutcome,
     int? targetLessons,
+    String? academicYear,
+    String? gradeLevel,
     String? weekLabel,
     List<String>? indicators,
     List<String>? keyInquiryQuestions,
@@ -148,6 +181,8 @@ class SchemeSubstrandEntity {
       title: title ?? this.title,
       learningOutcome: learningOutcome ?? this.learningOutcome,
       targetLessons: targetLessons ?? this.targetLessons,
+      academicYear: academicYear ?? this.academicYear,
+      gradeLevel: gradeLevel ?? this.gradeLevel,
       weekLabel: weekLabel ?? this.weekLabel,
       indicators: indicators ?? this.indicators,
       keyInquiryQuestions: keyInquiryQuestions ?? this.keyInquiryQuestions,
@@ -188,6 +223,7 @@ class SchemeSubstrandEntity {
   }
 
   factory SchemeSubstrandEntity.fromMap(String id, Map<String, dynamic> map) {
+    final rawYear = map['academicYear'] as String?;
     return SchemeSubstrandEntity(
       id: id,
       strandId: map['strandId'] as String? ?? '',
@@ -196,6 +232,10 @@ class SchemeSubstrandEntity {
       title: map['title'] as String? ?? '',
       learningOutcome: map['learningOutcome'] as String? ?? '',
       targetLessons: (map['targetLessons'] as num?)?.toInt() ?? 4,
+      academicYear: (rawYear != null && isValidAcademicYearId(rawYear))
+          ? rawYear
+          : null,
+      gradeLevel: map['gradeLevel'] as String?,
       weekLabel: map['weekLabel'] as String? ?? '',
       indicators: _readStringList(map['indicators']),
       keyInquiryQuestions: _readStringList(map['keyInquiryQuestions']),
@@ -217,6 +257,8 @@ class SchemeSubstrandEntity {
         'title': title,
         'learningOutcome': learningOutcome,
         'targetLessons': targetLessons,
+        if (academicYear != null) 'academicYear': academicYear,
+        if (gradeLevel != null) 'gradeLevel': gradeLevel,
         if (weekLabel.isNotEmpty) 'weekLabel': weekLabel,
         if (indicators.isNotEmpty) 'indicators': indicators,
         if (keyInquiryQuestions.isNotEmpty)

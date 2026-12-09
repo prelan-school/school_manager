@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:schola_ecs/features/learners/domain/learner.dart';
 import 'package:web/web.dart' as web;
+import '../core/ecs/academic_year.dart';
 import '../core/ecs/ecs_providers.dart';
+import '../core/ecs/ecs_seed_data.dart';
 import '../core/i18n/i18n.dart';
 import '../core/ecs/school_entity.dart';
 import '../core/widgets/action_feedback.dart';
@@ -376,6 +378,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     p: p,
                     user: user,
                     role: role,
+                    ecsState: ecsState,
                     activeItem: activeItem,
                     showPersistentSidebar: showPersistentSidebar,
                     isSm: isSm,
@@ -419,6 +422,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     required ScholaPalette p,
     required AuthUser? user,
     required PortalRole role,
+    required SchoolEcsState ecsState,
     required _NavItem activeItem,
     required bool showPersistentSidebar,
     required bool isSm,
@@ -546,6 +550,14 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 ),
               ],
               const Spacer(),
+              _buildYearSwitcherMenu(
+                context: context,
+                p: p,
+                ecsState: ecsState,
+                role: role,
+                isSm: isSm,
+              ),
+              const SizedBox(width: 8),
               Tooltip(
                 message: 'Quick Jump (Ctrl+K)',
                 child: InkWell(
@@ -729,6 +741,142 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   icon: const Icon(Icons.login, size: 15),
                   label: const Text('Sign In'),
                 ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildYearSwitcherMenu({
+    required BuildContext context,
+    required ScholaPalette p,
+    required SchoolEcsState ecsState,
+    required PortalRole role,
+    required bool isSm,
+  }) {
+    final activeYear = ecsState.activeYearEntity;
+    final years = ecsState.academicYears.isNotEmpty
+        ? ecsState.academicYears
+        : defaultAcademicYears;
+    final statusColor = activeYear.status == AcademicYearStatus.active
+        ? p.success
+        : (activeYear.status == AcademicYearStatus.planned
+              ? p.primary
+              : p.textMuted);
+    return Tooltip(
+      message: 'Switch Academic Year (${activeYear.label})',
+      child: PopupMenuButton<String>(
+        tooltip: '',
+        initialValue: ecsState.activeAcademicYear,
+        onSelected: (selected) async {
+          if (selected == '__manage__') {
+            PortalNavigator.go(context, '/setup');
+            return;
+          }
+          await ref
+              .read(schoolEcsProvider.notifier)
+              .setActiveAcademicYear(selected);
+          if (!context.mounted) return;
+          showActionSnackBar(
+            context,
+            kind: ActionFeedbackKind.info,
+            duration: const Duration(seconds: 2),
+            message: 'Viewing Academic Year $selected.',
+          );
+        },
+        itemBuilder: (ctx) => [
+          for (final y in years)
+            PopupMenuItem<String>(
+              value: y.year,
+              child: Row(
+                children: [
+                  Icon(
+                    y.year == ecsState.activeAcademicYear
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_off,
+                    size: 16,
+                    color: y.year == ecsState.activeAcademicYear
+                        ? p.primary
+                        : p.textMuted,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      y.year,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: y.year == ecsState.activeAcademicYear
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    y.status.label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: y.status == AcademicYearStatus.active
+                          ? p.success
+                          : (y.status == AcademicYearStatus.planned
+                                ? p.primary
+                                : p.textMuted),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (role == PortalRole.admin) ...[
+            const PopupMenuDivider(),
+            const PopupMenuItem<String>(
+              value: '__manage__',
+              child: Row(
+                children: [
+                  Icon(Icons.settings_outlined, size: 16),
+                  SizedBox(width: 8),
+                  Text('Manage Academic Years'),
+                ],
+              ),
+            ),
+          ],
+        ],
+        child: Container(
+          height: 36,
+          padding: EdgeInsets.symmetric(horizontal: isSm ? 10 : 8),
+          decoration: BoxDecoration(
+            color: p.surfaceSubtle,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: p.inputBorder),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.calendar_today_outlined, size: 14, color: statusColor),
+              const SizedBox(width: 6),
+              Text(
+                activeYear.year,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: p.textPrimary,
+                ),
+              ),
+              if (isSm) ...[
+                const SizedBox(width: 5),
+                Text(
+                  activeYear.status.label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: statusColor,
+                  ),
+                ),
+              ],
+              const SizedBox(width: 2),
+              Icon(Icons.arrow_drop_down, size: 17, color: p.textSecondary),
             ],
           ),
         ),

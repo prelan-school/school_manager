@@ -214,13 +214,16 @@ class SyllabusCoverageSystem {
   const SyllabusCoverageSystem._();
 
   static List<SubstrandCoverageReport> computeSubstrandCoverage(SchoolEcsState state) {
-    return state.substrands.map((sub) {
-      final strand = state.strands.where((s) => s.id == sub.strandId).firstOrNull;
+    final yearStrands = state.activeYearStrands;
+    final yearSubstrands = state.activeYearSubstrands;
+    final yearLessonPlans = state.activeYearLessonPlans;
+    return yearSubstrands.map((sub) {
+      final strand = yearStrands.where((s) => s.id == sub.strandId).firstOrNull;
       final classroom = strand == null
           ? null
           : state.classrooms.where((c) => c.id == strand.classroomId).firstOrNull;
       final subject = state.subjects.where((s) => s.id == sub.subjectId).firstOrNull;
-      final linkedPlans = state.lessonPlans.where((lp) =>
+      final linkedPlans = yearLessonPlans.where((lp) =>
           lp.substrandId == sub.id &&
           (strand == null || lp.classroomId == strand.classroomId));
       final delivered = linkedPlans.fold<int>(
@@ -243,8 +246,11 @@ class SyllabusCoverageSystem {
   }
 
   static List<TeacherCoverageSummary> computeTeacherSummaries(SchoolEcsState state) {
+    final yearLessonPlans = state.activeYearLessonPlans;
+    final yearAssessments = state.activeYearAssessments;
+    final yearDiary = state.activeYearDiaryEntries;
     return state.teachers.map((teacher) {
-      final plans = state.lessonPlans
+      final plans = yearLessonPlans
           .where((lp) => lp.effectiveTeacherId == teacher.id)
           .toList();
       final taughtPlans = plans.where((lp) => lp.status == LessonStatus.taught).length;
@@ -253,8 +259,8 @@ class SyllabusCoverageSystem {
         0,
         (sum, lp) => lp.status == LessonStatus.planned ? sum : sum + lp.lessonsDelivered,
       );
-      final assessments = state.assessments.where((a) => a.teacherId == teacher.id).length;
-      final diary = state.diaryEntries.where((d) => d.teacherId == teacher.id).length;
+      final assessments = yearAssessments.where((a) => a.teacherId == teacher.id).length;
+      final diary = yearDiary.where((d) => d.teacherId == teacher.id).length;
 
       return TeacherCoverageSummary(
         teacher: teacher,
@@ -277,7 +283,7 @@ class SyllabusCoverageSystem {
         .where((l) => l.classroomId == classroom.id)
         .map((l) => l.id)
         .toSet();
-    final plans = state.lessonPlans
+    final plans = state.activeYearLessonPlans
         .where((lp) =>
             lp.classroomId == classroom.id &&
             lp.effectiveTeacherId == teacher.id)
@@ -292,11 +298,11 @@ class SyllabusCoverageSystem {
       (sum, lp) =>
           lp.status == LessonStatus.planned ? sum : sum + lp.lessonsDelivered,
     );
-    final assessmentsLogged = state.assessments
+    final assessmentsLogged = state.activeYearAssessments
         .where((a) =>
             a.teacherId == teacher.id && classLearnerIds.contains(a.learnerId))
         .length;
-    final diaryLogged = state.diaryEntries
+    final diaryLogged = state.activeYearDiaryEntries
         .where((d) =>
             d.classroomId == classroom.id && d.teacherId == teacher.id)
         .length;
@@ -316,8 +322,11 @@ class SyllabusCoverageSystem {
   }
 
   static List<TeacherMatrixSummary> computeTeacherMatrix(SchoolEcsState state) {
+    final yearLessons = state.activeYearLessonPlans;
+    final yearAssessments = state.activeYearAssessments;
+    final yearDiary = state.activeYearDiaryEntries;
     return state.teachers.map((teacher) {
-      final lessons = state.lessonPlans
+      final lessons = yearLessons
           .where((lp) => lp.effectiveTeacherId == teacher.id)
           .toList()
         ..sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
@@ -368,9 +377,9 @@ class SyllabusCoverageSystem {
         inProgressPlans: inProgressPlans,
         totalLessonsDelivered: totalLessonsDelivered,
         assessmentsLogged:
-            state.assessments.where((a) => a.teacherId == teacher.id).length,
+            yearAssessments.where((a) => a.teacherId == teacher.id).length,
         diaryEntriesLogged:
-            state.diaryEntries.where((d) => d.teacherId == teacher.id).length,
+            yearDiary.where((d) => d.teacherId == teacher.id).length,
         byClassroom: byClassroom,
         bySubject: bySubject,
         lessons: lessons,
@@ -411,6 +420,9 @@ class SyllabusCoverageSystem {
   static List<ClassroomTeacherCoverage> computeClassroomMatrix(
     SchoolEcsState state,
   ) {
+    final yearLessons = state.activeYearLessonPlans;
+    final yearAssessments = state.activeYearAssessments;
+    final yearAttendance = state.activeYearAttendanceRecords;
     return state.classrooms.map((cls) {
       final classTeacher = cls.classTeacherId == null
           ? null
@@ -421,7 +433,7 @@ class SyllabusCoverageSystem {
           state.learners.where((l) => l.classroomId == cls.id).toList();
       final learnerIds = learners.map((l) => l.id).toSet();
 
-      final lessons = state.lessonPlans
+      final lessons = yearLessons
           .where((lp) => lp.classroomId == cls.id)
           .toList()
         ..sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
@@ -444,7 +456,7 @@ class SyllabusCoverageSystem {
               s.diaryEntriesLogged > 0)
           .toList();
 
-      final classAssessments = state.assessments
+      final classAssessments = yearAssessments
           .where((a) => learnerIds.contains(a.learnerId))
           .toList();
       final exceeding = classAssessments
@@ -465,7 +477,7 @@ class SyllabusCoverageSystem {
                   classAssessments.length)
               .round();
 
-      final classAttendance = state.attendanceRecords
+      final classAttendance = yearAttendance
           .where((r) => r.classroomId == cls.id)
           .toList();
       final int? attRate = classAttendance.isEmpty
@@ -501,6 +513,9 @@ class SyllabusCoverageSystem {
   }
 
   static List<ParentFamilySummary> computeParentSummaries(SchoolEcsState state) {
+    final yearAssessments = state.activeYearAssessments;
+    final yearAttendance = state.activeYearAttendanceRecords;
+    final yearDiary = state.activeYearDiaryEntries;
     final grouped = <String, List<LearnerEntity>>{};
     for (final l in state.learners) {
       final emailKey = l.parentEmail.trim().toLowerCase();
@@ -519,7 +534,7 @@ class SyllabusCoverageSystem {
       final classrooms =
           state.classrooms.where((c) => classIds.contains(c.id)).toList();
 
-      final assessments = state.assessments
+      final assessments = yearAssessments
           .where((a) => childIds.contains(a.learnerId))
           .toList();
       final int? avgScore = assessments.isEmpty
@@ -528,7 +543,7 @@ class SyllabusCoverageSystem {
                   assessments.length)
               .round();
 
-      final attendance = state.attendanceRecords
+      final attendance = yearAttendance
           .where((r) => childIds.contains(r.learnerId))
           .toList();
       final int? attRate = attendance.isEmpty
@@ -542,7 +557,7 @@ class SyllabusCoverageSystem {
                   100)
               .round();
 
-      final diary = state.diaryEntries
+      final diary = yearDiary
           .where((d) => childIds.contains(d.learnerId))
           .toList();
       final signed = diary.where((d) => d.parentAcknowledged).length;

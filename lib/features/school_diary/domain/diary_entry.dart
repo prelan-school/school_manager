@@ -1,3 +1,5 @@
+import '../../../core/ecs/academic_year.dart';
+
 class DiaryEntryEntity {
   const DiaryEntryEntity({
     required this.id,
@@ -8,6 +10,8 @@ class DiaryEntryEntity {
     required this.homeworkSummary,
     required this.teacherNote,
     required this.parentAcknowledged,
+    this.academicYear,
+    this.gradeLevel,
     this.subjectId,
     this.strandId,
     this.substrandId,
@@ -28,6 +32,8 @@ class DiaryEntryEntity {
   final String homeworkSummary;
   final String teacherNote;
   final bool parentAcknowledged;
+  final String? academicYear;
+  final String? gradeLevel;
   final String? subjectId;
   final String? strandId;
   final String? substrandId;
@@ -39,11 +45,18 @@ class DiaryEntryEntity {
   final String? acknowledgedAt;
   final Map<String, dynamic> customFields;
 
+  String get effectiveAcademicYear =>
+      (academicYear != null && isValidAcademicYearId(academicYear!))
+          ? academicYear!
+          : inferAcademicYearFromIsoDate(date);
+
   DiaryEntryEntity copyWith({
     bool? parentAcknowledged,
     String? parentComment,
     String? acknowledgedAt,
     bool clearAcknowledgedAt = false,
+    String? academicYear,
+    String? gradeLevel,
   }) {
     return DiaryEntryEntity(
       id: id,
@@ -54,6 +67,8 @@ class DiaryEntryEntity {
       homeworkSummary: homeworkSummary,
       teacherNote: teacherNote,
       parentAcknowledged: parentAcknowledged ?? this.parentAcknowledged,
+      academicYear: academicYear ?? this.academicYear,
+      gradeLevel: gradeLevel ?? this.gradeLevel,
       subjectId: subjectId,
       strandId: strandId,
       substrandId: substrandId,
@@ -69,15 +84,21 @@ class DiaryEntryEntity {
   }
 
   factory DiaryEntryEntity.fromMap(String id, Map<String, dynamic> map) {
+    final date = map['date'] as String? ?? '';
+    final rawYear = map['academicYear'] as String?;
     return DiaryEntryEntity(
       id: id,
       learnerId: map['learnerId'] as String? ?? '',
       classroomId: map['classroomId'] as String? ?? '',
       teacherId: map['teacherId'] as String? ?? '',
-      date: map['date'] as String? ?? '',
+      date: date,
       homeworkSummary: map['homeworkSummary'] as String? ?? '',
       teacherNote: map['teacherNote'] as String? ?? '',
       parentAcknowledged: map['parentAcknowledged'] as bool? ?? false,
+      academicYear: (rawYear != null && isValidAcademicYearId(rawYear))
+          ? rawYear
+          : inferAcademicYearFromIsoDate(date),
+      gradeLevel: map['gradeLevel'] as String?,
       subjectId: map['subjectId'] as String?,
       strandId: map['strandId'] as String?,
       substrandId: map['substrandId'] as String?,
@@ -101,6 +122,8 @@ class DiaryEntryEntity {
         'homeworkSummary': homeworkSummary,
         'teacherNote': teacherNote,
         'parentAcknowledged': parentAcknowledged,
+        'academicYear': effectiveAcademicYear,
+        if (gradeLevel != null) 'gradeLevel': gradeLevel,
         if (subjectId != null) 'subjectId': subjectId,
         if (strandId != null) 'strandId': strandId,
         if (substrandId != null) 'substrandId': substrandId,

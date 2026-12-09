@@ -54,7 +54,7 @@ List<AttentionItem> computeAttentionItems({
 
   switch (role) {
     case PortalRole.teacher:
-      final mySlots = state.timetableSlots
+      final mySlots = state.activeYearTimetableSlots
           .where((s) =>
               s.day == dayCode && (teacherId == null || s.teacherId == teacherId))
           .toList();
@@ -77,7 +77,7 @@ List<AttentionItem> computeAttentionItems({
           ));
         }
       }
-      final due = state.lessonPlans
+      final due = state.activeYearLessonPlans
           .where((p) =>
               (teacherId == null || p.effectiveTeacherId == teacherId) &&
               p.status != LessonStatus.taught &&
@@ -95,7 +95,7 @@ List<AttentionItem> computeAttentionItems({
       final myClassrooms = state.classrooms.where(
           (c) => teacherId == null || c.classTeacherId == teacherId);
       for (final c in myClassrooms) {
-        final marked = state.attendanceRecords
+        final marked = state.activeYearAttendanceRecords
             .any((r) => r.classroomId == c.id && r.date == todayStr);
         if (!marked) {
           items.add(AttentionItem(
@@ -114,7 +114,7 @@ List<AttentionItem> computeAttentionItems({
               linkedLearnerIds.isEmpty || linkedLearnerIds.contains(l.id))
           .toList();
       final ids = mine.map((l) => l.id).toSet();
-      final unsigned = state.diaryEntries
+      final unsigned = state.activeYearDiaryEntries
           .where((e) => ids.contains(e.learnerId) && !e.parentAcknowledged)
           .length;
       if (unsigned > 0) {
@@ -127,7 +127,7 @@ List<AttentionItem> computeAttentionItems({
         ));
       }
       for (final l in mine) {
-        for (final r in state.attendanceRecords) {
+        for (final r in state.activeYearAttendanceRecords) {
           if (r.learnerId != l.id || r.date != todayStr) continue;
           if (r.status == AttendanceStatus.absent ||
               r.status == AttendanceStatus.late) {
@@ -144,8 +144,9 @@ List<AttentionItem> computeAttentionItems({
       break;
 
     case PortalRole.admin:
-      final unsigned =
-          state.diaryEntries.where((e) => !e.parentAcknowledged).length;
+      final unsigned = state.activeYearDiaryEntries
+          .where((e) => !e.parentAcknowledged)
+          .length;
       if (unsigned > 0) {
         items.add(AttentionItem(
           message:
@@ -155,7 +156,7 @@ List<AttentionItem> computeAttentionItems({
         ));
       }
       final noRegister = state.classrooms
-          .where((c) => !state.attendanceRecords
+          .where((c) => !state.activeYearAttendanceRecords
               .any((r) => r.classroomId == c.id && r.date == todayStr))
           .toList();
       if (noRegister.isNotEmpty) {
@@ -167,7 +168,7 @@ List<AttentionItem> computeAttentionItems({
           actionLabel: 'Open register',
         ));
       }
-      final overdue = state.lessonPlans
+      final overdue = state.activeYearLessonPlans
           .where((p) =>
               p.status != LessonStatus.taught &&
               p.scheduledDate.compareTo(todayStr) < 0)
@@ -205,12 +206,12 @@ List<SetupStep> computeSetupSteps(SchoolEcsState state) => [
       ),
       SetupStep(
         label: 'Set up Schemes of Work (strands and sub-strands)',
-        done: state.strands.isNotEmpty,
+        done: state.activeYearStrands.isNotEmpty,
         route: '/schemes',
       ),
       SetupStep(
         label: 'Build the weekly timetable',
-        done: state.timetableSlots.isNotEmpty,
+        done: state.activeYearTimetableSlots.isNotEmpty,
         route: '/timetable',
       ),
     ];

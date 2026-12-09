@@ -159,11 +159,14 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     LessonPlanEntity? existing,
   }) async {
     final ecs = ref.read(schoolEcsProvider);
-    if (ecs.substrands.isEmpty || ecs.classrooms.isEmpty || ecs.teachers.isEmpty) {
+    final yearSubstrands = ecs.activeYearSubstrands;
+    final yearStrands = ecs.activeYearStrands;
+    final yearSlots = ecs.activeYearTimetableSlots;
+    if (yearSubstrands.isEmpty || ecs.classrooms.isEmpty || ecs.teachers.isEmpty) {
       return;
     }
 
-    var substrandId = existing?.substrandId ?? ecs.substrands.first.id;
+    var substrandId = existing?.substrandId ?? yearSubstrands.first.id;
     var classroomId = existing?.classroomId ?? ecs.classrooms.first.id;
     var teacherId = existing?.teacherId ?? defaultTeacherId;
     if (!ecs.teachers.any((t) => t.id == teacherId)) {
@@ -176,7 +179,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final dateCtrl = TextEditingController(
       text: existing?.scheduledDate.isNotEmpty == true
           ? existing!.scheduledDate
-          : '2026-11-26',
+          : '${ecs.activeAcademicYear}-11-26',
     );
     final deliveredCtrl = TextEditingController(
       text: '${existing?.lessonsDelivered ?? 0}',
@@ -202,15 +205,15 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final dp = ctx.schola;
-          final classStrandIds = ecs.strands
+          final classStrandIds = yearStrands
               .where((st) => st.classroomId == classroomId)
               .map((st) => st.id)
               .toSet();
-          final classSubstrands = ecs.substrands
+          final classSubstrands = yearSubstrands
               .where((sub) => classStrandIds.contains(sub.strandId))
               .toList();
           final availableSubstrands =
-              classSubstrands.isNotEmpty ? classSubstrands : ecs.substrands;
+              classSubstrands.isNotEmpty ? classSubstrands : yearSubstrands;
           if (!availableSubstrands.any((s) => s.id == substrandId) &&
               availableSubstrands.isNotEmpty) {
             substrandId = availableSubstrands.first.id;
@@ -218,12 +221,12 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           final activeSub = availableSubstrands
               .where((s) => s.id == substrandId)
               .firstOrNull;
-          final classSlots = ecs.timetableSlots
+          final classSlots = yearSlots
               .where((s) => s.classroomId == classroomId)
               .toList();
           if (slotId.isNotEmpty &&
               !classSlots.any((s) => s.id == slotId) &&
-              !ecs.timetableSlots.any((s) => s.id == slotId)) {
+              !yearSlots.any((s) => s.id == slotId)) {
             slotId = '';
           }
 
@@ -261,11 +264,11 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                                 setModalState(() {
                                   classroomId = v;
                                   slotId = '';
-                                  final nextStrandIds = ecs.strands
+                                  final nextStrandIds = yearStrands
                                       .where((st) => st.classroomId == v)
                                       .map((st) => st.id)
                                       .toSet();
-                                  final nextSubs = ecs.substrands
+                                  final nextSubs = yearSubstrands
                                       .where((sub) =>
                                           nextStrandIds.contains(sub.strandId))
                                       .toList();
@@ -589,7 +592,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           isSubmitting = true;
                           error = null;
                         });
-                        final sub = ecs.substrands.firstWhere((s) => s.id == substrandId);
+                        final sub = yearSubstrands.firstWhere((s) => s.id == substrandId);
                         final payload = LessonPlanEntity(
                           id: existing?.id ?? 'lp_${DateTime.now().millisecondsSinceEpoch}',
                           teacherId: teacherId,
@@ -600,7 +603,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           timetableSlotId: slotId.isEmpty ? null : slotId,
                           title: cleanTitle,
                           scheduledDate: dateCtrl.text.trim().isEmpty
-                              ? '2026-11-26'
+                              ? '${ecs.activeAcademicYear}-11-26'
                               : dateCtrl.text.trim(),
                           lessonsDelivered: delivered,
                           status: status,
@@ -617,6 +620,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                               splitMultiValueCell(resourcesCtrl.text),
                           assessmentActivity:
                               assessmentActivityCtrl.text.trim(),
+                          academicYear:
+                              existing?.effectiveAcademicYear ?? ecs.activeAcademicYear,
                         ).inheritMissingFromSubstrand(sub);
                         if (existing == null) {
                           await ref.read(schoolEcsProvider.notifier).addLessonPlan(payload);
@@ -652,11 +657,12 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
   Future<void> _openAssignToTimetableDialog(LessonPlanEntity plan) async {
     final ecs = ref.read(schoolEcsProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
+    final yearSlots = ecs.activeYearTimetableSlots;
 
-    var mode = ecs.timetableSlots.isEmpty ? 'create' : 'existing';
+    var mode = yearSlots.isEmpty ? 'create' : 'existing';
     var selectedSlotId = plan.timetableSlotId ?? '';
     if (selectedSlotId.isNotEmpty &&
-        !ecs.timetableSlots.any((s) => s.id == selectedSlotId)) {
+        !yearSlots.any((s) => s.id == selectedSlotId)) {
       selectedSlotId = '';
     }
 
@@ -729,7 +735,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          ...ecs.timetableSlots.map((sl) {
+                          ...yearSlots.map((sl) {
                             final cls = ecs.classrooms
                                 .where((c) => c.id == sl.classroomId)
                                 .firstOrNull;
@@ -1003,6 +1009,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           timeRange: timeRange,
                           room: room,
                           lessonPlanId: plan.id,
+                          academicYear: plan.effectiveAcademicYear,
                         );
                         final err = await notifier.upsertTimetableSlot(
                           newSlot,
@@ -1096,6 +1103,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       learningExperiences: plan.learningExperiences,
       learningResources: plan.learningResources,
       assessmentActivity: plan.assessmentActivity,
+      academicYear: plan.effectiveAcademicYear,
     );
     await ref.read(schoolEcsProvider.notifier).addLessonPlan(duplicate);
     if (!mounted) {
@@ -1154,7 +1162,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final defaultTeacherId =
         user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default';
 
-    final filtered = ecs.lessonPlans.where((lp) {
+    final yearPlans = ecs.activeYearLessonPlans;
+    final filtered = yearPlans.where((lp) {
       if (_classroomFilter != 'ALL' && lp.classroomId != _classroomFilter) {
         return false;
       }
@@ -1165,12 +1174,12 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       return true;
     }).toList();
 
-    final assignedCount = ecs.lessonPlans
+    final assignedCount = yearPlans
         .where((lp) => lp.timetableSlotId?.trim().isNotEmpty ?? false)
         .length;
-    final unassignedCount = ecs.lessonPlans.length - assignedCount;
+    final unassignedCount = yearPlans.length - assignedCount;
     final taughtCount =
-        ecs.lessonPlans.where((lp) => lp.status == LessonStatus.taught).length;
+        yearPlans.where((lp) => lp.status == LessonStatus.taught).length;
 
     return ScholaPageContainer(
       children: [
@@ -1179,9 +1188,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Lesson Plans & Schedule Links',
+          title: 'Lesson Plans & Schedule Links (${ecs.activeAcademicYear})',
           subtitle:
-              'Prepare curriculum lessons, inherit scheme targets, assign timetable periods, and track taught syllabus progress.',
+              'Prepare curriculum lessons for ${ecs.activeAcademicYear}, inherit scheme targets, assign timetable periods, and track taught syllabus progress.',
           actions: [
             OutlinedButton.icon(
               onPressed: () => _loadLessonPlansData(
@@ -1231,7 +1240,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                   width: tileWidth,
                   child: ScholaKpiCard(
                     label: 'Total Registered',
-                    value: '${ecs.lessonPlans.length}',
+                    value: '${yearPlans.length}',
                     icon: Icons.menu_book_outlined,
                     accentColor: p.textPrimary,
                     softBgColor: p.surfaceMuted,
@@ -1285,7 +1294,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                 options: [
                   ScholaSegmentOption(
                     value: 'all',
-                    label: 'All Registered (${ecs.lessonPlans.length})',
+                    label: 'All Registered (${yearPlans.length})',
                   ),
                   ScholaSegmentOption(
                     value: 'unassigned',
@@ -1371,11 +1380,15 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     String defaultTeacherId,
   ) {
     final subj = ecs.subjects.where((s) => s.id == lp.subjectId).firstOrNull;
-    final sub = ecs.substrands.where((s) => s.id == lp.substrandId).firstOrNull;
+    final sub = ecs.activeYearSubstrands
+        .where((s) => s.id == lp.substrandId)
+        .firstOrNull;
     final teacher = ecs.teachers.where((t) => t.id == lp.teacherId).firstOrNull;
     final classroom = ecs.classrooms.where((c) => c.id == lp.classroomId).firstOrNull;
     final slot = (lp.timetableSlotId?.trim().isNotEmpty ?? false)
-        ? ecs.timetableSlots.where((s) => s.id == lp.timetableSlotId).firstOrNull
+        ? ecs.activeYearTimetableSlots
+              .where((s) => s.id == lp.timetableSlotId)
+              .firstOrNull
         : null;
     final isAdmin = role == PortalRole.admin;
     final canEdit = isAdmin || role == PortalRole.teacher;

@@ -174,7 +174,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
       _selectedSubjectId = ecs.subjects.firstOrNull?.id ?? '';
     }
 
-    final classStrands = ecs.strands
+    final classStrands = ecs.activeYearStrands
         .where(
           (s) =>
               s.subjectId == _selectedSubjectId &&
@@ -183,12 +183,14 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         .toList();
     final availableStrands = classStrands.isNotEmpty
         ? classStrands
-        : ecs.strands.where((s) => s.subjectId == _selectedSubjectId).toList();
+        : ecs.activeYearStrands
+            .where((s) => s.subjectId == _selectedSubjectId)
+            .toList();
     if (!availableStrands.any((s) => s.id == _selectedStrandId)) {
       _selectedStrandId = availableStrands.firstOrNull?.id ?? '';
     }
 
-    final availableSubstrands = ecs.substrands
+    final availableSubstrands = ecs.activeYearSubstrands
         .where((sub) => sub.strandId == _selectedStrandId)
         .toList();
     if (!availableSubstrands.any((sub) => sub.id == _selectedSubstrandId)) {
@@ -331,6 +333,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                             return SpreadsheetPreviewSummary(
                               validCount: plan.entries.length,
                               errors: plan.errors,
+                              warnings: plan.warnings,
                               sampleLines: [
                                 for (final e in plan.entries.take(4))
                                   '${e.date} · ${e.learnerId} · ${e.mastery.shortCode} (${e.scorePercent}%)',
@@ -449,13 +452,13 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     final learnerIds = matrixLearners.map((l) => l.id).toSet();
     final currentAssessments = activeSubstrand == null
         ? <AssessmentEntryEntity>[]
-        : ecs.assessments
-              .where(
-                (a) =>
-                    a.substrandId == activeSubstrand.id &&
-                    learnerIds.contains(a.learnerId),
-              )
-              .toList();
+        : ecs.activeYearAssessments
+            .where(
+              (a) =>
+                  a.substrandId == activeSubstrand.id &&
+                  learnerIds.contains(a.learnerId),
+            )
+            .toList();
 
     var exceeding = 0;
     var meeting = 0;
@@ -1722,7 +1725,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     final parentIds = parentLearners.map((l) => l.id).toSet();
     final q = _searchQuery.trim().toLowerCase();
 
-    final entries = ecs.assessments.where((entry) {
+    final entries = ecs.activeYearAssessments.where((entry) {
       if (isParent && !parentIds.contains(entry.learnerId)) {
         return false;
       }
@@ -1747,7 +1750,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
       final subj = ecs.subjects
           .where((s) => s.id == entry.subjectId)
           .firstOrNull;
-      final sub = ecs.substrands
+      final sub = ecs.activeYearSubstrands
           .where((sb) => sb.id == entry.substrandId)
           .firstOrNull;
       return (learner?.name.toLowerCase().contains(q) ?? false) ||
@@ -1887,10 +1890,10 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         if (entries.isEmpty)
           ScholaEmptyState(
             icon: Icons.fact_check_outlined,
-            title: ecs.assessments.isEmpty
+            title: ecs.activeYearAssessments.isEmpty
                 ? 'No assessments recorded yet'
                 : 'No assessment records match filters',
-            message: ecs.assessments.isEmpty
+            message: ecs.activeYearAssessments.isEmpty
                 ? 'Record evaluations from Class Matrix or click Record Assessment above.'
                 : 'Adjust your search query or filter selections to view recorded evaluations.',
             action:
@@ -1921,10 +1924,10 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
             final subject = ecs.subjects
                 .where((s) => s.id == entry.subjectId)
                 .firstOrNull;
-            final strand = ecs.strands
+            final strand = ecs.activeYearStrands
                 .where((st) => st.id == entry.strandId)
                 .firstOrNull;
-            final substrand = ecs.substrands
+            final substrand = ecs.activeYearSubstrands
                 .where((sb) => sb.id == entry.substrandId)
                 .firstOrNull;
 

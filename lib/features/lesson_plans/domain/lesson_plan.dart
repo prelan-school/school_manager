@@ -1,3 +1,4 @@
+import '../../../core/ecs/academic_year.dart';
 import '../../schemes/domain/scheme_nodes.dart';
 
 enum LessonStatus {
@@ -31,6 +32,8 @@ class LessonPlanEntity {
     required this.lessonsDelivered,
     required this.status,
     required this.reflectionNote,
+    this.academicYear,
+    this.gradeLevel,
     this.taughtByTeacherId,
     this.taughtAt,
     this.updatedBy,
@@ -56,10 +59,17 @@ class LessonPlanEntity {
   final int lessonsDelivered;
   final LessonStatus status;
   final String reflectionNote;
+  final String? academicYear;
+  final String? gradeLevel;
   final String? taughtByTeacherId;
   final String? taughtAt;
   final String? updatedBy;
   final String? updatedAt;
+
+  String get effectiveAcademicYear =>
+      (academicYear != null && isValidAcademicYearId(academicYear!))
+          ? academicYear!
+          : inferAcademicYearFromIsoDate(scheduledDate);
 
   /// Rich instructional fields (automatically inherited from SchemeSubstrandEntity when empty)
   final String weekNumber;
@@ -122,6 +132,8 @@ class LessonPlanEntity {
     LessonStatus? status,
     int? lessonsDelivered,
     String? reflectionNote,
+    String? academicYear,
+    String? gradeLevel,
     String? taughtByTeacherId,
     String? taughtAt,
     String? updatedBy,
@@ -148,6 +160,8 @@ class LessonPlanEntity {
       lessonsDelivered: lessonsDelivered ?? this.lessonsDelivered,
       status: status ?? this.status,
       reflectionNote: reflectionNote ?? this.reflectionNote,
+      academicYear: academicYear ?? this.academicYear,
+      gradeLevel: gradeLevel ?? this.gradeLevel,
       taughtByTeacherId: taughtByTeacherId ?? this.taughtByTeacherId,
       taughtAt: taughtAt ?? this.taughtAt,
       updatedBy: updatedBy ?? this.updatedBy,
@@ -174,6 +188,8 @@ class LessonPlanEntity {
   }
 
   factory LessonPlanEntity.fromMap(String id, Map<String, dynamic> map) {
+    final date = map['scheduledDate'] as String? ?? '';
+    final rawYear = map['academicYear'] as String?;
     return LessonPlanEntity(
       id: id,
       teacherId: map['teacherId'] as String? ?? '',
@@ -183,10 +199,14 @@ class LessonPlanEntity {
       substrandId: map['substrandId'] as String? ?? '',
       timetableSlotId: map['timetableSlotId'] as String?,
       title: map['title'] as String? ?? '',
-      scheduledDate: map['scheduledDate'] as String? ?? '',
+      scheduledDate: date,
       lessonsDelivered: (map['lessonsDelivered'] as num?)?.toInt() ?? 0,
       status: LessonStatus.fromKey(map['status'] as String?),
       reflectionNote: map['reflectionNote'] as String? ?? '',
+      academicYear: (rawYear != null && isValidAcademicYearId(rawYear))
+          ? rawYear
+          : inferAcademicYearFromIsoDate(date),
+      gradeLevel: map['gradeLevel'] as String?,
       taughtByTeacherId: map['taughtByTeacherId'] as String?,
       taughtAt: map['taughtAt'] as String?,
       updatedBy: map['updatedBy'] as String?,
@@ -214,6 +234,8 @@ class LessonPlanEntity {
         'lessonsDelivered': lessonsDelivered,
         'status': status.key,
         'reflectionNote': reflectionNote,
+        'academicYear': effectiveAcademicYear,
+        if (gradeLevel != null) 'gradeLevel': gradeLevel,
         'taughtByTeacherId': taughtByTeacherId,
         'taughtAt': taughtAt,
         'updatedBy': updatedBy,

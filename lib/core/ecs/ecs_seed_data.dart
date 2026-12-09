@@ -6,6 +6,7 @@ import '../../features/lesson_plans/domain/lesson_plan.dart';
 import '../../features/schemes/domain/scheme_nodes.dart';
 import '../../features/school_diary/domain/diary_entry.dart';
 import '../../features/timetable/domain/timetable_slot.dart';
+import 'academic_year.dart';
 import 'archived_record.dart';
 import 'audit_log.dart';
 import 'school_entity.dart';
@@ -27,6 +28,8 @@ class SchoolEcsState {
     required this.timetableSlots,
     required this.attendanceRecords,
     required this.schoolEvents,
+    this.academicYears = defaultAcademicYears,
+    this.activeAcademicYear = '2026',
     this.locations = const [],
     this.auditLogs = const [],
     this.archivedSubjects = const [],
@@ -57,6 +60,8 @@ class SchoolEcsState {
   final List<TimetableSlotEntity> timetableSlots;
   final List<AttendanceRecordEntity> attendanceRecords;
   final List<SchoolEventEntity> schoolEvents;
+  final List<AcademicYearEntity> academicYears;
+  final String activeAcademicYear;
   final List<LocationEntity> locations;
   final List<AuditLogEntry> auditLogs;
   final List<ArchivedRecord<SubjectEntity>> archivedSubjects;
@@ -70,6 +75,303 @@ class SchoolEcsState {
   final Set<String> loadedScopes;
   final Set<String> loadingScopes;
   final Map<String, DateTime> lastSyncByScope;
+
+  AcademicYearEntity get activeYearEntity {
+    for (final y in academicYears) {
+      if (y.year == activeAcademicYear) return y;
+    }
+    return AcademicYearEntity(
+      year: activeAcademicYear,
+      label: 'Academic Year $activeAcademicYear',
+      status: AcademicYearStatus.active,
+    );
+  }
+
+  List<SchemeStrandEntity> strandsForYear(
+    String year, {
+    String? gradeLevel,
+    String? classroomId,
+  }) {
+    final targetYear = normalizeAcademicYear(year);
+    final normGrade =
+        gradeLevel != null && gradeLevel.trim().isNotEmpty && gradeLevel != 'ALL'
+            ? normalizeGradeLevel(gradeLevel)
+            : null;
+    final classGradeById = {
+      for (final c in classrooms) c.id: normalizeGradeLevel(c.gradeLevel),
+    };
+    return strands.where((s) {
+      if (s.effectiveAcademicYear != targetYear) return false;
+      if (classroomId != null &&
+          classroomId != 'ALL' &&
+          s.classroomId != classroomId) {
+        return false;
+      }
+      if (normGrade != null) {
+        final sGrade = s.gradeLevel != null && s.gradeLevel!.trim().isNotEmpty
+            ? normalizeGradeLevel(s.gradeLevel!)
+            : (classGradeById[s.classroomId] ?? '');
+        if (sGrade != normGrade) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<SchemeSubstrandEntity> substrandsForYear(
+    String year, {
+    String? gradeLevel,
+    String? classroomId,
+  }) {
+    final targetYear = normalizeAcademicYear(year);
+    final validStrandIds = strandsForYear(
+      targetYear,
+      gradeLevel: gradeLevel,
+      classroomId: classroomId,
+    ).map((s) => s.id).toSet();
+    final hasSegFilter = (gradeLevel != null && gradeLevel != 'ALL') ||
+        (classroomId != null && classroomId != 'ALL');
+    return substrands.where((sub) {
+      if (validStrandIds.contains(sub.strandId)) return true;
+      if (hasSegFilter) return false;
+      return sub.effectiveAcademicYear == targetYear;
+    }).toList();
+  }
+
+  List<DiaryEntryEntity> diaryEntriesForYear(
+    String year, {
+    String? gradeLevel,
+    String? classroomId,
+  }) {
+    final targetYear = normalizeAcademicYear(year);
+    final normGrade =
+        gradeLevel != null && gradeLevel.trim().isNotEmpty && gradeLevel != 'ALL'
+            ? normalizeGradeLevel(gradeLevel)
+            : null;
+    final classGradeById = {
+      for (final c in classrooms) c.id: normalizeGradeLevel(c.gradeLevel),
+    };
+    return diaryEntries.where((d) {
+      if (d.effectiveAcademicYear != targetYear) return false;
+      if (classroomId != null &&
+          classroomId != 'ALL' &&
+          d.classroomId != classroomId) {
+        return false;
+      }
+      if (normGrade != null) {
+        final dGrade = d.gradeLevel != null && d.gradeLevel!.trim().isNotEmpty
+            ? normalizeGradeLevel(d.gradeLevel!)
+            : (classGradeById[d.classroomId] ?? '');
+        if (dGrade != normGrade) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<AssessmentEntryEntity> assessmentsForYear(
+    String year, {
+    String? gradeLevel,
+    String? classroomId,
+  }) {
+    final targetYear = normalizeAcademicYear(year);
+    final normGrade =
+        gradeLevel != null && gradeLevel.trim().isNotEmpty && gradeLevel != 'ALL'
+            ? normalizeGradeLevel(gradeLevel)
+            : null;
+    final classGradeById = {
+      for (final c in classrooms) c.id: normalizeGradeLevel(c.gradeLevel),
+    };
+    final learnerClassById = {
+      for (final l in learners) l.id: l.classroomId,
+    };
+    return assessments.where((a) {
+      if (a.effectiveAcademicYear != targetYear) return false;
+      final effectiveCls = a.classroomId ?? learnerClassById[a.learnerId];
+      if (classroomId != null &&
+          classroomId != 'ALL' &&
+          effectiveCls != classroomId) {
+        return false;
+      }
+      if (normGrade != null) {
+        final aGrade = a.gradeLevel != null && a.gradeLevel!.trim().isNotEmpty
+            ? normalizeGradeLevel(a.gradeLevel!)
+            : (effectiveCls != null ? (classGradeById[effectiveCls] ?? '') : '');
+        if (aGrade != normGrade) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<LessonPlanEntity> lessonPlansForYear(
+    String year, {
+    String? gradeLevel,
+    String? classroomId,
+  }) {
+    final targetYear = normalizeAcademicYear(year);
+    final normGrade =
+        gradeLevel != null && gradeLevel.trim().isNotEmpty && gradeLevel != 'ALL'
+            ? normalizeGradeLevel(gradeLevel)
+            : null;
+    final classGradeById = {
+      for (final c in classrooms) c.id: normalizeGradeLevel(c.gradeLevel),
+    };
+    return lessonPlans.where((lp) {
+      if (lp.effectiveAcademicYear != targetYear) return false;
+      if (classroomId != null &&
+          classroomId != 'ALL' &&
+          lp.classroomId != classroomId) {
+        return false;
+      }
+      if (normGrade != null) {
+        final lpGrade = lp.gradeLevel != null && lp.gradeLevel!.trim().isNotEmpty
+            ? normalizeGradeLevel(lp.gradeLevel!)
+            : (classGradeById[lp.classroomId] ?? '');
+        if (lpGrade != normGrade) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<AttendanceRecordEntity> attendanceRecordsForYear(
+    String year, {
+    String? gradeLevel,
+    String? classroomId,
+  }) {
+    final targetYear = normalizeAcademicYear(year);
+    final normGrade =
+        gradeLevel != null && gradeLevel.trim().isNotEmpty && gradeLevel != 'ALL'
+            ? normalizeGradeLevel(gradeLevel)
+            : null;
+    final classGradeById = {
+      for (final c in classrooms) c.id: normalizeGradeLevel(c.gradeLevel),
+    };
+    return attendanceRecords.where((r) {
+      if (r.effectiveAcademicYear != targetYear) return false;
+      if (classroomId != null &&
+          classroomId != 'ALL' &&
+          r.classroomId != classroomId) {
+        return false;
+      }
+      if (normGrade != null) {
+        final rGrade = r.gradeLevel != null && r.gradeLevel!.trim().isNotEmpty
+            ? normalizeGradeLevel(r.gradeLevel!)
+            : (classGradeById[r.classroomId] ?? '');
+        if (rGrade != normGrade) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<TimetableSlotEntity> timetableSlotsForYear(
+    String year, {
+    String? gradeLevel,
+    String? classroomId,
+  }) {
+    final targetYear = normalizeAcademicYear(year);
+    final normGrade =
+        gradeLevel != null && gradeLevel.trim().isNotEmpty && gradeLevel != 'ALL'
+            ? normalizeGradeLevel(gradeLevel)
+            : null;
+    final classGradeById = {
+      for (final c in classrooms) c.id: normalizeGradeLevel(c.gradeLevel),
+    };
+    return timetableSlots.where((s) {
+      if (s.effectiveAcademicYear != targetYear) return false;
+      if (classroomId != null &&
+          classroomId != 'ALL' &&
+          s.classroomId != classroomId) {
+        return false;
+      }
+      if (normGrade != null) {
+        final sGrade = s.gradeLevel != null && s.gradeLevel!.trim().isNotEmpty
+            ? normalizeGradeLevel(s.gradeLevel!)
+            : (classGradeById[s.classroomId] ?? '');
+        if (sGrade != normGrade) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<SchoolEventEntity> schoolEventsForYear(
+    String year, {
+    String? gradeLevel,
+    String? classroomId,
+  }) {
+    final targetYear = normalizeAcademicYear(year);
+    final normGrade =
+        gradeLevel != null && gradeLevel.trim().isNotEmpty && gradeLevel != 'ALL'
+            ? normalizeGradeLevel(gradeLevel)
+            : null;
+    final classGradeById = {
+      for (final c in classrooms) c.id: normalizeGradeLevel(c.gradeLevel),
+    };
+    return schoolEvents.where((e) {
+      if (e.effectiveAcademicYear != targetYear) return false;
+      if (classroomId != null &&
+          classroomId != 'ALL' &&
+          e.classroomId != classroomId) {
+        return false;
+      }
+      if (normGrade != null) {
+        final eGrade = e.gradeLevel != null && e.gradeLevel!.trim().isNotEmpty
+            ? normalizeGradeLevel(e.gradeLevel!)
+            : (e.classroomId != null ? (classGradeById[e.classroomId!] ?? '') : '');
+        if (eGrade != normGrade) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<AuditLogEntry> auditLogsForYear(
+    String year, {
+    String? gradeLevel,
+    String? classroomId,
+  }) {
+    final targetYear = normalizeAcademicYear(year);
+    final normGrade =
+        gradeLevel != null && gradeLevel.trim().isNotEmpty && gradeLevel != 'ALL'
+            ? normalizeGradeLevel(gradeLevel)
+            : null;
+    final classGradeById = {
+      for (final c in classrooms) c.id: normalizeGradeLevel(c.gradeLevel),
+    };
+    return auditLogs.where((log) {
+      if (log.effectiveAcademicYear != targetYear) return false;
+      if (classroomId != null &&
+          classroomId != 'ALL' &&
+          log.classroomId != classroomId) {
+        return false;
+      }
+      if (normGrade != null) {
+        final lGrade =
+            log.gradeLevel != null && log.gradeLevel!.trim().isNotEmpty
+                ? normalizeGradeLevel(log.gradeLevel!)
+                : (log.classroomId != null
+                    ? (classGradeById[log.classroomId!] ?? '')
+                    : '');
+        if (lGrade != normGrade) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<SchemeStrandEntity> get activeYearStrands =>
+      strandsForYear(activeAcademicYear);
+  List<SchemeSubstrandEntity> get activeYearSubstrands =>
+      substrandsForYear(activeAcademicYear);
+  List<DiaryEntryEntity> get activeYearDiaryEntries =>
+      diaryEntriesForYear(activeAcademicYear);
+  List<AssessmentEntryEntity> get activeYearAssessments =>
+      assessmentsForYear(activeAcademicYear);
+  List<LessonPlanEntity> get activeYearLessonPlans =>
+      lessonPlansForYear(activeAcademicYear);
+  List<TimetableSlotEntity> get activeYearTimetableSlots =>
+      timetableSlotsForYear(activeAcademicYear);
+  List<AttendanceRecordEntity> get activeYearAttendanceRecords =>
+      attendanceRecordsForYear(activeAcademicYear);
+  List<SchoolEventEntity> get activeYearSchoolEvents =>
+      schoolEventsForYear(activeAcademicYear);
+  List<AuditLogEntry> get activeYearAuditLogs =>
+      auditLogsForYear(activeAcademicYear);
 
   int get totalArchivedCount =>
       archivedSubjects.length +
@@ -98,6 +400,8 @@ class SchoolEcsState {
     List<TimetableSlotEntity>? timetableSlots,
     List<AttendanceRecordEntity>? attendanceRecords,
     List<SchoolEventEntity>? schoolEvents,
+    List<AcademicYearEntity>? academicYears,
+    String? activeAcademicYear,
     List<LocationEntity>? locations,
     List<AuditLogEntry>? auditLogs,
     List<ArchivedRecord<SubjectEntity>>? archivedSubjects,
@@ -129,6 +433,8 @@ class SchoolEcsState {
       timetableSlots: timetableSlots ?? this.timetableSlots,
       attendanceRecords: attendanceRecords ?? this.attendanceRecords,
       schoolEvents: schoolEvents ?? this.schoolEvents,
+      academicYears: academicYears ?? this.academicYears,
+      activeAcademicYear: activeAcademicYear ?? this.activeAcademicYear,
       locations: locations ?? this.locations,
       auditLogs: auditLogs ?? this.auditLogs,
       archivedSubjects: archivedSubjects ?? this.archivedSubjects,
@@ -162,6 +468,8 @@ const emptySchoolEcsState = SchoolEcsState(
   timetableSlots: [],
   attendanceRecords: [],
   schoolEvents: [],
+  academicYears: defaultAcademicYears,
+  activeAcademicYear: '2026',
   locations: [],
   auditLogs: [],
   isLiveSynced: false,
@@ -172,6 +480,8 @@ const emptySchoolEcsState = SchoolEcsState(
 );
 
 final initialSchoolEcsState = SchoolEcsState(
+  academicYears: defaultAcademicYears,
+  activeAcademicYear: '2026',
   subjects: const [
     SubjectEntity(id: 'sub_math', code: 'MATH', name: 'Mathematics'),
     SubjectEntity(id: 'sub_sci', code: 'SCI', name: 'Integrated Science'),
@@ -425,6 +735,8 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Fractions, Decimals & Proportional Reasoning',
       term: 'Term 1',
       createdByTeacherId: 'tch_amara',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
     ),
     SchemeStrandEntity(
       id: 'str_s1',
@@ -434,6 +746,8 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Living Systems & Plant Nutrition',
       term: 'Term 1',
       createdByTeacherId: 'tch_amara',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
     ),
     SchemeStrandEntity(
       id: 'str_e1',
@@ -443,6 +757,8 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Comprehension & Structured Argument',
       term: 'Term 1',
       createdByTeacherId: 'tch_david',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
     ),
     SchemeStrandEntity(
       id: 'str_m2',
@@ -452,6 +768,8 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Scale Factors, Ratios & Geometric Measure',
       term: 'Term 1',
       createdByTeacherId: 'tch_david',
+      academicYear: '2026',
+      gradeLevel: 'Grade 6',
     ),
     SchemeStrandEntity(
       id: 'str_e2',
@@ -461,6 +779,19 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Comparative Expository & Analytical Writing',
       term: 'Term 1',
       createdByTeacherId: 'tch_david',
+      academicYear: '2026',
+      gradeLevel: 'Grade 6',
+    ),
+    SchemeStrandEntity(
+      id: 'str_2027_m1',
+      classroomId: 'cls_5a',
+      subjectId: 'sub_math',
+      code: 'STR-2027-M1',
+      title: 'Whole Numbers, Place Value & Fraction Bridge',
+      term: 'Term 1',
+      createdByTeacherId: 'tch_amara',
+      academicYear: '2027',
+      gradeLevel: 'Grade 5',
     ),
   ],
   substrands: const [
@@ -472,6 +803,9 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Equivalent Fractions & Decimals',
       learningOutcome: 'Convert between fractions, decimals, and visual area models accurately.',
       targetLessons: 6,
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
+      weekLabel: 'Weeks 1-2',
     ),
     SchemeSubstrandEntity(
       id: 'sub_m1_2',
@@ -481,6 +815,9 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Comparing Ratios in Word Problems',
       learningOutcome: 'Solve two-step ratio word problems using bar models.',
       targetLessons: 4,
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
+      weekLabel: 'Weeks 3-4',
     ),
     SchemeSubstrandEntity(
       id: 'sub_s1_1',
@@ -490,6 +827,9 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Photosynthesis & Leaf Structures',
       learningOutcome: 'Explain chlorophyll role and starch test evidence in green leaves.',
       targetLessons: 5,
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
+      weekLabel: 'Weeks 1-2',
     ),
     SchemeSubstrandEntity(
       id: 'sub_e1_1',
@@ -499,6 +839,9 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Evidence-Based Claim Writing',
       learningOutcome: 'Construct topic paragraphs supported by two textual citations.',
       targetLessons: 4,
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
+      weekLabel: 'Weeks 1-2',
     ),
     SchemeSubstrandEntity(
       id: 'sub_m2_1',
@@ -508,6 +851,9 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Scale Drawings & Ratio Modeling',
       learningOutcome: 'Apply multi-step ratio bar models and architectural scale factors.',
       targetLessons: 4,
+      academicYear: '2026',
+      gradeLevel: 'Grade 6',
+      weekLabel: 'Weeks 1-2',
     ),
     SchemeSubstrandEntity(
       id: 'sub_e2_1',
@@ -517,6 +863,21 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Comparative Textual Analysis',
       learningOutcome: 'Synthesize primary source quotes across two nonfiction texts.',
       targetLessons: 4,
+      academicYear: '2026',
+      gradeLevel: 'Grade 6',
+      weekLabel: 'Weeks 2-3',
+    ),
+    SchemeSubstrandEntity(
+      id: 'sub_2027_m1_1',
+      strandId: 'str_2027_m1',
+      subjectId: 'sub_math',
+      code: '1.1',
+      title: 'Place Value & Estimation Fluency',
+      learningOutcome: 'Round and decompose numbers up to 1,000,000 in multi-step tasks.',
+      targetLessons: 5,
+      academicYear: '2027',
+      gradeLevel: 'Grade 5',
+      weekLabel: 'Weeks 1-2',
     ),
   ],
   diaryEntries: const [
@@ -526,6 +887,8 @@ final initialSchoolEcsState = SchoolEcsState(
       classroomId: 'cls_5a',
       teacherId: 'tch_amara',
       date: '2026-11-25',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       subjectId: 'sub_math',
       strandId: 'str_m1',
       substrandId: 'sub_m1_1',
@@ -549,6 +912,8 @@ final initialSchoolEcsState = SchoolEcsState(
       classroomId: 'cls_5a',
       teacherId: 'tch_david',
       date: '2026-11-25',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       subjectId: 'sub_eng',
       strandId: 'str_e1',
       substrandId: 'sub_e1_1',
@@ -570,6 +935,8 @@ final initialSchoolEcsState = SchoolEcsState(
       classroomId: 'cls_5a',
       teacherId: 'tch_amara',
       date: '2026-11-25',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       subjectId: 'sub_sci',
       strandId: 'str_s1',
       substrandId: 'sub_s1_1',
@@ -591,6 +958,8 @@ final initialSchoolEcsState = SchoolEcsState(
       classroomId: 'cls_6b',
       teacherId: 'tch_david',
       date: '2026-11-24',
+      academicYear: '2026',
+      gradeLevel: 'Grade 6',
       subjectId: 'sub_eng',
       strandId: 'str_e2',
       substrandId: 'sub_e2_1',
@@ -614,6 +983,8 @@ final initialSchoolEcsState = SchoolEcsState(
       classroomId: 'cls_5a',
       teacherId: 'tch_amara',
       date: '2025-10-14',
+      academicYear: '2025',
+      gradeLevel: 'Grade 5',
       subjectId: 'sub_math',
       strandId: 'str_m1',
       substrandId: 'sub_m1_1',
@@ -644,6 +1015,9 @@ final initialSchoolEcsState = SchoolEcsState(
       mastery: MasteryLevel.exceeding,
       scorePercent: 92,
       performanceComment: 'Fluent conversion between improper fractions and decimals; explains visual models clearly.',
+      academicYear: '2026',
+      classroomId: 'cls_5a',
+      gradeLevel: 'Grade 5',
       customFields: {'intervention_plan': 'Enrichment Challenge'},
     ),
     AssessmentEntryEntity(
@@ -657,6 +1031,9 @@ final initialSchoolEcsState = SchoolEcsState(
       mastery: MasteryLevel.meeting,
       scorePercent: 84,
       performanceComment: 'Accurately recorded iodine starch test color changes.',
+      academicYear: '2026',
+      classroomId: 'cls_5a',
+      gradeLevel: 'Grade 5',
       customFields: {'intervention_plan': 'On-Track Practice'},
     ),
     AssessmentEntryEntity(
@@ -670,6 +1047,9 @@ final initialSchoolEcsState = SchoolEcsState(
       mastery: MasteryLevel.meeting,
       scorePercent: 78,
       performanceComment: 'Solid Year-entry baseline on unit fractions; ready for decimal equivalence.',
+      academicYear: '2025',
+      classroomId: 'cls_5a',
+      gradeLevel: 'Grade 5',
       customFields: {'intervention_plan': 'On-Track Practice'},
     ),
     AssessmentEntryEntity(
@@ -683,6 +1063,9 @@ final initialSchoolEcsState = SchoolEcsState(
       mastery: MasteryLevel.approaching,
       scorePercent: 68,
       performanceComment: 'Understands halves and quarters well; needs guided practice with hundredths.',
+      academicYear: '2026',
+      classroomId: 'cls_5a',
+      gradeLevel: 'Grade 5',
       customFields: {'intervention_plan': 'Small-Group Tutoring'},
     ),
     AssessmentEntryEntity(
@@ -696,6 +1079,9 @@ final initialSchoolEcsState = SchoolEcsState(
       mastery: MasteryLevel.meeting,
       scorePercent: 81,
       performanceComment: 'Clear topic sentences backed by relevant narrative citations.',
+      academicYear: '2026',
+      classroomId: 'cls_5a',
+      gradeLevel: 'Grade 5',
       customFields: {'intervention_plan': 'On-Track Practice'},
     ),
     AssessmentEntryEntity(
@@ -709,6 +1095,9 @@ final initialSchoolEcsState = SchoolEcsState(
       mastery: MasteryLevel.exceeding,
       scorePercent: 90,
       performanceComment: 'Cohesive structured argument comparing two primary excerpts.',
+      academicYear: '2026',
+      classroomId: 'cls_6b',
+      gradeLevel: 'Grade 6',
       customFields: {'intervention_plan': 'Enrichment Challenge'},
     ),
     AssessmentEntryEntity(
@@ -722,6 +1111,9 @@ final initialSchoolEcsState = SchoolEcsState(
       mastery: MasteryLevel.meeting,
       scorePercent: 79,
       performanceComment: 'Applies multi-step scale factors accurately in proportional tasks.',
+      academicYear: '2026',
+      classroomId: 'cls_6b',
+      gradeLevel: 'Grade 6',
       customFields: {'intervention_plan': 'On-Track Practice'},
     ),
   ],
@@ -739,6 +1131,8 @@ final initialSchoolEcsState = SchoolEcsState(
       lessonsDelivered: 4,
       status: LessonStatus.taught,
       reflectionNote: 'Completed visual manipulatives; 85% of class solved exit ticket.',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       taughtByTeacherId: 'tch_amara',
       taughtAt: '2026-11-24T08:45:00',
       updatedBy: 'Amara Okafor',
@@ -757,6 +1151,8 @@ final initialSchoolEcsState = SchoolEcsState(
       lessonsDelivered: 1,
       status: LessonStatus.inProgress,
       reflectionNote: 'First guided block taught; second practice period scheduled.',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       taughtByTeacherId: 'tch_amara',
       taughtAt: '2026-11-26T08:45:00',
       updatedBy: 'Amara Okafor',
@@ -775,6 +1171,8 @@ final initialSchoolEcsState = SchoolEcsState(
       lessonsDelivered: 3,
       status: LessonStatus.taught,
       reflectionNote: 'All 4 lab tables observed dark-blue positive starch reaction.',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       taughtByTeacherId: 'tch_amara',
       taughtAt: '2026-11-24T09:35:00',
       updatedBy: 'Amara Okafor',
@@ -793,6 +1191,8 @@ final initialSchoolEcsState = SchoolEcsState(
       lessonsDelivered: 0,
       status: LessonStatus.planned,
       reflectionNote: 'Prepared excerpt cards from term reader.',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       updatedBy: 'David Kamau',
       updatedAt: '2026-11-25T14:15:00',
     ),
@@ -808,6 +1208,8 @@ final initialSchoolEcsState = SchoolEcsState(
       lessonsDelivered: 0,
       status: LessonStatus.planned,
       reflectionNote: 'Ready in registry to assign onto Grade 6B or Weekend Clinic timetable.',
+      academicYear: '2026',
+      gradeLevel: 'Grade 6',
       updatedBy: 'David Kamau',
       updatedAt: '2026-11-25T15:00:00',
     ),
@@ -823,6 +1225,8 @@ final initialSchoolEcsState = SchoolEcsState(
       timeRange: '08:00 - 08:45',
       room: 'B2-04',
       lessonPlanId: 'lp_01',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
     ),
     TimetableSlotEntity(
       id: 'slot_mon_2',
@@ -834,6 +1238,8 @@ final initialSchoolEcsState = SchoolEcsState(
       timeRange: '08:50 - 09:35',
       room: 'Lab 1',
       lessonPlanId: 'lp_03',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
     ),
     TimetableSlotEntity(
       id: 'slot_tue_1',
@@ -845,6 +1251,8 @@ final initialSchoolEcsState = SchoolEcsState(
       timeRange: '08:00 - 08:45',
       room: 'B2-04',
       lessonPlanId: 'lp_04',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
     ),
     TimetableSlotEntity(
       id: 'slot_wed_1',
@@ -856,6 +1264,8 @@ final initialSchoolEcsState = SchoolEcsState(
       timeRange: '08:00 - 08:45',
       room: 'B2-04',
       lessonPlanId: 'lp_02',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
     ),
     TimetableSlotEntity(
       id: 'slot_thu_2',
@@ -866,6 +1276,8 @@ final initialSchoolEcsState = SchoolEcsState(
       period: 2,
       timeRange: '08:50 - 09:35',
       room: 'Lab 1',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
     ),
     TimetableSlotEntity(
       id: 'slot_fri_1',
@@ -876,6 +1288,8 @@ final initialSchoolEcsState = SchoolEcsState(
       period: 1,
       timeRange: '08:00 - 08:45',
       room: 'B2-04',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
     ),
   ],
   attendanceRecords: const [
@@ -887,6 +1301,8 @@ final initialSchoolEcsState = SchoolEcsState(
       date: '2026-11-25',
       status: AttendanceStatus.present,
       remark: 'Arrived 07:45 AM.',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       customFields: {'uniform_compliant': true},
     ),
     AttendanceRecordEntity(
@@ -897,6 +1313,8 @@ final initialSchoolEcsState = SchoolEcsState(
       date: '2025-09-08',
       status: AttendanceStatus.present,
       remark: 'First full week orientation.',
+      academicYear: '2025',
+      gradeLevel: 'Grade 5',
       customFields: {'uniform_compliant': true},
     ),
     AttendanceRecordEntity(
@@ -907,6 +1325,8 @@ final initialSchoolEcsState = SchoolEcsState(
       date: '2026-11-25',
       status: AttendanceStatus.late,
       remark: 'Bus route delay (10 mins).',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       customFields: {'uniform_compliant': true},
     ),
     AttendanceRecordEntity(
@@ -917,16 +1337,37 @@ final initialSchoolEcsState = SchoolEcsState(
       date: '2026-11-25',
       status: AttendanceStatus.present,
       remark: '',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       customFields: {'uniform_compliant': false},
     ),
   ],
   schoolEvents: const [
+    SchoolEventEntity(
+      id: 'evt_2027_01',
+      date: '2027-01-12',
+      title: '2027 Term 1 Opening Assembly & Staffing Readiness',
+      description: 'Opening assembly, scheme verification, and classroom orientation.',
+      kind: 'event',
+      academicYear: '2027',
+    ),
+    SchoolEventEntity(
+      id: 'evt_2027_02',
+      date: '2027-02-05',
+      title: 'Grade 5 Parent-Teacher Curriculum Briefing',
+      description: 'Overview of 2027 Term 1 CBE strands and homework routines.',
+      kind: 'meeting',
+      classroomId: 'cls_5a',
+      academicYear: '2027',
+      gradeLevel: 'Grade 5',
+    ),
     SchoolEventEntity(
       id: 'evt_01',
       date: '2026-11-28',
       title: 'National Science & Innovation Fair',
       description: 'Exhibition of Grade 5 & 6 project prototypes and lab reports.',
       kind: 'event',
+      academicYear: '2026',
     ),
     SchoolEventEntity(
       id: 'evt_02',
@@ -934,6 +1375,7 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'World AIDS Awareness Assembly',
       description: 'Morning school assembly and civic awareness session.',
       kind: 'holiday',
+      academicYear: '2026',
     ),
     SchoolEventEntity(
       id: 'evt_03',
@@ -941,6 +1383,7 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Term 1 Final Assessments Begin',
       description: 'Scheduled mastery assessments across Mathematics and Science.',
       kind: 'exam',
+      academicYear: '2026',
     ),
     SchoolEventEntity(
       id: 'evt_04',
@@ -948,6 +1391,7 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Jamhuri Day National Holiday',
       description: 'National public holiday celebrating republic day.',
       kind: 'holiday',
+      academicYear: '2026',
     ),
     SchoolEventEntity(
       id: 'evt_05',
@@ -955,9 +1399,41 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Closing Day & Report Card Distribution',
       description: 'End of term ceremony, portfolio handover, and vacation kickoff.',
       kind: 'event',
+      academicYear: '2026',
     ),
   ],
   auditLogs: const [
+    AuditLogEntry(
+      id: 'aud_2027_01',
+      timestamp: '2027-01-08T09:15:00',
+      actorId: 'demo_admin',
+      actorName: 'Default Admin',
+      actorRole: 'admin',
+      action: 'created',
+      entityType: 'academic_year',
+      entityId: '2027',
+      targetLabel: 'Academic Year 2027 Rollover Plan',
+      detail: 'Initialized 2027 planning partition with Grade 5 and Grade 6 scheme templates',
+      academicYear: '2027',
+      gradeLevel: 'Grade 5',
+      classroomId: 'cls_5a',
+    ),
+    AuditLogEntry(
+      id: 'aud_2027_02',
+      timestamp: '2027-01-09T10:30:00',
+      actorId: 'tch_amara',
+      actorName: 'Amara Okafor',
+      actorRole: 'teacher',
+      action: 'created',
+      entityType: 'scheme_strand',
+      entityId: 'str_2027_m1',
+      targetLabel: 'STR-2027-M1: Whole Numbers, Place Value & Fraction Bridge',
+      detail: 'Prepared 2027 Term 1 Mathematics starter strand for Grade 5A — Acacia',
+      academicYear: '2027',
+      gradeLevel: 'Grade 5',
+      classroomId: 'cls_5a',
+      teacherId: 'tch_amara',
+    ),
     AuditLogEntry(
       id: 'aud_01',
       timestamp: '2026-11-26T08:50:00',
@@ -969,6 +1445,8 @@ final initialSchoolEcsState = SchoolEcsState(
       entityId: 'lp_02',
       targetLabel: 'Bar Models for Two-Quantity Ratios',
       detail: 'Marked In Progress (1 period delivered) in Grade 5A — Acacia',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       classroomId: 'cls_5a',
       teacherId: 'tch_amara',
     ),
@@ -983,6 +1461,8 @@ final initialSchoolEcsState = SchoolEcsState(
       entityId: 'dry_01',
       targetLabel: 'Zuri Mwangi · Diary 2026-11-25',
       detail: 'Parent acknowledged Fraction Equivalence homework entry',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       classroomId: 'cls_5a',
       learnerId: 'lrn_01',
     ),
@@ -997,6 +1477,8 @@ final initialSchoolEcsState = SchoolEcsState(
       entityId: 'att_03',
       targetLabel: 'Liam Mensah · Morning Register',
       detail: 'Logged Late status (Bus route delay, Uniform Compliant)',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       classroomId: 'cls_5a',
       teacherId: 'tch_amara',
       learnerId: 'lrn_02',
@@ -1012,6 +1494,8 @@ final initialSchoolEcsState = SchoolEcsState(
       entityId: 'ass_06',
       targetLabel: 'Maya Mwangi · English Literacy',
       detail: 'Recorded Exceeding (90%) in Substrand 3.1',
+      academicYear: '2026',
+      gradeLevel: 'Grade 6',
       classroomId: 'cls_6b',
       teacherId: 'tch_david',
       learnerId: 'lrn_04',
@@ -1027,6 +1511,8 @@ final initialSchoolEcsState = SchoolEcsState(
       entityId: 'lp_03',
       targetLabel: 'Starch Test Lab Investigation',
       detail: 'Marked Taught (3 periods delivered) in Grade 5A — Acacia',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       classroomId: 'cls_5a',
       teacherId: 'tch_amara',
     ),
@@ -1041,6 +1527,8 @@ final initialSchoolEcsState = SchoolEcsState(
       entityId: 'lp_01',
       targetLabel: 'Fraction Walls & Tenths Number Lines',
       detail: 'Marked Taught (4 periods delivered) in Grade 5A — Acacia',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       classroomId: 'cls_5a',
       teacherId: 'tch_amara',
     ),
@@ -1055,6 +1543,8 @@ final initialSchoolEcsState = SchoolEcsState(
       entityId: 'cls_6b',
       targetLabel: 'Grade 6B — Baobab',
       detail: 'Assigned David Kamau as Class Teacher for Room B2-08',
+      academicYear: '2026',
+      gradeLevel: 'Grade 6',
       classroomId: 'cls_6b',
       teacherId: 'tch_david',
     ),
@@ -1069,8 +1559,27 @@ final initialSchoolEcsState = SchoolEcsState(
       entityId: 'cls_5a',
       targetLabel: 'Grade 5A — Acacia',
       detail: 'Assigned Amara Okafor as Class Teacher for Room B2-04',
+      academicYear: '2026',
+      gradeLevel: 'Grade 5',
       classroomId: 'cls_5a',
       teacherId: 'tch_amara',
+    ),
+    AuditLogEntry(
+      id: 'aud_2025_01',
+      timestamp: '2025-11-18T11:20:00',
+      actorId: 'tch_amara',
+      actorName: 'Amara Okafor',
+      actorRole: 'teacher',
+      action: 'recorded',
+      entityType: 'assessment_entry',
+      entityId: 'ass_03',
+      targetLabel: 'Zuri Mwangi · Mathematics Baseline',
+      detail: 'Recorded 2025 Year-entry fraction baseline (Meeting · 78%)',
+      academicYear: '2025',
+      gradeLevel: 'Grade 5',
+      classroomId: 'cls_5a',
+      teacherId: 'tch_amara',
+      learnerId: 'lrn_01',
     ),
   ],
 );

@@ -17,7 +17,7 @@ class ClassRegisterPage extends ConsumerStatefulWidget {
 
 class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
     with BusyActionMixin {
-  final String _date = '2026-11-25';
+  final String _monthDay = '11-25';
   String _classroomId = 'cls_5a';
 
   @override
@@ -51,6 +51,8 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final ecs = ref.watch(schoolEcsProvider);
+    final activeDate = '${ecs.activeAcademicYear}-$_monthDay';
+    final yearAttendance = ecs.activeYearAttendanceRecords;
     final canEdit = role == PortalRole.admin || role == PortalRole.teacher;
     final teacherId =
         user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default';
@@ -79,8 +81,8 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
     var absentCount = 0;
     var excusedCount = 0;
     for (final l in learners) {
-      final rec = ecs.attendanceRecords
-          .where((r) => r.learnerId == l.id && r.date == _date)
+      final rec = yearAttendance
+          .where((r) => r.learnerId == l.id && r.date == activeDate)
           .firstOrNull;
       final st = rec?.status ?? AttendanceStatus.present;
       switch (st) {
@@ -104,8 +106,8 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
         ScholaSectionHeader(
           title: 'Class Register',
           subtitle: role == PortalRole.parent
-              ? 'Child attendance history (staff uniform checks hidden).'
-              : 'Roll call for $_date. Tap a learner name to open their longitudinal profile.',
+              ? 'Child attendance history for ${ecs.activeAcademicYear} (staff uniform checks hidden).'
+              : 'Roll call for $activeDate (${ecs.activeAcademicYear}). Tap a learner name to open their longitudinal profile.',
           actions: [
             if (role != PortalRole.parent) ...[
               ConstrainedBox(
@@ -146,7 +148,8 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                                 .copyClassroomAttendanceFromDate(
                                   classroomId: effectiveClassroomId,
                                   teacherId: teacherId,
-                                  toDate: _date,
+                                  toDate: activeDate,
+                                  academicYear: ecs.activeAcademicYear,
                                 );
                             if (!context.mounted) {
                               return;
@@ -178,7 +181,8 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                                 .markClassroomAllPresent(
                                   classroomId: effectiveClassroomId,
                                   teacherId: teacherId,
-                                  date: _date,
+                                  date: activeDate,
+                                  academicYear: ecs.activeAcademicYear,
                                 );
                             if (!context.mounted) {
                               return;
@@ -187,7 +191,7 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                               context,
                               kind: ActionFeedbackKind.success,
                               message:
-                                  'Marked $count learners Present for $_date.',
+                                  'Marked $count learners Present for $activeDate.',
                             );
                           }),
                   icon: const Icon(Icons.done_all, size: 16),
@@ -207,7 +211,7 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
             runSpacing: 8,
             children: [
               Text(
-                'Roll Call Summary · $_date (${learners.length} learners)',
+                'Roll Call Summary · $activeDate (${learners.length} learners)',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -266,8 +270,8 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
           )
         else
           ...learners.map((learner) {
-            final rec = ecs.attendanceRecords
-                .where((r) => r.learnerId == learner.id && r.date == _date)
+            final rec = yearAttendance
+                .where((r) => r.learnerId == learner.id && r.date == activeDate)
                 .firstOrNull;
             final status = rec?.status ?? AttendanceStatus.present;
             final uniformOk =
@@ -344,11 +348,13 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                                       .read(schoolEcsProvider.notifier)
                                       .upsertAttendance(
                                         AttendanceRecordEntity(
-                                          id: rec?.id ?? 'att_${learner.id}_$_date',
+                                          id: rec?.id ??
+                                              'att_${learner.id}_$activeDate',
                                           learnerId: learner.id,
                                           classroomId: learner.classroomId,
                                           teacherId: teacherId,
-                                          date: _date,
+                                          date: activeDate,
+                                          academicYear: ecs.activeAcademicYear,
                                           status: st,
                                           remark: rec?.remark ??
                                               'Updated via Class Register.',
@@ -363,7 +369,7 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                                     context,
                                     kind: ActionFeedbackKind.success,
                                     message:
-                                        '${learner.name} marked ${st.label} for $_date.',
+                                        '${learner.name} marked ${st.label} for $activeDate.',
                                   );
                                 }),
                         options: AttendanceStatus.values

@@ -38,14 +38,14 @@ Future<void> showAssessmentEntryDialog({
       state.subjects.first.id;
   var selectedStrandId = existingEntry?.strandId ??
       initialStrandId ??
-      state.strands
+      state.activeYearStrands
           .where((s) => s.subjectId == selectedSubjectId)
           .firstOrNull
           ?.id ??
       '';
   var selectedSubstrandId = existingEntry?.substrandId ??
       initialSubstrandId ??
-      state.substrands
+      state.activeYearSubstrands
           .where((sub) => sub.strandId == selectedStrandId)
           .firstOrNull
           ?.id ??
@@ -80,7 +80,7 @@ Future<void> showAssessmentEntryDialog({
           final learner = state.learners
               .where((l) => l.id == selectedLearnerId)
               .firstOrNull;
-          final classStrands = state.strands
+          final classStrands = state.activeYearStrands
               .where(
                 (s) =>
                     s.subjectId == selectedSubjectId &&
@@ -89,13 +89,13 @@ Future<void> showAssessmentEntryDialog({
               .toList();
           final strands = classStrands.isNotEmpty
               ? classStrands
-              : state.strands
+              : state.activeYearStrands
                   .where((s) => s.subjectId == selectedSubjectId)
                   .toList();
           if (!strands.any((s) => s.id == selectedStrandId)) {
             selectedStrandId = strands.firstOrNull?.id ?? '';
           }
-          final substrands = state.substrands
+          final substrands = state.activeYearSubstrands
               .where((sub) => sub.strandId == selectedStrandId)
               .toList();
           if (!substrands.any((sub) => sub.id == selectedSubstrandId)) {
@@ -493,9 +493,11 @@ Future<void> showAssessmentEntryDialog({
                                     strandId: selectedStrandId,
                                     substrandId: selectedSubstrandId,
                                     teacherId: teacherId,
-                                    date: DateTime.now()
-                                        .toIso8601String()
-                                        .substring(0, 10),
+                                    date:
+                                        '${state.activeAcademicYear}-${DateTime.now().toIso8601String().substring(5, 10)}',
+                                    academicYear: state.activeAcademicYear,
+                                    classroomId: learner?.classroomId,
+                                    gradeLevel: learnerCls?.gradeLevel,
                                     mastery: mastery,
                                     scorePercent:
                                         (int.tryParse(scoreCtrl.text) ??

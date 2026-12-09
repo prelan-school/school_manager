@@ -290,7 +290,9 @@ String normalizeGradeLevel(String raw) {
       .trim()
       .toLowerCase()
       .replaceAll('è', 'e')
-      .replaceAll(RegExp(r'\s+'), ' ');
+      .replaceAll(RegExp(r'[_\-—–]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
   if (cleaned.isEmpty) return '';
   if (cleaned == 'creche' ||
       cleaned == 'cr' ||
@@ -298,26 +300,22 @@ String normalizeGradeLevel(String raw) {
       cleaned == 'nursery') {
     return 'Creche';
   }
-  if (cleaned == 'pp1' ||
-      cleaned == 'pp 1' ||
-      cleaned == 'pre-primary 1' ||
-      cleaned == 'pre primary 1') {
-    return 'PP1';
+  final ppMatch =
+      RegExp(r'^(?:pp|pre primary)\s*0*(1|2)$').firstMatch(cleaned);
+  if (ppMatch != null) {
+    return 'PP${ppMatch.group(1)}';
   }
-  if (cleaned == 'pp2' ||
-      cleaned == 'pp 2' ||
-      cleaned == 'pre-primary 2' ||
-      cleaned == 'pre primary 2') {
-    return 'PP2';
-  }
-  final match =
-      RegExp(r'^(?:grade|g|std|class)?\s*(1[0-2]|[1-9])$').firstMatch(cleaned);
+  final match = RegExp(
+    r'^(?:grade|g|std|standard|class|cls|year|yr)?\s*0*(1[0-2]|[1-9])$',
+  ).firstMatch(cleaned);
   if (match != null) {
     return 'Grade ${match.group(1)}';
   }
   for (final g in staticGradeLevels) {
+    final normId = g.id.replaceAll('_', ' ');
     if (g.label.toLowerCase() == cleaned ||
         g.id == cleaned ||
+        normId == cleaned ||
         g.shortCode.toLowerCase() == cleaned) {
       return g.label;
     }
@@ -328,6 +326,131 @@ String normalizeGradeLevel(String raw) {
 bool isValidStaticGradeLevel(String raw) {
   final normalized = normalizeGradeLevel(raw);
   return staticGradeLevels.any((g) => g.label == normalized);
+}
+
+String? canonicalGradeId(String raw) {
+  final normalized = normalizeGradeLevel(raw);
+  for (final g in staticGradeLevels) {
+    if (g.label == normalized) return g.id;
+  }
+  return null;
+}
+
+({String gradeLabel, String streamHint}) parseClassroomReference(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return (gradeLabel: '', streamHint: '');
+
+  final pureGrade = normalizeGradeLevel(trimmed);
+  if (staticGradeLevels.any((g) => g.label == pureGrade)) {
+    return (gradeLabel: pureGrade, streamHint: '');
+  }
+
+  final cleaned = trimmed
+      .toLowerCase()
+      .replaceAll('è', 'e')
+      .replaceAll(RegExp(r'[_\-—–]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  final crecheStream =
+      RegExp(r'^(?:creche|cr|playgroup|nursery)\s+(.+)$').firstMatch(cleaned);
+  if (crecheStream != null) {
+    return (gradeLabel: 'Creche', streamHint: crecheStream.group(1)!.trim());
+  }
+
+  final ppStream = RegExp(r'^(?:pp|pre primary)\s*0*(1|2)(?:\s+|(?=[a-z]))(.+)$')
+      .firstMatch(cleaned);
+  if (ppStream != null) {
+    return (
+      gradeLabel: 'PP${ppStream.group(1)}',
+      streamHint: ppStream.group(2)!.trim(),
+    );
+  }
+
+  final gradeStream = RegExp(
+    r'^(?:grade|g|std|standard|class|cls|year|yr)?\s*0*(1[0-2]|[1-9])(?:\s+|(?=[a-z]))(.+)$',
+  ).firstMatch(cleaned);
+  if (gradeStream != null) {
+    return (
+      gradeLabel: 'Grade ${gradeStream.group(1)}',
+      streamHint: gradeStream.group(2)!.trim(),
+    );
+  }
+
+  return (gradeLabel: '', streamHint: trimmed);
+}
+
+String? tryNormalizeTermLabel(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+  final cleaned = trimmed
+      .toLowerCase()
+      .replaceAll(RegExp(r'[_\-—–]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (cleaned == '1' ||
+      cleaned == '01' ||
+      cleaned == 't1' ||
+      cleaned == 't 1' ||
+      cleaned == 'term 1' ||
+      cleaned == 'term1' ||
+      cleaned == 'first term' ||
+      cleaned == 'term i' ||
+      cleaned == 'i') {
+    return 'Term 1';
+  }
+  if (cleaned == '2' ||
+      cleaned == '02' ||
+      cleaned == 't2' ||
+      cleaned == 't 2' ||
+      cleaned == 'term 2' ||
+      cleaned == 'term2' ||
+      cleaned == 'second term' ||
+      cleaned == 'term ii' ||
+      cleaned == 'ii') {
+    return 'Term 2';
+  }
+  if (cleaned == '3' ||
+      cleaned == '03' ||
+      cleaned == 't3' ||
+      cleaned == 't 3' ||
+      cleaned == 'term 3' ||
+      cleaned == 'term3' ||
+      cleaned == 'third term' ||
+      cleaned == 'term iii' ||
+      cleaned == 'iii') {
+    return 'Term 3';
+  }
+  return null;
+}
+
+String normalizeTermLabel(String raw, {String fallback = 'Term 1'}) {
+  final parsed = tryNormalizeTermLabel(raw);
+  if (parsed == null) return raw.trim();
+  if (parsed.isEmpty) return fallback;
+  return parsed;
+}
+
+String normalizeWeekLabel(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+  final cleaned = trimmed
+      .toLowerCase()
+      .replaceAll(RegExp(r'[_\s]+'), ' ')
+      .replaceAll(RegExp(r'\s*[–—-]\s*'), '-')
+      .trim();
+  final single = RegExp(r'^(?:weeks?|wks?|wk|w)?\s*0*([1-9][0-9]?)$')
+      .firstMatch(cleaned);
+  if (single != null) {
+    return 'Week ${single.group(1)}';
+  }
+  final range = RegExp(
+    r'^(?:weeks?|wks?|wk|w)?\s*0*([1-9][0-9]?)\s*(?:-|to)\s*(?:weeks?|wks?|wk|w)?\s*0*([1-9][0-9]?)$',
+  ).firstMatch(cleaned);
+  if (range != null) {
+    return 'Weeks ${range.group(1)}-${range.group(2)}';
+  }
+  return trimmed;
 }
 
 int getGradeLevelOrder(String gradeLevel) {
