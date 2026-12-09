@@ -44,6 +44,7 @@ class LessonPlanEntity {
     this.keyInquiryQuestions = const [],
     this.learningExperiences = '',
     this.learningResources = const [],
+    this.assessmentMethods = const [],
     this.assessmentActivity = '',
   });
 
@@ -78,6 +79,7 @@ class LessonPlanEntity {
   final List<String> keyInquiryQuestions;
   final String learningExperiences;
   final List<String> learningResources;
+  final List<String> assessmentMethods;
   final String assessmentActivity;
 
   String get effectiveTeacherId =>
@@ -89,14 +91,18 @@ class LessonPlanEntity {
       keyInquiryQuestions.isNotEmpty ||
       learningExperiences.trim().isNotEmpty ||
       learningResources.isNotEmpty ||
+      assessmentMethods.isNotEmpty ||
       assessmentActivity.trim().isNotEmpty;
 
   /// Populates blank instructional fields from the linked Scheme of Work substrand.
   LessonPlanEntity inheritMissingFromSubstrand(SchemeSubstrandEntity sub) {
-    final defaultAssessment = [
-      if (sub.assessmentMethods.isNotEmpty) sub.assessmentMethods.join(', '),
-      if (sub.suggestedEvidence.trim().isNotEmpty) sub.suggestedEvidence.trim(),
-    ].join(' · ');
+    final inheritedMethods =
+        assessmentMethods.isNotEmpty ? assessmentMethods : sub.assessmentMethods;
+    final defaultAssessment = sub.suggestedEvidence.trim().isNotEmpty
+        ? sub.suggestedEvidence.trim()
+        : (sub.assessmentMethods.isNotEmpty
+            ? sub.assessmentMethods.join(', ')
+            : '');
 
     return copyWith(
       weekNumber:
@@ -113,6 +119,7 @@ class LessonPlanEntity {
       learningResources: learningResources.isNotEmpty
           ? learningResources
           : sub.learningResources,
+      assessmentMethods: inheritedMethods,
       assessmentActivity: assessmentActivity.trim().isNotEmpty
           ? assessmentActivity
           : defaultAssessment,
@@ -144,6 +151,7 @@ class LessonPlanEntity {
     List<String>? keyInquiryQuestions,
     String? learningExperiences,
     List<String>? learningResources,
+    List<String>? assessmentMethods,
     String? assessmentActivity,
   }) {
     return LessonPlanEntity(
@@ -173,6 +181,7 @@ class LessonPlanEntity {
       keyInquiryQuestions: keyInquiryQuestions ?? this.keyInquiryQuestions,
       learningExperiences: learningExperiences ?? this.learningExperiences,
       learningResources: learningResources ?? this.learningResources,
+      assessmentMethods: assessmentMethods ?? this.assessmentMethods,
       assessmentActivity: assessmentActivity ?? this.assessmentActivity,
     );
   }
@@ -218,6 +227,7 @@ class LessonPlanEntity {
       keyInquiryQuestions: _readStringList(map['keyInquiryQuestions']),
       learningExperiences: map['learningExperiences'] as String? ?? '',
       learningResources: _readStringList(map['learningResources']),
+      assessmentMethods: _readStringList(map['assessmentMethods']),
       assessmentActivity: map['assessmentActivity'] as String? ?? '',
     );
   }
@@ -250,6 +260,8 @@ class LessonPlanEntity {
           'learningExperiences': learningExperiences,
         if (learningResources.isNotEmpty)
           'learningResources': learningResources,
+        if (assessmentMethods.isNotEmpty)
+          'assessmentMethods': assessmentMethods,
         if (assessmentActivity.isNotEmpty)
           'assessmentActivity': assessmentActivity,
       };

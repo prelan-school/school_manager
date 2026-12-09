@@ -341,6 +341,18 @@ service cloud.firestore {
       allow delete: if isValidId(substrandId) && isAdmin();
     }
 
+    match /learning_resources/{resourceId} {
+      allow get, list: if signedIn();
+      allow create, update: if isValidId(resourceId) && isStaff();
+      allow delete: if isValidId(resourceId) && isAdmin();
+    }
+
+    match /assessment_methods/{methodId} {
+      allow get, list: if signedIn();
+      allow create, update: if isValidId(methodId) && isStaff();
+      allow delete: if isValidId(methodId) && isAdmin();
+    }
+
     match /diary_entries/{entryId} {
       allow get, list: if isStaff() || isParentOf(resource.data.learnerId);
       allow create: if isValidId(entryId) && isStaff();

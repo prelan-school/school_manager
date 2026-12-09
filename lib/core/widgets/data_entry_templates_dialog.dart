@@ -132,7 +132,7 @@ Future<void> showDataEntryTemplatesDialog({
             id: 'schemes',
             title: 'Schemes of Work & CBE Rubrics (${ecs.activeAcademicYear})',
             description:
-                'Upload Strands, Substrands, Learning Outcomes, Inquiry Questions, Learning Experiences, Resources, Competencies, and EE/ME/AE/BE Rubrics. Accepts canonical stream names (Grade 5A — Acacia) or grade shorthand (1, grade_1, G1, Grade 1) to apply across every stream in that grade.',
+                'Upload Strands, Substrands, Learning Outcomes, Inquiry Questions, Experiences, comma-separated Resources/Method codes (e.g. "LR-FRC, LR-PVG" & "OBS, ORL, WRT"), Competencies, and EE/ME/AE/BE Rubrics. Accepts stream names or grade shorthand (1, grade_1, G1, Grade 1).',
             columnCountLabel: '23 Columns',
             requiredColumns:
                 'Required: classroom (or grade), subject, strand_code, strand_title, substrand_code, substrand_title, learning_outcome · Term: Term 1-3 (or 1-3) · Week: Week 1 / Weeks 1-2',
@@ -147,8 +147,8 @@ Future<void> showDataEntryTemplatesDialog({
             id: 'lessons',
             title: 'Lesson Plans (Scheme-Linked · ${ecs.activeAcademicYear})',
             description:
-                'Import lesson rows linked by substrand_code. Blank instructional fields automatically inherit Outcomes, Inquiry Questions, Experiences, Resources, and Assessment from your Scheme.',
-            columnCountLabel: '16 Columns',
+                'Import lesson rows linked by substrand_code with comma-separated learning_resources & assessment_methods codes. Blank instructional columns automatically inherit from your Scheme.',
+            columnCountLabel: '17 Columns',
             requiredColumns:
                 'Required: classroom, subject, substrand_code, lesson_title, scheduled_date',
             sampleFileBase: 'lesson-plans-template',

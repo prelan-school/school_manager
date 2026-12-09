@@ -22,12 +22,12 @@ const String learnerCsvTemplate =
 
 const String schemeCsvTemplate =
     'classroom,subject,term,week,strand_code,strand_title,substrand_code,substrand_title,learning_outcome,target_lessons,indicators,key_inquiry_questions,learning_experiences,learning_resources,assessment_methods,suggested_evidence,core_competencies,core_values,pci_focus,rubric_ee,rubric_me,rubric_ae,rubric_be\r\n'
-    'Grade 5,MATH,Term 1,Weeks 1-2,STR-M1,"Fractions, Decimals & Proportional Reasoning",1.1,Equivalent Fractions & Decimals,"Convert between fractions, decimals, and visual area models accurately.",6,"Identifies equivalent tenths;Matches fraction strips to decimal place value","How do fractions and decimals show the same part of a whole?","Learners fold paper strips into equal parts and record matching decimal values on number lines.","Fraction wall chart;Place value grid;Squared exercise book","Observation;Oral questioning;Written exercise","Completed fraction-to-decimal equivalence chart","Critical Thinking & Problem Solving;Communication & Collaboration","Accuracy;Responsibility","Financial Literacy","Converts and explains multi-step equivalent models fluently without support.","Converts common fractions and decimals accurately on number lines.","Matches simple halves and quarters with occasional teacher prompts.","Requires concrete manipulatives and step-by-step guidance to identify fractions."\r\n'
-    'Grade 5A — Acacia,MATH,Term 1,Weeks 3-4,STR-M1,"Fractions, Decimals & Proportional Reasoning",1.2,Comparing Ratios in Word Problems,"Solve two-step ratio word problems using bar models.",4,"Draws labelled ratio bars correctly;Finds missing quantities from ratio totals","How do visual bar models help compare two quantities fairly?","Learners work in pairs to model classroom sharing ratios using rectangular strip diagrams.","Ratio strip cards;Squared exercise book;Worked example chart","Observation;Written exercise;Peer review","Two solved two-step ratio problems in exercise book","Critical Thinking & Problem Solving;Learning to Learn","Fairness;Responsibility","Financial Literacy","Creates and solves multi-step ratio comparisons independently and justifies steps.","Solves two-step ratio word problems accurately using bar models.","Sets up simple part-to-part bar models with guided prompts.","Requires step-by-step teacher modeling to draw proportional bars."\r\n';
+    'Grade 5,MATH,Term 1,Weeks 1-2,STR-M1,"Fractions, Decimals & Proportional Reasoning",1.1,Equivalent Fractions & Decimals,"Convert between fractions, decimals, and visual area models accurately.",6,"Identifies equivalent tenths;Matches fraction strips to decimal place value","How do fractions and decimals show the same part of a whole?","Learners fold paper strips into equal parts and record matching decimal values on number lines.","LR-FRC, LR-PVG, LR-WKB","OBS, ORL, WRT","Completed fraction-to-decimal equivalence chart","Critical Thinking & Problem Solving;Communication & Collaboration","Accuracy;Responsibility","Financial Literacy","Converts and explains multi-step equivalent models fluently without support.","Converts common fractions and decimals accurately on number lines.","Matches simple halves and quarters with occasional teacher prompts.","Requires concrete manipulatives and step-by-step guidance to identify fractions."\r\n'
+    'Grade 5A — Acacia,MATH,Term 1,Weeks 3-4,STR-M1,"Fractions, Decimals & Proportional Reasoning",1.2,Comparing Ratios in Word Problems,"Solve two-step ratio word problems using bar models.",4,"Draws labelled ratio bars correctly;Finds missing quantities from ratio totals","How do visual bar models help compare two quantities fairly?","Learners work in pairs to model classroom sharing ratios using rectangular strip diagrams.","LR-CRD, LR-WKB, LR-RTO","OBS, WRT, PER","Two solved two-step ratio problems in exercise book","Critical Thinking & Problem Solving;Learning to Learn","Fairness;Responsibility","Financial Literacy","Creates and solves multi-step ratio comparisons independently and justifies steps.","Solves two-step ratio word problems accurately using bar models.","Sets up simple part-to-part bar models with guided prompts.","Requires step-by-step teacher modeling to draw proportional bars."\r\n';
 
 const String lessonPlanCsvTemplate =
-    'classroom,subject,substrand_code,week,lesson_title,scheduled_date,periods,status,lessons_delivered,teacher,specific_learning_outcomes,key_inquiry_questions,learning_experiences,learning_resources,assessment_activity,reflection_note\r\n'
-    'Grade 5A — Acacia,MATH,1.1,Week 1,Fraction Walls & Tenths Number Lines,2026-11-24,2,planned,0,,,,,,,Prepared fraction strip manipulatives for table groups.\r\n';
+    'classroom,subject,substrand_code,week,lesson_title,scheduled_date,periods,status,lessons_delivered,teacher,specific_learning_outcomes,key_inquiry_questions,learning_experiences,learning_resources,assessment_methods,assessment_activity,reflection_note\r\n'
+    'Grade 5A — Acacia,MATH,1.1,Week 1,Fraction Walls & Tenths Number Lines,2026-11-24,2,planned,0,,,,,"LR-FRC, LR-PVG","OBS, ORL",,Prepared fraction strip manipulatives for table groups.\r\n';
 
 class LearnerImportPlan {
   const LearnerImportPlan({
@@ -792,6 +792,25 @@ SchemeImportPlan planSchemeImport(
         'BE': rec['rubricBe']!.trim(),
     };
 
+    final resCanonical = canonicalizeLearningResourceTokens(
+      state.learningResources,
+      splitCodeListCell(rec['learningResources'] ?? ''),
+    );
+    final methodCanonical = canonicalizeAssessmentMethodTokens(
+      state.assessmentMethods,
+      splitCodeListCell(rec['assessmentMethods'] ?? ''),
+    );
+    if (resCanonical.unmatched.isNotEmpty) {
+      warnings.add(
+        'Row $line: unregistered learning resource token(s): ${resCanonical.unmatched.join(', ')} (stored as-is; register codes in Resources & Methods for reuse).',
+      );
+    }
+    if (methodCanonical.unmatched.isNotEmpty) {
+      warnings.add(
+        'Row $line: unregistered assessment method token(s): ${methodCanonical.unmatched.join(', ')} (stored as-is; register codes in Resources & Methods for reuse).',
+      );
+    }
+
     for (final classroom in classRes.classrooms) {
       final canonicalGrade = normalizeGradeLevel(classroom.gradeLevel);
       resolvedTargets.add(classroom.name);
@@ -854,8 +873,8 @@ SchemeImportPlan planSchemeImport(
         keyInquiryQuestions:
             splitMultiValueCell(rec['keyInquiryQuestions'] ?? ''),
         learningExperiences: (rec['learningExperiences'] ?? '').trim(),
-        learningResources: splitMultiValueCell(rec['learningResources'] ?? ''),
-        assessmentMethods: splitMultiValueCell(rec['assessmentMethods'] ?? ''),
+        learningResources: resCanonical.canonical,
+        assessmentMethods: methodCanonical.canonical,
         suggestedEvidence: (rec['suggestedEvidence'] ?? '').trim(),
         coreCompetencies: splitMultiValueCell(rec['coreCompetencies'] ?? ''),
         coreValues: splitMultiValueCell(rec['coreValues'] ?? ''),
@@ -930,8 +949,14 @@ LessonPlanImportPlan planLessonPlanImport(
     ],
     'keyInquiryQuestions': ['keyinquiryquestions', 'inquiryquestions', 'kiq'],
     'learningExperiences': ['learningexperiences', 'activities'],
-    'learningResources': ['learningresources', 'resources', 'materials'],
-    'assessmentActivity': ['assessmentactivity', 'assessment', 'assessmentmethod'],
+    'learningResources': ['learningresources', 'resources', 'materials', 'tlrs'],
+    'assessmentMethods': [
+      'assessmentmethods',
+      'assessmentmethod',
+      'methodcodes',
+      'assessmenttools',
+    ],
+    'assessmentActivity': ['assessmentactivity', 'assessment', 'assessmenttask'],
     'reflectionNote': ['reflectionnote', 'reflection', 'notes', 'remarks'],
   });
 
@@ -1123,7 +1148,26 @@ LessonPlanImportPlan planLessonPlanImport(
     final rawOutcome = (rec['specificLearningOutcomes'] ?? '').trim();
     final rawKiq = splitMultiValueCell(rec['keyInquiryQuestions'] ?? '');
     final rawExp = (rec['learningExperiences'] ?? '').trim();
-    final rawRes = splitMultiValueCell(rec['learningResources'] ?? '');
+    final resCanonical = canonicalizeLearningResourceTokens(
+      state.learningResources,
+      splitCodeListCell(rec['learningResources'] ?? ''),
+    );
+    final methodCanonical = canonicalizeAssessmentMethodTokens(
+      state.assessmentMethods,
+      splitCodeListCell(rec['assessmentMethods'] ?? ''),
+    );
+    if (resCanonical.unmatched.isNotEmpty) {
+      warnings.add(
+        'Row $line: unregistered learning resource token(s): ${resCanonical.unmatched.join(', ')}.',
+      );
+    }
+    if (methodCanonical.unmatched.isNotEmpty) {
+      warnings.add(
+        'Row $line: unregistered assessment method token(s): ${methodCanonical.unmatched.join(', ')}.',
+      );
+    }
+    final rawRes = resCanonical.canonical;
+    final rawMethods = methodCanonical.canonical;
     final rawAssess = (rec['assessmentActivity'] ?? '').trim();
 
     if (rawOutcome.isEmpty && fallbackSub.learningOutcome.trim().isNotEmpty) {
@@ -1136,6 +1180,9 @@ LessonPlanImportPlan planLessonPlanImport(
       inheritedFieldsCount++;
     }
     if (rawRes.isEmpty && fallbackSub.learningResources.isNotEmpty) {
+      inheritedFieldsCount++;
+    }
+    if (rawMethods.isEmpty && fallbackSub.assessmentMethods.isNotEmpty) {
       inheritedFieldsCount++;
     }
     if (rawAssess.isEmpty &&
@@ -1163,6 +1210,7 @@ LessonPlanImportPlan planLessonPlanImport(
       keyInquiryQuestions: rawKiq,
       learningExperiences: rawExp,
       learningResources: rawRes,
+      assessmentMethods: rawMethods,
       assessmentActivity: rawAssess,
       academicYear: dateYear,
       gradeLevel: normalizeGradeLevel(classroom.gradeLevel),
@@ -1404,6 +1452,19 @@ String buildSchemeEntryTemplateCsv(
   final defaultTerm = normalizeTermLabel(state.activeYearEntity.activeTerm);
   final activeStrands = state.activeYearStrands;
 
+  final sampleResources = (state.learningResources.isNotEmpty
+          ? state.learningResources
+          : defaultLearningResources)
+      .take(3)
+      .map((r) => r.code)
+      .join(', ');
+  final sampleMethods = (state.assessmentMethods.isNotEmpty
+          ? state.assessmentMethods
+          : defaultAssessmentMethods)
+      .take(3)
+      .map((m) => m.code)
+      .join(', ');
+
   for (var i = 0; i < subjects.length; i++) {
     final subj = subjects[i];
     final existingStrand = activeStrands
@@ -1433,8 +1494,8 @@ String buildSchemeEntryTemplateCsv(
       'Explains key rule clearly;Applies concept in guided activity',
       'How do we apply ${subj.name.toLowerCase()} in everyday tasks?',
       'Learners work in pairs to investigate practical examples and share solutions.',
-      'Course textbook;Activity cards;Concrete manipulatives',
-      'Observation;Oral questioning;Written exercise',
+      sampleResources,
+      sampleMethods,
       'Completed group worksheet and learner reflection note',
       'Critical Thinking & Problem Solving;Communication & Collaboration',
       'Responsibility;Respect',
@@ -1507,6 +1568,7 @@ String buildLessonPlanEntryTemplateCsv(
       'key_inquiry_questions',
       'learning_experiences',
       'learning_resources',
+      'assessment_methods',
       'assessment_activity',
       'reflection_note',
     ],
@@ -1530,7 +1592,8 @@ String buildLessonPlanEntryTemplateCsv(
       '',
       '',
       '',
-      '',
+      sub.learningResources.join(', '),
+      sub.assessmentMethods.join(', '),
       '',
       '',
     ]);

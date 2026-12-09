@@ -713,6 +713,465 @@ String slugifyFieldKey(String label) {
       .replaceAll(RegExp(r'^_+|_+$'), '');
 }
 
+String normalizeCatalogCode(String raw) {
+  return raw
+      .trim()
+      .toUpperCase()
+      .replaceAll(RegExp(r'\s+'), '-')
+      .replaceAll(RegExp(r'[^A-Z0-9_-]'), '');
+}
+
+class LearningResourceEntity {
+  const LearningResourceEntity({
+    required this.id,
+    required this.code,
+    required this.name,
+    this.category = 'General',
+    this.description = '',
+    this.updatedBy,
+    this.updatedAt,
+  });
+
+  final String id;
+  final String code;
+  final String name;
+  final String category;
+  final String description;
+  final String? updatedBy;
+  final String? updatedAt;
+
+  LearningResourceEntity copyWith({
+    String? code,
+    String? name,
+    String? category,
+    String? description,
+    String? updatedBy,
+    String? updatedAt,
+  }) {
+    return LearningResourceEntity(
+      id: id,
+      code: code ?? this.code,
+      name: name ?? this.name,
+      category: category ?? this.category,
+      description: description ?? this.description,
+      updatedBy: updatedBy ?? this.updatedBy,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  factory LearningResourceEntity.fromMap(String id, Map<String, dynamic> map) {
+    final rawCode = map['code'] as String? ?? '';
+    return LearningResourceEntity(
+      id: id,
+      code: rawCode.trim().isNotEmpty ? normalizeCatalogCode(rawCode) : id.toUpperCase(),
+      name: map['name'] as String? ?? '',
+      category: map['category'] as String? ?? 'General',
+      description: map['description'] as String? ?? '',
+      updatedBy: map['updatedBy'] as String?,
+      updatedAt: map['updatedAt'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'code': normalizeCatalogCode(code),
+        'name': name.trim(),
+        'category': category.trim().isEmpty ? 'General' : category.trim(),
+        if (description.trim().isNotEmpty) 'description': description.trim(),
+        if (updatedBy != null) 'updatedBy': updatedBy,
+        if (updatedAt != null) 'updatedAt': updatedAt,
+      };
+}
+
+class AssessmentMethodEntity {
+  const AssessmentMethodEntity({
+    required this.id,
+    required this.code,
+    required this.name,
+    this.description = '',
+    this.updatedBy,
+    this.updatedAt,
+  });
+
+  final String id;
+  final String code;
+  final String name;
+  final String description;
+  final String? updatedBy;
+  final String? updatedAt;
+
+  AssessmentMethodEntity copyWith({
+    String? code,
+    String? name,
+    String? description,
+    String? updatedBy,
+    String? updatedAt,
+  }) {
+    return AssessmentMethodEntity(
+      id: id,
+      code: code ?? this.code,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      updatedBy: updatedBy ?? this.updatedBy,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  factory AssessmentMethodEntity.fromMap(String id, Map<String, dynamic> map) {
+    final rawCode = map['code'] as String? ?? '';
+    return AssessmentMethodEntity(
+      id: id,
+      code: rawCode.trim().isNotEmpty ? normalizeCatalogCode(rawCode) : id.toUpperCase(),
+      name: map['name'] as String? ?? '',
+      description: map['description'] as String? ?? '',
+      updatedBy: map['updatedBy'] as String?,
+      updatedAt: map['updatedAt'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'code': normalizeCatalogCode(code),
+        'name': name.trim(),
+        if (description.trim().isNotEmpty) 'description': description.trim(),
+        if (updatedBy != null) 'updatedBy': updatedBy,
+        if (updatedAt != null) 'updatedAt': updatedAt,
+      };
+}
+
+const List<LearningResourceEntity> defaultLearningResources = [
+  LearningResourceEntity(
+    id: 'lr_txt',
+    code: 'LR-TXT',
+    name: 'Course Textbook',
+    category: 'Print & Text',
+    description: 'Approved learner coursebook and reference chapters.',
+  ),
+  LearningResourceEntity(
+    id: 'lr_wkb',
+    code: 'LR-WKB',
+    name: 'Squared / Exercise Workbook',
+    category: 'Print & Text',
+    description: 'Practice exercise book for worked class problems.',
+  ),
+  LearningResourceEntity(
+    id: 'lr_frc',
+    code: 'LR-FRC',
+    name: 'Fraction Wall Chart',
+    category: 'Visual Chart',
+    description: 'Classroom wall chart comparing equivalent fraction bars.',
+  ),
+  LearningResourceEntity(
+    id: 'lr_pvg',
+    code: 'LR-PVG',
+    name: 'Place Value Grid',
+    category: 'Visual Chart',
+    description: 'Reusable decimal and whole-number place value chart.',
+  ),
+  LearningResourceEntity(
+    id: 'lr_man',
+    code: 'LR-MAN',
+    name: 'Concrete Manipulatives',
+    category: 'Hands-On Kit',
+    description: 'Counters, fraction strips, blocks, and measuring tools.',
+  ),
+  LearningResourceEntity(
+    id: 'lr_crd',
+    code: 'LR-CRD',
+    name: 'Activity & Flash Cards',
+    category: 'Print & Cards',
+    description: 'Group prompt cards, excerpt slips, and ratio strip cards.',
+  ),
+  LearningResourceEntity(
+    id: 'lr_rto',
+    code: 'LR-RTO',
+    name: 'Worked Example Chart',
+    category: 'Visual Chart',
+    description: 'Step-by-step display chart for classroom modeling.',
+  ),
+  LearningResourceEntity(
+    id: 'lr_lab',
+    code: 'LR-LAB',
+    name: 'Science Lab Apparatus Kit',
+    category: 'Lab Equipment',
+    description: 'Beakers, droppers, trays, and safe lab observation hardware.',
+  ),
+  LearningResourceEntity(
+    id: 'lr_chm',
+    code: 'LR-CHM',
+    name: 'Iodine & Leaf Specimen Kit',
+    category: 'Lab Equipment',
+    description: 'Botanical specimens and starch test indicator reagents.',
+  ),
+  LearningResourceEntity(
+    id: 'lr_dgt',
+    code: 'LR-DGT',
+    name: 'Digital / Audio-Visual Media',
+    category: 'Digital / AV',
+    description: 'Projector slides, simulations, and guided audio clips.',
+  ),
+];
+
+const List<AssessmentMethodEntity> defaultAssessmentMethods = [
+  AssessmentMethodEntity(
+    id: 'am_obs',
+    code: 'OBS',
+    name: 'Observation',
+    description: 'Direct teacher observation during guided classroom tasks.',
+  ),
+  AssessmentMethodEntity(
+    id: 'am_orl',
+    code: 'ORL',
+    name: 'Oral Questioning',
+    description: 'Targeted verbal checks for conceptual understanding.',
+  ),
+  AssessmentMethodEntity(
+    id: 'am_wrt',
+    code: 'WRT',
+    name: 'Written Exercise',
+    description: 'Classwork problems, short answers, or exit tickets.',
+  ),
+  AssessmentMethodEntity(
+    id: 'am_prj',
+    code: 'PRJ',
+    name: 'Project / Practical Task',
+    description: 'Hands-on investigation, lab practical, or model prototype.',
+  ),
+  AssessmentMethodEntity(
+    id: 'am_prt',
+    code: 'PRT',
+    name: 'Portfolio Evidence',
+    description: 'Curated learner artifacts demonstrating mastery over time.',
+  ),
+  AssessmentMethodEntity(
+    id: 'am_chk',
+    code: 'CHK',
+    name: 'Observation Checklist',
+    description: 'Structured step-by-step criteria checklist per learner.',
+  ),
+  AssessmentMethodEntity(
+    id: 'am_per',
+    code: 'PER',
+    name: 'Peer / Self Review',
+    description: 'Structured peer feedback or self-evaluation reflection.',
+  ),
+  AssessmentMethodEntity(
+    id: 'am_rub',
+    code: 'RUB',
+    name: 'Rubric Rating',
+    description: 'Criterion-referenced EE/ME/AE/BE mastery rubric scoring.',
+  ),
+];
+
+const List<String> _standardWeekOptions = [
+  'Week 1',
+  'Week 2',
+  'Week 3',
+  'Week 4',
+  'Week 5',
+  'Week 6',
+  'Week 7',
+  'Week 8',
+  'Week 9',
+  'Week 10',
+  'Week 11',
+  'Week 12',
+  'Week 13',
+  'Week 14',
+  'Weeks 1-2',
+  'Weeks 3-4',
+  'Weeks 5-6',
+  'Weeks 7-8',
+  'Weeks 9-10',
+  'Weeks 11-12',
+  'Weeks 13-14',
+];
+
+List<String> buildPredictableWeekOptions([String? currentValue]) {
+  final normalized =
+      (currentValue == null || currentValue.trim().isEmpty)
+          ? ''
+          : normalizeWeekLabel(currentValue);
+  if (normalized.isEmpty || _standardWeekOptions.contains(normalized)) {
+    return _standardWeekOptions;
+  }
+  return [normalized, ..._standardWeekOptions];
+}
+
+const List<int> _standardLessonCounts = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15];
+
+List<int> buildPredictableLessonCountOptions([int? currentValue]) {
+  if (currentValue == null ||
+      currentValue <= 0 ||
+      _standardLessonCounts.contains(currentValue)) {
+    return _standardLessonCounts;
+  }
+  return [..._standardLessonCounts, currentValue]..sort();
+}
+
+String _catalogLookupKey(String raw) =>
+    raw.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+
+LearningResourceEntity? findLearningResourceByToken(
+  List<LearningResourceEntity> catalog,
+  String token,
+) {
+  final clean = token.trim();
+  if (clean.isEmpty) return null;
+  final lower = clean.toLowerCase();
+  final compact = _catalogLookupKey(clean);
+  for (final item in catalog) {
+    if (item.id.toLowerCase() == lower ||
+        item.code.toLowerCase() == lower ||
+        item.name.toLowerCase() == lower ||
+        _catalogLookupKey(item.code) == compact ||
+        _catalogLookupKey(item.name) == compact) {
+      return item;
+    }
+  }
+  return null;
+}
+
+AssessmentMethodEntity? findAssessmentMethodByToken(
+  List<AssessmentMethodEntity> catalog,
+  String token,
+) {
+  final clean = token.trim();
+  if (clean.isEmpty) return null;
+  final lower = clean.toLowerCase();
+  final compact = _catalogLookupKey(clean);
+  for (final item in catalog) {
+    if (item.id.toLowerCase() == lower ||
+        item.code.toLowerCase() == lower ||
+        item.name.toLowerCase() == lower ||
+        _catalogLookupKey(item.code) == compact ||
+        _catalogLookupKey(item.name) == compact) {
+      return item;
+    }
+  }
+  const friendlyAliasToCode = {
+    'peerreview': 'PER',
+    'selfreview': 'PER',
+    'practical': 'PRJ',
+    'practicaltask': 'PRJ',
+    'project': 'PRJ',
+    'checklist': 'CHK',
+    'portfolio': 'PRT',
+    'rubric': 'RUB',
+    'oral': 'ORL',
+    'written': 'WRT',
+    'observations': 'OBS',
+  };
+  final aliasCode = friendlyAliasToCode[compact];
+  if (aliasCode != null) {
+    for (final item in catalog) {
+      if (item.code.toUpperCase() == aliasCode) return item;
+    }
+  }
+  return null;
+}
+
+({List<String> canonical, List<String> unmatched})
+    canonicalizeLearningResourceTokens(
+  List<LearningResourceEntity> catalog,
+  Iterable<String> tokens,
+) {
+  final effectiveCatalog =
+      catalog.isNotEmpty ? catalog : defaultLearningResources;
+  final out = <String>[];
+  final seen = <String>{};
+  final unmatched = <String>[];
+  for (final raw in tokens) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) continue;
+    final match = findLearningResourceByToken(effectiveCatalog, trimmed);
+    final value = match != null ? match.code : trimmed;
+    final key = value.toLowerCase();
+    if (seen.add(key)) {
+      out.add(value);
+    }
+    if (match == null) {
+      unmatched.add(trimmed);
+    }
+  }
+  return (canonical: out, unmatched: unmatched);
+}
+
+({List<String> canonical, List<String> unmatched})
+    canonicalizeAssessmentMethodTokens(
+  List<AssessmentMethodEntity> catalog,
+  Iterable<String> tokens,
+) {
+  final effectiveCatalog =
+      catalog.isNotEmpty ? catalog : defaultAssessmentMethods;
+  final out = <String>[];
+  final seen = <String>{};
+  final unmatched = <String>[];
+  for (final raw in tokens) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) continue;
+    final match = findAssessmentMethodByToken(effectiveCatalog, trimmed);
+    final value = match != null ? match.code : trimmed;
+    final key = value.toLowerCase();
+    if (seen.add(key)) {
+      out.add(value);
+    }
+    if (match == null) {
+      unmatched.add(trimmed);
+    }
+  }
+  return (canonical: out, unmatched: unmatched);
+}
+
+String formatLearningResourceLabel(
+  String token,
+  List<LearningResourceEntity> catalog,
+) {
+  final effectiveCatalog =
+      catalog.isNotEmpty ? catalog : defaultLearningResources;
+  final match = findLearningResourceByToken(effectiveCatalog, token);
+  if (match == null) return token.trim();
+  return '${match.code} · ${match.name}';
+}
+
+String formatAssessmentMethodLabel(
+  String token,
+  List<AssessmentMethodEntity> catalog,
+) {
+  final effectiveCatalog =
+      catalog.isNotEmpty ? catalog : defaultAssessmentMethods;
+  final match = findAssessmentMethodByToken(effectiveCatalog, token);
+  if (match == null) return token.trim();
+  return '${match.code} · ${match.name}';
+}
+
+String formatAssessmentMethodName(
+  String token,
+  List<AssessmentMethodEntity> catalog,
+) {
+  final effectiveCatalog =
+      catalog.isNotEmpty ? catalog : defaultAssessmentMethods;
+  final match = findAssessmentMethodByToken(effectiveCatalog, token);
+  if (match == null) return token.trim();
+  return '${match.name} (${match.code})';
+}
+
+List<String> resolveLearningResourceDisplays(
+  List<String> tokens,
+  List<LearningResourceEntity> catalog,
+) =>
+    tokens
+        .map((t) => formatLearningResourceLabel(t, catalog))
+        .where((s) => s.isNotEmpty)
+        .toList();
+
+List<String> resolveAssessmentMethodDisplays(
+  List<String> tokens,
+  List<AssessmentMethodEntity> catalog,
+) =>
+    tokens
+        .map((t) => formatAssessmentMethodLabel(t, catalog))
+        .where((s) => s.isNotEmpty)
+        .toList();
+
 extension IterableFirstOrNull<T> on Iterable<T> {
   T? get firstOrNull => isEmpty ? null : first;
 }

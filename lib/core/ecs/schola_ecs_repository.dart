@@ -50,6 +50,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           useFirestore
               ? emptySchoolEcsState.copyWith(
                   pageWidgets: initialSchoolEcsState.pageWidgets,
+                  learningResources: initialSchoolEcsState.learningResources,
+                  assessmentMethods: initialSchoolEcsState.assessmentMethods,
                   isLiveSynced: true,
                 )
               : initialSchoolEcsState,
@@ -861,6 +863,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           db.collection('school_events').get(),
           db.collection('academic_years').get(),
           db.collection('events_by_year').doc(targetYear).collection('entries').get(),
+          db.collection('learning_resources').get(),
+          db.collection('assessment_methods').get(),
         ]);
         if (!mounted) return;
 
@@ -908,6 +912,16 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           final e = SchoolEventEntity.fromMap(d.id, d.data());
           return e.academicYear == null ? e.copyWith(academicYear: targetYear) : e;
         }).toList();
+        final resources = snaps[10]
+            .docs
+            .map((d) => LearningResourceEntity.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => a.code.compareTo(b.code));
+        final methods = snaps[11]
+            .docs
+            .map((d) => AssessmentMethodEntity.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => a.code.compareTo(b.code));
 
         final resolvedYears = fetchedYears.isEmpty
             ? (state.academicYears.isEmpty
@@ -940,6 +954,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           schoolEvents: mergedEvents,
           academicYears: resolvedYears,
           activeAcademicYear: nextActiveYear,
+          learningResources: resources.isEmpty
+              ? initialSchoolEcsState.learningResources
+              : resources,
+          assessmentMethods: methods.isEmpty
+              ? initialSchoolEcsState.assessmentMethods
+              : methods,
         );
       },
     );
@@ -2763,6 +2783,166 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
       classroomId: strand?.classroomId,
+    );
+  }
+
+  Future<void> updateSubstrandResourcesAndMethods({
+    required String substrandId,
+    List<String>? learningResources,
+    List<String>? assessmentMethods,
+  }) async {
+    final existing =
+        state.substrands.where((s) => s.id == substrandId).firstOrNull;
+    if (existing == null) return;
+    final nextResources = learningResources != null
+        ? canonicalizeLearningResourceTokens(
+            state.learningResources,
+            learningResources,
+          ).canonical
+        : existing.learningResources;
+    final nextMethods = assessmentMethods != null
+        ? canonicalizeAssessmentMethodTokens(
+            state.assessmentMethods,
+            assessmentMethods,
+          ).canonical
+        : existing.assessmentMethods;
+    await updateSchemeSubstrand(
+      existing.copyWith(
+        learningResources: nextResources,
+        assessmentMethods: nextMethods,
+      ),
+    );
+  }
+
+  Future<void> updateLessonPlanResourcesAndMethods({
+    required String lessonPlanId,
+    List<String>? learningResources,
+    List<String>? assessmentMethods,
+  }) async {
+    final existing =
+        state.lessonPlans.where((lp) => lp.id == lessonPlanId).firstOrNull;
+    if (existing == null) return;
+    final nextResources = learningResources != null
+        ? canonicalizeLearningResourceTokens(
+            state.learningResources,
+            learningResources,
+          ).canonical
+        : existing.learningResources;
+    final nextMethods = assessmentMethods != null
+        ? canonicalizeAssessmentMethodTokens(
+            state.assessmentMethods,
+            assessmentMethods,
+          ).canonical
+        : existing.assessmentMethods;
+    await updateLessonPlan(
+      existing.copyWith(
+        learningResources: nextResources,
+        assessmentMethods: nextMethods,
+      ),
+    );
+  }
+
+  Future<void> upsertLearningResource(LearningResourceEntity resource) async {
+    final now = _nowIso();
+    final normalizedCode = normalizeCatalogCode(resource.code);
+    final enriched = resource.copyWith(
+      code: normalizedCode.isEmpty
+          ? normalizeCatalogCode(resource.id)
+          : normalizedCode,
+      updatedBy: _actorName,
+      updatedAt: now,
+    );
+    final exists = state.learningResources.any((r) => r.id == enriched.id);
+    final next = exists
+        ? state.learningResources
+            .map((r) => r.id == enriched.id ? enriched : r)
+            .toList()
+        : [...state.learningResources, enriched]
+      ..sort((a, b) => a.code.compareTo(b.code));
+    state = state.copyWith(learningResources: next);
+    await _writeFirestore(
+      (db) => db
+          .collection('learning_resources')
+          .doc(enriched.id)
+          .set(enriched.toMap()),
+    );
+    await _recordAudit(
+      action: exists ? 'updated' : 'created',
+      entityType: 'learning_resource',
+      entityId: enriched.id,
+      targetLabel: '${enriched.code}: ${enriched.name}',
+      detail: 'Updated reusable learning resource catalog (${enriched.category})',
+    );
+  }
+
+  Future<void> deleteLearningResource(String resourceId) async {
+    final target =
+        state.learningResources.where((r) => r.id == resourceId).firstOrNull;
+    state = state.copyWith(
+      learningResources:
+          state.learningResources.where((r) => r.id != resourceId).toList(),
+    );
+    await _writeFirestore(
+      (db) => db.collection('learning_resources').doc(resourceId).delete(),
+    );
+    await _recordAudit(
+      action: 'deleted',
+      entityType: 'learning_resource',
+      entityId: resourceId,
+      targetLabel: target != null ? '${target.code}: ${target.name}' : resourceId,
+      detail: 'Removed reusable learning resource from school catalog',
+    );
+  }
+
+  Future<void> upsertAssessmentMethod(AssessmentMethodEntity method) async {
+    final now = _nowIso();
+    final normalizedCode = normalizeCatalogCode(method.code);
+    final enriched = method.copyWith(
+      code: normalizedCode.isEmpty
+          ? normalizeCatalogCode(method.id)
+          : normalizedCode,
+      updatedBy: _actorName,
+      updatedAt: now,
+    );
+    final exists = state.assessmentMethods.any((m) => m.id == enriched.id);
+    final next = exists
+        ? state.assessmentMethods
+            .map((m) => m.id == enriched.id ? enriched : m)
+            .toList()
+        : [...state.assessmentMethods, enriched]
+      ..sort((a, b) => a.code.compareTo(b.code));
+    state = state.copyWith(assessmentMethods: next);
+    await _writeFirestore(
+      (db) => db
+          .collection('assessment_methods')
+          .doc(enriched.id)
+          .set(enriched.toMap()),
+    );
+    await _recordAudit(
+      action: exists ? 'updated' : 'created',
+      entityType: 'assessment_method',
+      entityId: enriched.id,
+      targetLabel: '${enriched.code}: ${enriched.name}',
+      detail: 'Updated reusable assessment method catalog',
+    );
+  }
+
+  Future<void> deleteAssessmentMethod(String methodId) async {
+    final target =
+        state.assessmentMethods.where((m) => m.id == methodId).firstOrNull;
+    state = state.copyWith(
+      assessmentMethods:
+          state.assessmentMethods.where((m) => m.id != methodId).toList(),
+    );
+    await _writeFirestore(
+      (db) => db.collection('assessment_methods').doc(methodId).delete(),
+    );
+    await _recordAudit(
+      action: 'deleted',
+      entityType: 'assessment_method',
+      entityId: methodId,
+      targetLabel: target != null ? '${target.code}: ${target.name}' : methodId,
+      detail: 'Removed reusable assessment method from school catalog',
     );
   }
 

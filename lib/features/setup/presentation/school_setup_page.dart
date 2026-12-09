@@ -14,6 +14,7 @@ import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/archive_confirm_dialog.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
+import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../learners/domain/learner.dart';
 
 class SchoolSetupPage extends ConsumerStatefulWidget {
@@ -40,6 +41,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   Future<void> _loadSetupData({bool forceRefresh = false}) async {
     final notifier = ref.read(schoolEcsProvider.notifier);
     await Future.wait([
+      notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
       notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
       notifier.ensureArchivesLoaded(forceRefresh: forceRefresh),
     ]);
@@ -188,6 +190,12 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                   label: 'Academic Years (${ecsState.academicYears.length})',
                   icon: Icons.calendar_month_outlined,
                 ),
+                ScholaSegmentOption(
+                  value: 7,
+                  label:
+                      'Resources & Methods (${ecsState.learningResources.length + ecsState.assessmentMethods.length})',
+                  icon: Icons.fact_check_outlined,
+                ),
               ],
             ),
           ),
@@ -200,6 +208,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           4 => _buildLearnersTab(context, ecsState, notifier),
           5 => _buildArchiveVaultTab(context, ecsState, notifier),
           6 => _buildAcademicYearsTab(context, ecsState, notifier),
+          7 => const ReusableCatalogRegistryView(allowDelete: true),
           _ => _buildChecklistTab(context, ecsState, notifier),
         },
       ],

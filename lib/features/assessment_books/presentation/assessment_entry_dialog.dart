@@ -296,7 +296,7 @@ Future<void> showAssessmentEntryDialog({
                                 [
                                   if (activeSubstrand
                                       .assessmentMethods.isNotEmpty)
-                                    'Tools: ${activeSubstrand.assessmentMethods.join(', ')}',
+                                    'Tools: ${activeSubstrand.assessmentMethods.map((m) => formatAssessmentMethodName(m, state.assessmentMethods)).join(', ')}',
                                   if (activeSubstrand
                                       .suggestedEvidence.isNotEmpty)
                                     'Evidence: ${activeSubstrand.suggestedEvidence}',

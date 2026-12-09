@@ -92,6 +92,16 @@ List<String> splitMultiValueCell(String raw) {
       .toList();
 }
 
+/// Splits catalog code/tag cells separated by ',', ';', '|', or newlines.
+List<String> splitCodeListCell(String raw) {
+  if (raw.trim().isEmpty) return const [];
+  return raw
+      .split(RegExp(r'[,;|\n]+'))
+      .map((item) => item.trim())
+      .where((item) => item.isNotEmpty)
+      .toList();
+}
+
 class CsvRecords {
   const CsvRecords(this.records, this.missing, this.rowNumbers);
   final List<Map<String, String>> records;

@@ -696,7 +696,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                           Text(
                             [
                               if (activeSubstrand.assessmentMethods.isNotEmpty)
-                                'Tools: ${activeSubstrand.assessmentMethods.join(', ')}',
+                                'Tools: ${activeSubstrand.assessmentMethods.map((m) => formatAssessmentMethodName(m, ecs.assessmentMethods)).join(', ')}',
                               if (activeSubstrand.suggestedEvidence.isNotEmpty)
                                 'Evidence: ${activeSubstrand.suggestedEvidence}',
                             ].join(' · '),
@@ -1408,7 +1408,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                                       [
                                                         if (sub.assessmentMethods
                                                             .isNotEmpty)
-                                                          'Tools: ${sub.assessmentMethods.join(', ')}',
+                                                          'Tools: ${sub.assessmentMethods.map((m) => formatAssessmentMethodName(m, ecs.assessmentMethods)).join(', ')}',
                                                         if (sub.indicators
                                                             .isNotEmpty)
                                                           'Indicators: ${sub.indicators.take(2).join(' · ')}',
