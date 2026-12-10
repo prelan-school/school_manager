@@ -68,11 +68,15 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
         )
         .toList();
 
+    final yearDiary = ecs.activeYearDiaryEntries;
+    final yearStrands = ecs.activeYearStrands;
+    final yearSubstrands = ecs.activeYearSubstrands;
+
     final scopedEntries = role == PortalRole.parent
-        ? ecs.diaryEntries
+        ? yearDiary
             .where((d) => user?.linkedLearnerIds.contains(d.learnerId) ?? false)
             .toList()
-        : ecs.diaryEntries;
+        : yearDiary;
 
     final filtered = scopedEntries.where((entry) {
       if (_selectedClassroomId != 'all' &&
@@ -102,10 +106,10 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'CBE School Diary & Home-Link Log',
+          title: 'CBE School Diary & Home-Link Log (${ecs.activeAcademicYear})',
           subtitle: role == PortalRole.parent
               ? 'KICD CBE-aligned homework, Community Service Learning (CSL), and PE&E guardian sign-off ($pendingCount pending).'
-              : 'Aligned to KICD BECF competencies, core values, PCIs, CSL home tasks, and guardian sign-off.',
+              : 'Aligned to KICD BECF competencies, core values, PCIs, CSL home tasks, and guardian sign-off for ${ecs.activeAcademicYear}.',
           actions: [
             OutlinedButton.icon(
               onPressed: () => _showKicdGuideDialog(context),
@@ -269,9 +273,9 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
             final subject =
                 ecs.subjects.where((s) => s.id == entry.subjectId).firstOrNull;
             final strand =
-                ecs.strands.where((s) => s.id == entry.strandId).firstOrNull;
+                yearStrands.where((s) => s.id == entry.strandId).firstOrNull;
             final substrand =
-                ecs.substrands.where((s) => s.id == entry.substrandId).firstOrNull;
+                yearSubstrands.where((s) => s.id == entry.substrandId).firstOrNull;
 
             return ScholaCard(
               margin: const EdgeInsets.only(bottom: 12),
@@ -336,18 +340,39 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                           ),
                         )
                       else
-                        ScholaBadge(
-                          label: entry.parentAcknowledged
-                              ? 'Parent Signed'
-                              : 'Awaiting Sign-off',
-                          foreground:
-                              entry.parentAcknowledged ? p.success : p.warning,
-                          background: entry.parentAcknowledged
-                              ? p.successSoftBg
-                              : p.warningSoftBg,
-                          borderColor: entry.parentAcknowledged
-                              ? p.successBorder
-                              : p.warningBorder,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ScholaBadge(
+                              label: entry.parentAcknowledged
+                                  ? 'Parent Signed'
+                                  : 'Awaiting Sign-off',
+                              foreground:
+                                  entry.parentAcknowledged ? p.success : p.warning,
+                              background: entry.parentAcknowledged
+                                  ? p.successSoftBg
+                                  : p.warningSoftBg,
+                              borderColor: entry.parentAcknowledged
+                                  ? p.successBorder
+                                  : p.warningBorder,
+                            ),
+                            const SizedBox(width: 4),
+                            IconButton(
+                              tooltip: 'Delete Diary Entry',
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                Icons.delete_outline,
+                                size: 17,
+                                color: p.danger,
+                              ),
+                              onPressed: isBusy
+                                  ? null
+                                  : () => _confirmDeleteDiaryEntry(
+                                        context,
+                                        entry,
+                                      ),
+                            ),
+                          ],
                         ),
                     ],
                   ),
@@ -460,6 +485,46 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
           }),
       ],
     );
+  }
+
+  Future<void> _confirmDeleteDiaryEntry(
+    BuildContext context,
+    DiaryEntryEntity entry,
+  ) async {
+    final p = context.schola;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Delete Diary Entry?'),
+        content: Text(
+          'Remove diary entry "${entry.homeworkSummary}" from ${entry.effectiveAcademicYear}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: p.danger),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    await runLockedAction(() async {
+      await ref.read(schoolEcsProvider.notifier).deleteDiaryEntry(
+            entry.id,
+            academicYear: entry.effectiveAcademicYear,
+          );
+      if (!context.mounted) return;
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.info,
+        message: 'Removed diary entry from ${entry.effectiveAcademicYear}.',
+      );
+    });
   }
 
   Future<void> _handleParentSignOff(

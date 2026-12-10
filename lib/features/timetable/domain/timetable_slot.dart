@@ -1,3 +1,5 @@
+import '../../../core/ecs/academic_year.dart';
+
 class TimetableSlotEntity {
   const TimetableSlotEntity({
     required this.id,
@@ -9,6 +11,8 @@ class TimetableSlotEntity {
     required this.timeRange,
     required this.room,
     this.lessonPlanId,
+    this.academicYear,
+    this.gradeLevel,
   });
 
   final String id;
@@ -20,6 +24,13 @@ class TimetableSlotEntity {
   final String timeRange;
   final String room;
   final String? lessonPlanId;
+  final String? academicYear;
+  final String? gradeLevel;
+
+  String get effectiveAcademicYear =>
+      (academicYear != null && isValidAcademicYearId(academicYear!))
+          ? academicYear!
+          : '2026';
 
   TimetableSlotEntity copyWith({
     String? classroomId,
@@ -31,6 +42,8 @@ class TimetableSlotEntity {
     String? room,
     String? lessonPlanId,
     bool clearLessonPlan = false,
+    String? academicYear,
+    String? gradeLevel,
   }) {
     return TimetableSlotEntity(
       id: id,
@@ -42,10 +55,13 @@ class TimetableSlotEntity {
       timeRange: timeRange ?? this.timeRange,
       room: room ?? this.room,
       lessonPlanId: clearLessonPlan ? null : (lessonPlanId ?? this.lessonPlanId),
+      academicYear: academicYear ?? this.academicYear,
+      gradeLevel: gradeLevel ?? this.gradeLevel,
     );
   }
 
   factory TimetableSlotEntity.fromMap(String id, Map<String, dynamic> map) {
+    final rawYear = map['academicYear'] as String?;
     return TimetableSlotEntity(
       id: id,
       classroomId: map['classroomId'] as String? ?? '',
@@ -56,6 +72,10 @@ class TimetableSlotEntity {
       timeRange: map['timeRange'] as String? ?? '',
       room: map['room'] as String? ?? '',
       lessonPlanId: map['lessonPlanId'] as String?,
+      academicYear: (rawYear != null && isValidAcademicYearId(rawYear))
+          ? rawYear
+          : null,
+      gradeLevel: map['gradeLevel'] as String?,
     );
   }
 
@@ -68,6 +88,8 @@ class TimetableSlotEntity {
         'timeRange': timeRange,
         'room': room,
         'lessonPlanId': lessonPlanId,
+        if (academicYear != null) 'academicYear': academicYear,
+        if (gradeLevel != null) 'gradeLevel': gradeLevel,
       };
 }
 

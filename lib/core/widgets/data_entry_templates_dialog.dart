@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/app_theme.dart';
 import '../ecs/csv_imports.dart';
 import '../ecs/ecs_seed_data.dart';
+import '../ecs/school_entity.dart';
 import '../platform/web_io.dart';
 import '../utils/csv_parse.dart';
 import 'action_feedback.dart';
@@ -49,14 +50,16 @@ Future<void> showDataEntryTemplatesDialog({
   String? initialSubjectId,
   String? initialSubstrandId,
 }) {
+  final sortedClasses = sortClassroomsByGrade(ecs.classrooms);
   var selectedClassroomId = (initialClassroomId != null &&
-          ecs.classrooms.any((c) => c.id == initialClassroomId))
+          sortedClasses.any((c) => c.id == initialClassroomId))
       ? initialClassroomId
-      : (ecs.classrooms.firstOrNull?.id ?? 'ALL');
+      : (sortedClasses.firstOrNull?.id ?? 'ALL');
   var selectedSubjectId = (initialSubjectId != null &&
           ecs.subjects.any((s) => s.id == initialSubjectId))
       ? initialSubjectId
       : 'ALL';
+  var schemeTargetWholeGrade = false;
 
   return showDialog<void>(
     context: context,
@@ -64,15 +67,22 @@ Future<void> showDataEntryTemplatesDialog({
       builder: (ctx, setModalState) {
         final p = ctx.schola;
         final activeClass = selectedClassroomId == 'ALL'
-            ? ecs.classrooms.firstOrNull
-            : ecs.classrooms
+            ? sortedClasses.firstOrNull
+            : sortedClasses
                 .where((c) => c.id == selectedClassroomId)
                 .firstOrNull;
+        final activeGradeLabel = activeClass != null
+            ? normalizeGradeLevel(activeClass.gradeLevel)
+            : '';
         final classSlug = _fileSlug(activeClass?.name ?? 'all-classes');
+        final schemeSlug = schemeTargetWholeGrade && activeGradeLabel.isNotEmpty
+            ? _fileSlug(activeGradeLabel)
+            : classSlug;
+        final yearSubstrands = ecs.activeYearSubstrands;
         final activeSub = (initialSubstrandId != null &&
-                ecs.substrands.any((s) => s.id == initialSubstrandId))
-            ? ecs.substrands.firstWhere((s) => s.id == initialSubstrandId)
-            : ecs.substrands
+                yearSubstrands.any((s) => s.id == initialSubstrandId))
+            ? yearSubstrands.firstWhere((s) => s.id == initialSubstrandId)
+            : yearSubstrands
                 .where(
                   (sub) =>
                       selectedSubjectId == 'ALL' ||
@@ -97,7 +107,8 @@ Future<void> showDataEntryTemplatesDialog({
 
         final schemePrefilled = buildSchemeEntryTemplateCsv(
           ecs,
-          classroomId: selectedClassroomId,
+          classroomId: schemeTargetWholeGrade ? null : selectedClassroomId,
+          gradeLevel: schemeTargetWholeGrade ? activeGradeLabel : null,
           subjectId: selectedSubjectId,
         );
         final lessonPrefilled = buildLessonPlanEntryTemplateCsv(
@@ -119,36 +130,38 @@ Future<void> showDataEntryTemplatesDialog({
         final specs = <_TemplateSpec>[
           _TemplateSpec(
             id: 'schemes',
-            title: 'Schemes of Work & CBE Rubrics',
+            title: 'Schemes of Work & CBE Rubrics (${ecs.activeAcademicYear})',
             description:
-                'Upload Strands, Substrands, Learning Outcomes, Inquiry Questions, Learning Experiences, Resources, Competencies, and EE/ME/AE/BE Rubrics.',
+                'Upload Strands, Substrands, Learning Outcomes, Inquiry Questions, Experiences, comma-separated Resources/Method codes (e.g. "LR-FRC, LR-PVG" & "OBS, ORL, WRT"), Competencies, and EE/ME/AE/BE Rubrics. Accepts stream names or grade shorthand (1, grade_1, G1, Grade 1).',
             columnCountLabel: '23 Columns',
             requiredColumns:
-                'Required: classroom, subject, strand_code, strand_title, substrand_code, substrand_title, learning_outcome',
+                'Required: classroom (or grade), subject, strand_code, strand_title, substrand_code, substrand_title, learning_outcome · Term: Term 1-3 (or 1-3) · Week: Week 1 / Weeks 1-2',
             sampleFileBase: 'schemes-of-work-template',
             sampleCsv: schemeCsvTemplate,
-            prefilledFileBase: 'schemes-$classSlug-template',
+            prefilledFileBase:
+                'schemes-${ecs.activeAcademicYear}-$schemeSlug-template',
             prefilledCsv:
                 schemePrefilled != schemeCsvTemplate ? schemePrefilled : null,
           ),
           _TemplateSpec(
             id: 'lessons',
-            title: 'Lesson Plans (Scheme-Linked)',
+            title: 'Lesson Plans (Scheme-Linked · ${ecs.activeAcademicYear})',
             description:
-                'Import lesson rows linked by substrand_code. Blank instructional fields automatically inherit Outcomes, Inquiry Questions, Experiences, Resources, and Assessment from your Scheme.',
-            columnCountLabel: '16 Columns',
+                'Import lesson rows linked by substrand_code with comma-separated learning_resources & assessment_methods codes. Blank instructional columns automatically inherit from your Scheme.',
+            columnCountLabel: '17 Columns',
             requiredColumns:
                 'Required: classroom, subject, substrand_code, lesson_title, scheduled_date',
             sampleFileBase: 'lesson-plans-template',
             sampleCsv: lessonPlanCsvTemplate,
-            prefilledFileBase: 'lesson-plans-$classSlug-from-scheme',
+            prefilledFileBase:
+                'lesson-plans-${ecs.activeAcademicYear}-$classSlug-from-scheme',
             prefilledCsv: lessonPrefilled != lessonPlanCsvTemplate
                 ? lessonPrefilled
                 : null,
           ),
           _TemplateSpec(
             id: 'assessments',
-            title: 'CBE Assessment Book Score Sheet',
+            title: 'CBE Assessment Book Score Sheet (${ecs.activeAcademicYear})',
             description:
                 'Bulk record learner mastery (EE/ME/AE/BE) and percentage scores per substrand. Pre-filled sheet includes enrolled learners for the selected class.',
             columnCountLabel: '7 Columns',
@@ -156,7 +169,7 @@ Future<void> showDataEntryTemplatesDialog({
             sampleFileBase: 'assessment-scores-template',
             sampleCsv: assessmentCsvTemplate,
             prefilledFileBase:
-                'assessment-sheet-$classSlug-${_fileSlug(activeSub?.code ?? 'substrand')}',
+                'assessment-sheet-${ecs.activeAcademicYear}-$classSlug-${_fileSlug(activeSub?.code ?? 'substrand')}',
             prefilledCsv: assessmentPrefilled != assessmentCsvTemplate
                 ? assessmentPrefilled
                 : null,
@@ -192,7 +205,17 @@ Future<void> showDataEntryTemplatesDialog({
         ];
 
         return AlertDialog(
-          title: const Text('Downloadable Data Entry Templates'),
+          title: Row(
+            children: [
+              const Expanded(child: Text('Downloadable Data Entry Templates')),
+              ScholaBadge(
+                label: 'Year ${ecs.activeAcademicYear}',
+                foreground: p.primary,
+                background: p.primarySoftBg,
+                borderColor: p.primarySoftBorder,
+              ),
+            ],
+          ),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 740, maxHeight: 620),
             child: SingleChildScrollView(
@@ -201,7 +224,7 @@ Future<void> showDataEntryTemplatesDialog({
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Download ready-to-fill Excel CSV (UTF-8) or Tab-Separated (TSV) sheets. Pre-filled downloads pull live classrooms, subject codes, Scheme substrands, and learner admission numbers from your school workspace.',
+                    'Download ready-to-fill Excel CSV (UTF-8) or Tab-Separated (TSV) sheets. Pre-filled downloads pull live classrooms, subject codes, ${ecs.activeAcademicYear} Scheme substrands, and learner admission numbers from your school workspace.',
                     style: TextStyle(fontSize: 12.5, color: p.textSecondary),
                   ),
                   const SizedBox(height: 12),
@@ -215,6 +238,7 @@ Future<void> showDataEntryTemplatesDialog({
                     child: Wrap(
                       spacing: 12,
                       runSpacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         SizedBox(
                           width: 240,
@@ -230,7 +254,7 @@ Future<void> showDataEntryTemplatesDialog({
                                 value: 'ALL',
                                 child: Text('First Available Class'),
                               ),
-                              ...ecs.classrooms.map(
+                              ...sortedClasses.map(
                                 (c) => DropdownMenuItem(
                                   value: c.id,
                                   child: Text(
@@ -278,6 +302,24 @@ Future<void> showDataEntryTemplatesDialog({
                             },
                           ),
                         ),
+                        if (activeGradeLabel.isNotEmpty)
+                          ScholaSegmentedSwitch<bool>(
+                            compact: true,
+                            selected: schemeTargetWholeGrade,
+                            onChanged: (wholeGrade) => setModalState(
+                              () => schemeTargetWholeGrade = wholeGrade,
+                            ),
+                            options: [
+                              const ScholaSegmentOption(
+                                value: false,
+                                label: 'Stream Sheet',
+                              ),
+                              ScholaSegmentOption(
+                                value: true,
+                                label: 'Grade-Wide ($activeGradeLabel)',
+                              ),
+                            ],
+                          ),
                       ],
                     ),
                   ),

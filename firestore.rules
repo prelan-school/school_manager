@@ -14,6 +14,10 @@ service cloud.firestore {
         && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidYearId(year) {
+      return year is string && year.matches('^20[0-9]{2}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -124,12 +128,17 @@ service cloud.firestore {
 
     function isValidSchoolEvent(data) {
       return data.keys().hasAll(['date', 'title', 'kind'])
-        && data.keys().hasOnly(['id', 'date', 'title', 'description', 'kind', 'classroomId', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'date', 'title', 'description', 'kind', 'classroomId',
+          'academicYear', 'gradeLevel', 'updatedBy', 'updatedAt'
+        ])
         && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
         && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
         && data.kind in ['event', 'holiday', 'exam', 'meeting', 'sports']
-        && (!('classroomId' in data) || data.classroomId == null || (data.classroomId is string && data.classroomId.size() <= 128));
+        && (!('classroomId' in data) || data.classroomId == null || (data.classroomId is string && data.classroomId.size() <= 128))
+        && (!('academicYear' in data) || data.academicYear == null || isValidYearId(data.academicYear))
+        && (!('gradeLevel' in data) || data.gradeLevel == null || (data.gradeLevel is string && data.gradeLevel.size() <= 64));
     }
 
     function isClassScopedEvent(data) {
@@ -332,6 +341,18 @@ service cloud.firestore {
       allow delete: if isValidId(substrandId) && isAdmin();
     }
 
+    match /learning_resources/{resourceId} {
+      allow get, list: if signedIn();
+      allow create, update: if isValidId(resourceId) && isStaff();
+      allow delete: if isValidId(resourceId) && isAdmin();
+    }
+
+    match /assessment_methods/{methodId} {
+      allow get, list: if signedIn();
+      allow create, update: if isValidId(methodId) && isStaff();
+      allow delete: if isValidId(methodId) && isAdmin();
+    }
+
     match /diary_entries/{entryId} {
       allow get, list: if isStaff() || isParentOf(resource.data.learnerId);
       allow create: if isValidId(entryId) && isStaff();
@@ -404,7 +425,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'timestamp', 'actorId', 'actorName', 'actorRole',
           'action', 'entityType', 'entityId', 'targetLabel', 'detail',
-          'classroomId', 'teacherId', 'learnerId'
+          'academicYear', 'gradeLevel', 'classroomId', 'teacherId', 'learnerId',
+          'updatedAt', 'updatedBy'
         ])
         && data.actorRole in ['admin', 'teacher', 'parent']
         && data.actorId is string && data.actorId.size() <= 128
@@ -412,7 +434,22 @@ service cloud.firestore {
         && data.action is string && data.action.size() <= 200
         && data.entityId is string && data.entityId.size() <= 200
         && data.targetLabel is string && data.targetLabel.size() <= 300
-        && data.detail is string && data.detail.size() <= 2000;
+        && data.detail is string && data.detail.size() <= 2000
+        && (!('academicYear' in data) || data.academicYear == null || isValidYearId(data.academicYear))
+        && (!('gradeLevel' in data) || data.gradeLevel == null || (data.gradeLevel is string && data.gradeLevel.size() <= 64))
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64))
+        && (!('updatedBy' in data) || data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() <= 200));
+    }
+
+    function isValidAcademicYearDoc(data) {
+      return data.keys().hasAll(['year', 'label', 'status'])
+        && data.keys().hasOnly([
+          'year', 'label', 'status', 'activeTerm', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && isValidYearId(data.year)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 120
+        && data.status in ['active', 'planned', 'archived']
+        && (!('activeTerm' in data) || (data.activeTerm is string && data.activeTerm.size() <= 64));
     }
 
     match /audit_logs/{logId} {
@@ -425,7 +462,159 @@ service cloud.firestore {
         && incoming().actorRole == (isAdmin() ? 'admin' : userDoc().role)
         && (incoming().actorId == request.auth.uid
             || (isAdmin() && incoming().actorId in ['usr_admin', 'system_admin']));
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    match /academic_years/{year} {
+      allow get, list: if signedIn();
+      allow create, update: if isValidYearId(year) && isAdmin() && isValidAcademicYearDoc(incoming());
+      allow delete: if isValidYearId(year) && isAdmin();
+    }
+
+    match /audits/{year} {
+      allow get, list: if isValidYearId(year) && isStaff();
+      allow create, update: if isValidYearId(year) && isStaff();
+      allow delete: if isValidYearId(year) && isAdmin();
+
+      match /entries/{logId} {
+        allow get, list: if isValidYearId(year) && isStaff();
+        allow create: if isValidYearId(year)
+          && isValidId(logId)
+          && signedIn()
+          && isValidAuditLog(incoming())
+          && (
+            isAdmin()
+            || (
+              isStaff()
+              && incoming().actorRole == userDoc().role
+              && incoming().actorId == request.auth.uid
+            )
+          );
+        allow update: if isValidYearId(year)
+          && isValidId(logId)
+          && isValidAuditLog(incoming())
+          && (
+            isAdmin()
+            || (
+              isStaff()
+              && existing().entityType == 'manual_audit'
+              && existing().actorId == request.auth.uid
+              && incoming().actorId == existing().actorId
+              && incoming().actorRole == existing().actorRole
+            )
+          );
+        allow delete: if isValidYearId(year)
+          && isValidId(logId)
+          && (
+            isAdmin()
+            || (
+              isStaff()
+              && existing().entityType == 'manual_audit'
+              && existing().actorId == request.auth.uid
+            )
+          );
+      }
+    }
+
+    match /schemes_by_year/{year} {
+      allow get, list: if isValidYearId(year) && signedIn();
+      allow create, update: if isValidYearId(year) && isStaff();
+      allow delete: if isValidYearId(year) && isAdmin();
+
+      match /strands/{strandId} {
+        allow get, list: if isValidYearId(year) && signedIn();
+        allow create, update, delete: if isValidYearId(year) && isValidId(strandId) && isStaff();
+      }
+
+      match /substrands/{substrandId} {
+        allow get, list: if isValidYearId(year) && signedIn();
+        allow create, update, delete: if isValidYearId(year) && isValidId(substrandId) && isStaff();
+      }
+    }
+
+    match /diary_by_year/{year} {
+      allow get, list: if isValidYearId(year) && signedIn();
+      allow create, update: if isValidYearId(year) && isStaff();
+      allow delete: if isValidYearId(year) && isAdmin();
+
+      match /entries/{entryId} {
+        allow get, list: if isValidYearId(year) && (isStaff() || isParentOf(resource.data.learnerId));
+        allow create: if isValidYearId(year) && isValidId(entryId) && isStaff();
+        allow update: if isValidYearId(year) && isValidId(entryId) && (
+          isStaff() || (
+            isParentOf(resource.data.learnerId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['parentAcknowledged', 'parentComment', 'acknowledgedAt', 'updatedAt'])
+            && (!('parentComment' in incoming()) || incoming().parentComment == null || (incoming().parentComment is string && incoming().parentComment.size() <= 1000))
+          )
+        );
+        allow delete: if isValidYearId(year) && isValidId(entryId) && isStaff();
+      }
+    }
+
+    match /assessments_by_year/{year} {
+      allow get, list: if isValidYearId(year) && signedIn();
+      allow create, update: if isValidYearId(year) && isStaff();
+      allow delete: if isValidYearId(year) && isAdmin();
+
+      match /entries/{entryId} {
+        allow get, list: if isValidYearId(year) && (isStaff() || isParentOf(resource.data.learnerId));
+        allow create, update: if isValidYearId(year) && isValidId(entryId) && isStaff();
+        allow delete: if isValidYearId(year) && isValidId(entryId) && isAdmin();
+      }
+    }
+
+    match /lessons_by_year/{year} {
+      allow get, list: if isValidYearId(year) && isStaff();
+      allow create, update: if isValidYearId(year) && isStaff();
+      allow delete: if isValidYearId(year) && isAdmin();
+
+      match /entries/{planId} {
+        allow get, list: if isValidYearId(year) && isStaff();
+        allow create, update, delete: if isValidYearId(year) && isValidId(planId) && isStaff();
+      }
+    }
+
+    match /attendance_by_year/{year} {
+      allow get, list: if isValidYearId(year) && signedIn();
+      allow create, update: if isValidYearId(year) && isStaff();
+      allow delete: if isValidYearId(year) && isAdmin();
+
+      match /entries/{recordId} {
+        allow get, list: if isValidYearId(year) && (isStaff() || isParentOf(resource.data.learnerId));
+        allow create, update: if isValidYearId(year) && isValidId(recordId) && isStaff();
+        allow delete: if isValidYearId(year) && isValidId(recordId) && isAdmin();
+      }
+    }
+
+    match /timetable_by_year/{year} {
+      allow get, list: if isValidYearId(year) && signedIn();
+      allow create, update: if isValidYearId(year) && isStaff();
+      allow delete: if isValidYearId(year) && isAdmin();
+
+      match /entries/{slotId} {
+        allow get, list: if isValidYearId(year) && signedIn();
+        allow create, update, delete: if isValidYearId(year) && isValidId(slotId) && isAdmin();
+      }
+    }
+
+    match /events_by_year/{year} {
+      allow get, list: if isValidYearId(year) && signedIn();
+      allow create, update: if isValidYearId(year) && isStaff();
+      allow delete: if isValidYearId(year) && isAdmin();
+
+      match /entries/{eventId} {
+        allow get, list: if isValidYearId(year) && signedIn();
+        allow create: if isValidYearId(year) && isValidId(eventId) && isValidSchoolEvent(incoming()) && (
+          isAdmin() || (isStaff() && isClassScopedEvent(incoming()))
+        );
+        allow update: if isValidYearId(year) && isValidId(eventId) && isValidSchoolEvent(incoming()) && (
+          isAdmin() || (isStaff() && isClassScopedEvent(existing()) && isClassScopedEvent(incoming()))
+        );
+        allow delete: if isValidYearId(year) && isValidId(eventId) && (
+          isAdmin() || (isStaff() && isClassScopedEvent(existing()))
+        );
+      }
     }
   }
 }

@@ -21,6 +21,7 @@ dependencies:
   go_router: ^17.5.0
   material_ui: ^0.0.1
   fullscreen_window: ^1.2.2
+  cupertino_icons:
 
 dev_dependencies:
   flutter_test:

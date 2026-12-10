@@ -8,6 +8,7 @@ import '../../../core/utils/csv_parse.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
+import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/scheme_nodes.dart';
 
@@ -38,6 +39,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         (classroomId == null || classroomId == 'ALL') ? null : classroomId;
     final notifier = ref.read(schoolEcsProvider.notifier);
     await Future.wait([
+      notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
       notifier.ensureSchemesLoaded(
         classroomId: cleanClass,
         forceRefresh: forceRefresh,
@@ -62,9 +64,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     );
     await showSpreadsheetImportDialog(
       context: context,
-      title: 'Import Schemes of Work (Excel / CSV / Paste)',
+      title:
+          'Import Schemes of Work (${initialEcs.activeAcademicYear})',
       subtitle:
-          'Upload a CSV/TSV file or paste columns directly from Microsoft Excel or Google Sheets. Matching Strands & Substrands update cleanly without breaking Lesson Plan or Assessment Book links.',
+          'Upload a CSV/TSV file or paste columns from Excel or Google Sheets into Academic Year ${initialEcs.activeAcademicYear}. Grade-only entries (such as 1, grade_1, or Grade 1) expand cleanly across every stream in that grade.',
       requiredColumns: const [
         'classroom',
         'subject',
@@ -75,6 +78,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         'learning_outcome',
       ],
       optionalColumns: const [
+        'grade',
         'term',
         'week',
         'target_lessons',
@@ -94,10 +98,14 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       ],
       noun: 'scheme record',
       templateCsv: schemeCsvTemplate,
-      templateFileName: 'schemes-of-work-template.csv',
+      templateFileName:
+          'schemes-${initialEcs.activeAcademicYear}-template.csv',
       prefilledTemplateCsv:
           prefilled != schemeCsvTemplate ? prefilled : null,
-      prefilledTemplateFileName: 'schemes-school-template.csv',
+      prefilledTemplateFileName:
+          'schemes-${initialEcs.activeAcademicYear}-school-template.csv',
+      normalizationNote:
+          'Normalization rules: Grades accept 1, 01, grade_1, G1, or Grade 1 (expanding across grade streams). Terms accept 1, t1, or Term 1; weeks accept 1, w1, or Weeks 1-2. learning_resources and assessment_methods accept comma-separated reusable codes (e.g. "LR-FRC, LR-PVG" and "OBS, ORL, WRT").',
       onPreview: (rawText) {
         final ecs = ref.read(schoolEcsProvider);
         final plan = planSchemeImport(
@@ -105,11 +113,29 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           rawText,
           defaultTeacherId: teacherId,
         );
+        final strandById = {for (final st in plan.strands) st.id: st};
+        final classById = {for (final c in ecs.classrooms) c.id: c};
         return SpreadsheetPreviewSummary(
           validCount: plan.substrands.length,
           errors: plan.errors,
           warnings: plan.warnings,
           metrics: [
+            SpreadsheetMetric(
+              label: 'Year',
+              value: plan.targetAcademicYear,
+              tone: SpreadsheetMetricTone.primary,
+            ),
+            SpreadsheetMetric(
+              label: 'Streams',
+              value: '${plan.resolvedTargets.length}',
+              tone: SpreadsheetMetricTone.neutral,
+            ),
+            if (plan.expandedRowsCount > 0)
+              SpreadsheetMetric(
+                label: 'Grade Expansions',
+                value: '${plan.expandedRowsCount}',
+                tone: SpreadsheetMetricTone.warning,
+              ),
             SpreadsheetMetric(
               label: 'New Strands',
               value: '${plan.newStrandsCount}',
@@ -133,7 +159,15 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           ],
           sampleLines: [
             for (final sub in plan.substrands.take(4))
-              '${sub.code}: ${sub.title} (${sub.targetLessons} lessons${sub.rubrics.isNotEmpty ? ' · rubrics: ${sub.rubrics.keys.join('/')}' : ''})',
+              () {
+                final st = strandById[sub.strandId];
+                final clsName =
+                    st != null ? (classById[st.classroomId]?.name ?? '') : '';
+                final termPart = st != null ? ' · ${st.term}' : '';
+                final weekPart =
+                    sub.weekLabel.isNotEmpty ? ' · ${sub.weekLabel}' : '';
+                return '$clsName$termPart$weekPart · ${sub.code}: ${sub.title} (${sub.targetLessons} lessons)';
+              }(),
           ],
         );
       },
@@ -149,13 +183,17 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         }
         final saved = await ref
             .read(schoolEcsProvider.notifier)
-            .importSchemeBundle(plan.strands, plan.substrands);
+            .importSchemeBundle(
+              plan.strands,
+              plan.substrands,
+              academicYear: ecs.activeAcademicYear,
+            );
         if (mounted) {
           showActionSnackBar(
             context,
             kind: ActionFeedbackKind.success,
             message:
-                'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands.',
+                'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands into ${ecs.activeAcademicYear}.',
           );
         }
         return CsvImportOutcome(saved.substrandsSaved, plan.errors);
@@ -167,23 +205,25 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     BuildContext context,
     String teacherId, {
     String? initialClassroomId,
+    SchemeStrandEntity? existing,
   }) async {
     final state = ref.read(schoolEcsProvider);
     if (state.classrooms.isEmpty || state.subjects.isEmpty) {
       return;
     }
 
-    var classroomId = initialClassroomId != null &&
-            state.classrooms.any((c) => c.id == initialClassroomId)
-        ? initialClassroomId
-        : (_selectedClassroomId != 'ALL' &&
-                state.classrooms.any((c) => c.id == _selectedClassroomId)
-            ? _selectedClassroomId
-            : state.classrooms.first.id);
-    var subjectId = state.subjects.first.id;
-    var term = 'Term 1';
-    final codeCtrl = TextEditingController();
-    final titleCtrl = TextEditingController();
+    var classroomId = existing?.classroomId ??
+        (initialClassroomId != null &&
+                state.classrooms.any((c) => c.id == initialClassroomId)
+            ? initialClassroomId
+            : (_selectedClassroomId != 'ALL' &&
+                    state.classrooms.any((c) => c.id == _selectedClassroomId)
+                ? _selectedClassroomId
+                : state.classrooms.first.id));
+    var subjectId = existing?.subjectId ?? state.subjects.first.id;
+    var term = existing?.term ?? state.activeYearEntity.activeTerm;
+    final codeCtrl = TextEditingController(text: existing?.code ?? '');
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
     String? error;
     var isSubmitting = false;
 
@@ -193,7 +233,11 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         builder: (ctx, setDialogState) {
           final dp = ctx.schola;
           return AlertDialog(
-            title: const Text('Register Class-Connected Strand'),
+            title: Text(
+              existing == null
+                  ? 'Register Class-Connected Strand (${state.activeAcademicYear})'
+                  : 'Edit Strand (${existing.effectiveAcademicYear})',
+            ),
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
               child: SingleChildScrollView(
@@ -333,17 +377,31 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                           isSubmitting = true;
                           error = null;
                         });
-                        await ref.read(schoolEcsProvider.notifier).addSchemeStrand(
-                              SchemeStrandEntity(
-                                id: 'str_${DateTime.now().millisecondsSinceEpoch}',
-                                classroomId: classroomId,
-                                subjectId: subjectId,
-                                code: code,
-                                title: title,
-                                term: term,
-                                createdByTeacherId: teacherId,
-                              ),
-                            );
+                        final notifier = ref.read(schoolEcsProvider.notifier);
+                        if (existing == null) {
+                          await notifier.addSchemeStrand(
+                            SchemeStrandEntity(
+                              id: 'str_${DateTime.now().millisecondsSinceEpoch}',
+                              classroomId: classroomId,
+                              subjectId: subjectId,
+                              code: code,
+                              title: title,
+                              term: term,
+                              createdByTeacherId: teacherId,
+                              academicYear: state.activeAcademicYear,
+                            ),
+                          );
+                        } else {
+                          await notifier.updateSchemeStrand(
+                            existing.copyWith(
+                              classroomId: classroomId,
+                              subjectId: subjectId,
+                              code: code,
+                              title: title,
+                              term: term,
+                            ),
+                          );
+                        }
                         if (dialogCtx.mounted) {
                           Navigator.of(dialogCtx).pop();
                         }
@@ -351,11 +409,17 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                           showActionSnackBar(
                             context,
                             kind: ActionFeedbackKind.success,
-                            message: 'Registered strand "$code: $title".',
+                            message: existing == null
+                                ? 'Registered strand "$code: $title".'
+                                : 'Updated strand "$code: $title".',
                           );
                         }
                       },
-                child: Text(isSubmitting ? 'Saving...' : 'Register Strand'),
+                child: Text(
+                  isSubmitting
+                      ? 'Saving...'
+                      : (existing == null ? 'Register Strand' : 'Save Changes'),
+                ),
               ),
             ],
           );
@@ -368,14 +432,17 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     BuildContext context, {
     String? initialStrandId,
     String? initialClassroomId,
+    SchemeSubstrandEntity? existing,
   }) async {
     final state = ref.read(schoolEcsProvider);
-    if (state.strands.isEmpty) {
+    final yearStrands = state.activeYearStrands;
+    if (yearStrands.isEmpty) {
       return;
     }
 
-    final seedStrand = initialStrandId != null
-        ? state.strands.where((s) => s.id == initialStrandId).firstOrNull
+    final seedStrandId = existing?.strandId ?? initialStrandId;
+    final seedStrand = seedStrandId != null
+        ? yearStrands.where((s) => s.id == seedStrandId).firstOrNull
         : null;
     var classroomFilterId = seedStrand?.classroomId ??
         initialClassroomId ??
@@ -383,290 +450,639 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             ? _selectedClassroomId
             : state.classrooms.first.id);
     var strandId = seedStrand?.id ??
-        state.strands
+        yearStrands
             .where((s) => s.classroomId == classroomFilterId)
             .firstOrNull
             ?.id ??
-        state.strands.first.id;
-    final codeCtrl = TextEditingController();
-    final titleCtrl = TextEditingController();
-    final outcomeCtrl = TextEditingController();
-    final lessonsCtrl = TextEditingController(text: '4');
-    final weekCtrl = TextEditingController();
-    final kiqCtrl = TextEditingController();
-    final resourcesCtrl = TextEditingController();
-    final eeCtrl = TextEditingController();
-    final meCtrl = TextEditingController();
-    final aeCtrl = TextEditingController();
-    final beCtrl = TextEditingController();
+        yearStrands.first.id;
+    final codeCtrl = TextEditingController(text: existing?.code ?? '');
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final outcomeCtrl =
+        TextEditingController(text: existing?.learningOutcome ?? '');
+    final expCtrl =
+        TextEditingController(text: existing?.learningExperiences ?? '');
+    var selectedLessons = existing?.targetLessons ?? 4;
+    if (selectedLessons <= 0) selectedLessons = 4;
+    var selectedWeek = existing != null && existing.weekLabel.trim().isNotEmpty
+        ? normalizeWeekLabel(existing.weekLabel)
+        : '';
+    final kiqCtrl = TextEditingController(
+      text: existing?.keyInquiryQuestions.join('; ') ?? '',
+    );
+    var selectedResources = canonicalizeLearningResourceTokens(
+      state.learningResources,
+      existing?.learningResources ?? const [],
+    ).canonical;
+    var selectedMethods = canonicalizeAssessmentMethodTokens(
+      state.assessmentMethods,
+      existing?.assessmentMethods ?? const [],
+    ).canonical;
+    final evidenceCtrl =
+        TextEditingController(text: existing?.suggestedEvidence ?? '');
+    final eeCtrl = TextEditingController(text: existing?.rubricFor('EE') ?? '');
+    final meCtrl = TextEditingController(text: existing?.rubricFor('ME') ?? '');
+    final aeCtrl = TextEditingController(text: existing?.rubricFor('AE') ?? '');
+    final beCtrl = TextEditingController(text: existing?.rubricFor('BE') ?? '');
     String? error;
     var isSubmitting = false;
 
     await showDialog<void>(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final dp = ctx.schola;
-          final matchingStrands = state.strands
-              .where((s) => s.classroomId == classroomFilterId)
-              .toList();
-          if (!matchingStrands.any((s) => s.id == strandId)) {
-            strandId = matchingStrands.firstOrNull?.id ?? '';
-          }
+      builder: (dialogCtx) => Consumer(
+        builder: (consumerCtx, dialogRef, _) {
+          final liveEcs = dialogRef.watch(schoolEcsProvider);
+          final resourceCatalog = liveEcs.learningResources.isNotEmpty
+              ? liveEcs.learningResources
+              : defaultLearningResources;
+          final methodCatalog = liveEcs.assessmentMethods.isNotEmpty
+              ? liveEcs.assessmentMethods
+              : defaultAssessmentMethods;
+          final weekOptions = buildPredictableWeekOptions(selectedWeek);
+          final lessonOptions =
+              buildPredictableLessonCountOptions(selectedLessons);
 
-          return AlertDialog(
-            title: const Text('Add Substrand Under Class Strand'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(('dd_46', classroomFilterId)),
-                      initialValue: classroomFilterId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Classroom'),
-                      items: state.classrooms
-                          .map(
-                            (c) => DropdownMenuItem(
-                              value: c.id,
-                              child: Text(c.name, overflow: TextOverflow.ellipsis),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: isSubmitting
-                          ? null
-                          : (v) {
-                              if (v != null) {
-                                setDialogState(() {
-                                  classroomFilterId = v;
-                                  strandId = state.strands
-                                          .where((s) => s.classroomId == v)
-                                          .firstOrNull
-                                          ?.id ??
-                                      '';
-                                  error = null;
-                                });
-                              }
-                            },
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(('dd_47', strandId.isEmpty ? null : strandId)),
-                      initialValue: strandId.isEmpty ? null : strandId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Parent Strand (Class-Scoped)',
-                      ),
-                      items: matchingStrands
-                          .map(
-                            (st) => DropdownMenuItem(
-                              value: st.id,
-                              child: Text(
-                                '${st.code} — ${st.title}',
-                                overflow: TextOverflow.ellipsis,
+          return StatefulBuilder(
+            builder: (ctx, setDialogState) {
+              final dp = ctx.schola;
+              final matchingStrands = yearStrands
+                  .where((s) => s.classroomId == classroomFilterId)
+                  .toList();
+              if (!matchingStrands.any((s) => s.id == strandId)) {
+                strandId = matchingStrands.firstOrNull?.id ?? '';
+              }
+
+              return AlertDialog(
+                title: Text(
+                  existing == null
+                      ? 'Add Substrand Under Class Strand'
+                      : 'Edit Substrand (${existing.code})',
+                ),
+                content: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        DropdownButtonFormField<String>(
+                          key: ValueKey(('dd_46', classroomFilterId)),
+                          initialValue: classroomFilterId,
+                          isExpanded: true,
+                          decoration:
+                              const InputDecoration(labelText: 'Classroom'),
+                          items: state.classrooms
+                              .map(
+                                (c) => DropdownMenuItem(
+                                  value: c.id,
+                                  child: Text(
+                                    c.name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: isSubmitting
+                              ? null
+                              : (v) {
+                                  if (v != null) {
+                                    setDialogState(() {
+                                      classroomFilterId = v;
+                                      strandId = yearStrands
+                                              .where((s) => s.classroomId == v)
+                                              .firstOrNull
+                                              ?.id ??
+                                          '';
+                                      error = null;
+                                    });
+                                  }
+                                },
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          key: ValueKey(
+                            ('dd_47', strandId.isEmpty ? null : strandId),
+                          ),
+                          initialValue: strandId.isEmpty ? null : strandId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Parent Strand (Class-Scoped)',
+                          ),
+                          items: matchingStrands
+                              .map(
+                                (st) => DropdownMenuItem(
+                                  value: st.id,
+                                  child: Text(
+                                    '${st.code} — ${st.title}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: isSubmitting
+                              ? null
+                              : (v) {
+                                  if (v != null) {
+                                    setDialogState(() {
+                                      strandId = v;
+                                      error = null;
+                                    });
+                                  }
+                                },
+                        ),
+                        if (matchingStrands.isEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            'Register a strand for this classroom first.',
+                            style: TextStyle(fontSize: 12, color: dp.warning),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: TextField(
+                                controller: codeCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Substrand Code *',
+                                ),
                               ),
                             ),
-                          )
-                          .toList(),
-                      onChanged: isSubmitting
-                          ? null
-                          : (v) {
-                              if (v != null) {
-                                setDialogState(() {
-                                  strandId = v;
-                                  error = null;
-                                });
-                              }
-                            },
-                    ),
-                    if (matchingStrands.isEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        'Register a strand for this classroom first.',
-                        style: TextStyle(fontSize: 12, color: dp.warning),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: codeCtrl,
-                      decoration: const InputDecoration(labelText: 'Substrand Code *'),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: titleCtrl,
-                      decoration: const InputDecoration(labelText: 'Substrand Title *'),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: outcomeCtrl,
-                      decoration: const InputDecoration(labelText: 'Learning Outcome'),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: lessonsCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Target Lessons *'),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: weekCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Week / Schedule Window (optional, e.g. Weeks 1-2)',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      title: Text(
-                        'Optional Curriculum & Rubric Fields (Inherited by Lessons & Assessments)',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: dp.primary,
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 3,
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey(('dd_wk', selectedWeek)),
+                                initialValue: selectedWeek,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Week Window',
+                                ),
+                                items: [
+                                  const DropdownMenuItem(
+                                    value: '',
+                                    child: Text(
+                                      'Flexible / Unassigned',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  ...weekOptions.map(
+                                    (w) => DropdownMenuItem(
+                                      value: w,
+                                      child: Text(
+                                        w,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: isSubmitting
+                                    ? null
+                                    : (v) {
+                                        if (v != null) {
+                                          setDialogState(
+                                            () => selectedWeek = v,
+                                          );
+                                        }
+                                      },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 2,
+                              child: DropdownButtonFormField<int>(
+                                key: ValueKey(('dd_les', selectedLessons)),
+                                initialValue: selectedLessons,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Lessons *',
+                                ),
+                                items: lessonOptions
+                                    .map(
+                                      (n) => DropdownMenuItem(
+                                        value: n,
+                                        child: Text('$n lessons'),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: isSubmitting
+                                    ? null
+                                    : (v) {
+                                        if (v != null) {
+                                          setDialogState(
+                                            () => selectedLessons = v,
+                                          );
+                                        }
+                                      },
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      children: [
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 12),
                         TextField(
-                          controller: kiqCtrl,
+                          controller: titleCtrl,
                           decoration: const InputDecoration(
-                            labelText: 'Key Inquiry Questions (separate with ;)',
+                            labelText: 'Substrand Title *',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: outcomeCtrl,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                            labelText: 'Lesson Learning Outcomes',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        ReusableCatalogMultiSelect(
+                          label: 'Learning Resources (Reusable Catalog)',
+                          hint: 'Select one or more learning resources',
+                          selectedTokens: selectedResources,
+                          enabled: !isSubmitting,
+                          options: [
+                            for (final r in resourceCatalog)
+                              CatalogPickerOption(
+                                code: r.code,
+                                name: r.name,
+                                subtitle: r.category,
+                              ),
+                          ],
+                          resolveDisplayLabel: (token) =>
+                              formatLearningResourceLabel(
+                            token,
+                            resourceCatalog,
+                          ),
+                          onOpenPicker: () =>
+                              showLearningResourceMultiSelectDialog(
+                            ctx,
+                            ref,
+                            initialSelected: selectedResources,
+                            title: 'Select Substrand Learning Resources',
+                          ),
+                          onQuickRegister: () =>
+                              showLearningResourceFormDialog(ctx, ref),
+                          onChanged: (next) => setDialogState(
+                            () => selectedResources = next,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        ReusableCatalogMultiSelect(
+                          label: 'Assessment Methods (Reusable Catalog)',
+                          hint: 'Select one or more assessment methods',
+                          selectedTokens: selectedMethods,
+                          enabled: !isSubmitting,
+                          options: [
+                            for (final m in methodCatalog)
+                              CatalogPickerOption(
+                                code: m.code,
+                                name: m.name,
+                                subtitle: m.description,
+                              ),
+                          ],
+                          resolveDisplayLabel: (token) =>
+                              formatAssessmentMethodLabel(
+                            token,
+                            methodCatalog,
+                          ),
+                          onOpenPicker: () =>
+                              showAssessmentMethodMultiSelectDialog(
+                            ctx,
+                            ref,
+                            initialSelected: selectedMethods,
+                            title: 'Select Substrand Assessment Methods',
+                          ),
+                          onQuickRegister: () =>
+                              showAssessmentMethodFormDialog(ctx, ref),
+                          onChanged: (next) => setDialogState(
+                            () => selectedMethods = next,
                           ),
                         ),
                         const SizedBox(height: 10),
-                        TextField(
-                          controller: resourcesCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Learning Resources (separate with ;)',
+                        ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          title: Text(
+                            'Inquiry Questions, Experiences, Evidence & Rubrics',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: dp.primary,
+                            ),
                           ),
+                          children: [
+                            const SizedBox(height: 6),
+                            TextField(
+                              controller: expCtrl,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                labelText: 'Learning Experiences',
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: kiqCtrl,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'Key Inquiry Questions (separate with ;)',
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: evidenceCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Suggested Evidence',
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: eeCtrl,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'EE Descriptor (Exceeding Expectations)',
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: meCtrl,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'ME Descriptor (Meeting Expectations)',
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: aeCtrl,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'AE Descriptor (Approaching Expectations)',
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: beCtrl,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'BE Descriptor (Below Expectations)',
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
                         ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: eeCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'EE Descriptor (Exceeding Expectations)',
+                        if (error != null) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: dp.dangerSoftBg,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: dp.dangerBorder),
+                            ),
+                            child: Text(
+                              error!,
+                              style: TextStyle(
+                                color: dp.danger,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: meCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'ME Descriptor (Meeting Expectations)',
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: aeCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'AE Descriptor (Approaching Expectations)',
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: beCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'BE Descriptor (Below Expectations)',
-                          ),
-                        ),
-                        const SizedBox(height: 8),
+                        ],
                       ],
                     ),
-                    if (error != null) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: dp.dangerSoftBg,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: dp.dangerBorder),
-                        ),
-                        child: Text(
-                          error!,
-                          style: TextStyle(
-                            color: dp.danger,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: strandId.isEmpty || isSubmitting
-                    ? null
-                    : () async {
-                        final code = codeCtrl.text.trim();
-                        final title = titleCtrl.text.trim();
-                        final parsedLessons = int.tryParse(lessonsCtrl.text.trim());
-                        if (code.isEmpty || title.isEmpty) {
-                          setDialogState(() {
-                            error = 'Enter both a substrand code and title.';
-                          });
-                          return;
-                        }
-                        if (parsedLessons == null || parsedLessons <= 0) {
-                          setDialogState(() {
-                            error = 'Target lessons must be a positive number.';
-                          });
-                          return;
-                        }
-                        setDialogState(() {
-                          isSubmitting = true;
-                          error = null;
-                        });
-                        final strand = state.strands.firstWhere((s) => s.id == strandId);
-                        final rubrics = <String, String>{
-                          if (eeCtrl.text.trim().isNotEmpty) 'EE': eeCtrl.text.trim(),
-                          if (meCtrl.text.trim().isNotEmpty) 'ME': meCtrl.text.trim(),
-                          if (aeCtrl.text.trim().isNotEmpty) 'AE': aeCtrl.text.trim(),
-                          if (beCtrl.text.trim().isNotEmpty) 'BE': beCtrl.text.trim(),
-                        };
-                        await ref.read(schoolEcsProvider.notifier).addSchemeSubstrand(
-                              SchemeSubstrandEntity(
-                                id: 'sub_${DateTime.now().millisecondsSinceEpoch}',
-                                strandId: strand.id,
-                                subjectId: strand.subjectId,
-                                code: code,
-                                title: title,
-                                learningOutcome: outcomeCtrl.text.trim(),
-                                targetLessons: parsedLessons,
-                                weekLabel: weekCtrl.text.trim(),
-                                keyInquiryQuestions:
-                                    splitMultiValueCell(kiqCtrl.text),
-                                learningResources:
-                                    splitMultiValueCell(resourcesCtrl.text),
-                                rubrics: rubrics,
-                              ),
+                actions: [
+                  TextButton(
+                    onPressed: isSubmitting
+                        ? null
+                        : () => Navigator.of(dialogCtx).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: strandId.isEmpty || isSubmitting
+                        ? null
+                        : () async {
+                            final code = codeCtrl.text.trim();
+                            final title = titleCtrl.text.trim();
+                            if (code.isEmpty || title.isEmpty) {
+                              setDialogState(() {
+                                error =
+                                    'Enter both a substrand code and title.';
+                              });
+                              return;
+                            }
+                            setDialogState(() {
+                              isSubmitting = true;
+                              error = null;
+                            });
+                            final strand = yearStrands.firstWhere(
+                              (s) => s.id == strandId,
                             );
-                        if (dialogCtx.mounted) {
-                          Navigator.of(dialogCtx).pop();
-                        }
-                        if (context.mounted) {
-                          showActionSnackBar(
-                            context,
-                            kind: ActionFeedbackKind.success,
-                            message: 'Added substrand "$code: $title".',
-                          );
-                        }
-                      },
-                child: Text(isSubmitting ? 'Saving...' : 'Add Substrand'),
-              ),
-            ],
+                            final rubrics = <String, String>{
+                              if (eeCtrl.text.trim().isNotEmpty)
+                                'EE': eeCtrl.text.trim(),
+                              if (meCtrl.text.trim().isNotEmpty)
+                                'ME': meCtrl.text.trim(),
+                              if (aeCtrl.text.trim().isNotEmpty)
+                                'AE': aeCtrl.text.trim(),
+                              if (beCtrl.text.trim().isNotEmpty)
+                                'BE': beCtrl.text.trim(),
+                            };
+                            final notifier =
+                                ref.read(schoolEcsProvider.notifier);
+                            if (existing == null) {
+                              await notifier.addSchemeSubstrand(
+                                SchemeSubstrandEntity(
+                                  id: 'sub_${DateTime.now().millisecondsSinceEpoch}',
+                                  strandId: strand.id,
+                                  subjectId: strand.subjectId,
+                                  code: code,
+                                  title: title,
+                                  learningOutcome: outcomeCtrl.text.trim(),
+                                  targetLessons: selectedLessons,
+                                  weekLabel: selectedWeek,
+                                  learningExperiences: expCtrl.text.trim(),
+                                  keyInquiryQuestions:
+                                      splitMultiValueCell(kiqCtrl.text),
+                                  learningResources: selectedResources,
+                                  assessmentMethods: selectedMethods,
+                                  suggestedEvidence: evidenceCtrl.text.trim(),
+                                  rubrics: rubrics,
+                                  academicYear: strand.effectiveAcademicYear,
+                                ),
+                              );
+                            } else {
+                              await notifier.updateSchemeSubstrand(
+                                existing.copyWith(
+                                  strandId: strand.id,
+                                  subjectId: strand.subjectId,
+                                  code: code,
+                                  title: title,
+                                  learningOutcome: outcomeCtrl.text.trim(),
+                                  targetLessons: selectedLessons,
+                                  weekLabel: selectedWeek,
+                                  learningExperiences: expCtrl.text.trim(),
+                                  keyInquiryQuestions:
+                                      splitMultiValueCell(kiqCtrl.text),
+                                  learningResources: selectedResources,
+                                  assessmentMethods: selectedMethods,
+                                  suggestedEvidence: evidenceCtrl.text.trim(),
+                                  rubrics: rubrics,
+                                  academicYear: strand.effectiveAcademicYear,
+                                ),
+                              );
+                            }
+                            if (dialogCtx.mounted) {
+                              Navigator.of(dialogCtx).pop();
+                            }
+                            if (context.mounted) {
+                              showActionSnackBar(
+                                context,
+                                kind: ActionFeedbackKind.success,
+                                message: existing == null
+                                    ? 'Added substrand "$code: $title".'
+                                    : 'Updated substrand "$code: $title".',
+                              );
+                            }
+                          },
+                    child: Text(
+                      isSubmitting
+                          ? 'Saving...'
+                          : (existing == null ? 'Add Substrand' : 'Save Changes'),
+                    ),
+                  ),
+                ],
+              );
+            },
           );
         },
       ),
     );
+  }
+
+  Future<void> _assignResourcesToSubstrand(SchemeSubstrandEntity sub) async {
+    final picked = await showLearningResourceMultiSelectDialog(
+      context,
+      ref,
+      initialSelected: sub.learningResources,
+      title: 'Learning Resources · ${sub.code} ${sub.title}',
+    );
+    if (picked == null) return;
+    await ref
+        .read(schoolEcsProvider.notifier)
+        .updateSubstrandResourcesAndMethods(
+          substrandId: sub.id,
+          learningResources: picked,
+        );
+    if (mounted) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.success,
+        message: 'Updated learning resources for substrand "${sub.code}".',
+      );
+    }
+  }
+
+  Future<void> _assignMethodsToSubstrand(SchemeSubstrandEntity sub) async {
+    final picked = await showAssessmentMethodMultiSelectDialog(
+      context,
+      ref,
+      initialSelected: sub.assessmentMethods,
+      title: 'Assessment Methods · ${sub.code} ${sub.title}',
+    );
+    if (picked == null) return;
+    await ref
+        .read(schoolEcsProvider.notifier)
+        .updateSubstrandResourcesAndMethods(
+          substrandId: sub.id,
+          assessmentMethods: picked,
+        );
+    if (mounted) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.success,
+        message: 'Updated assessment methods for substrand "${sub.code}".',
+      );
+    }
+  }
+
+  Future<void> _confirmDeleteStrand(
+    BuildContext context,
+    SchemeStrandEntity strand,
+  ) async {
+    final p = context.schola;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Delete Strand?'),
+        content: Text(
+          'Remove strand "${strand.code}: ${strand.title}" and all its substrands from ${strand.effectiveAcademicYear}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: p.danger),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref.read(schoolEcsProvider.notifier).deleteSchemeStrand(
+            strand.id,
+            academicYear: strand.effectiveAcademicYear,
+          );
+      if (mounted) {
+        showActionSnackBar(
+          context,
+          kind: ActionFeedbackKind.info,
+          message: 'Deleted strand "${strand.code}".',
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmDeleteSubstrand(
+    BuildContext context,
+    SchemeSubstrandEntity sub,
+  ) async {
+    final p = context.schola;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Delete Substrand?'),
+        content: Text(
+          'Remove substrand "${sub.code}: ${sub.title}" from ${sub.effectiveAcademicYear}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: p.danger),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref.read(schoolEcsProvider.notifier).deleteSchemeSubstrand(
+            sub.id,
+            academicYear: sub.effectiveAcademicYear,
+          );
+      if (mounted) {
+        showActionSnackBar(
+          context,
+          kind: ActionFeedbackKind.info,
+          message: 'Deleted substrand "${sub.code}".',
+        );
+      }
+    }
   }
 
   @override
@@ -678,6 +1094,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     final canEdit = role == PortalRole.admin || role == PortalRole.teacher;
     final teacherId = user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara';
 
+    final yearStrands = ecs.activeYearStrands;
+    final yearSubstrands = ecs.activeYearSubstrands;
+    final yearPlans = ecs.activeYearLessonPlans;
+    final yearAssessments = ecs.activeYearAssessments;
     final visibleClassrooms = _selectedClassroomId == 'ALL'
         ? ecs.classrooms
         : ecs.classrooms.where((c) => c.id == _selectedClassroomId).toList();
@@ -689,9 +1109,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Schemes of Work',
+          title: 'Schemes of Work (${ecs.activeAcademicYear})',
           subtitle:
-              'Organize strands and substrands by classroom; lesson plans and assessment books inherit directly from these schemes.',
+              'Organize ${ecs.activeAcademicYear} strands and substrands by classroom; lesson plans and assessment books inherit directly from these schemes.',
           actions: [
             OutlinedButton.icon(
               onPressed: () => _loadSchemesData(
@@ -702,6 +1122,15 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               label: const Text('Refresh'),
             ),
             if (canEdit) ...[
+              OutlinedButton.icon(
+                onPressed: () => showCatalogRegistryDialog(
+                  context,
+                  ref,
+                  allowDelete: role == PortalRole.admin,
+                ),
+                icon: const Icon(Icons.inventory_2_outlined, size: 16),
+                label: const Text('Resources & Methods'),
+              ),
               OutlinedButton.icon(
                 onPressed: () => showDataEntryTemplatesDialog(
                   context: context,
@@ -723,7 +1152,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 label: const Text('Register Strand'),
               ),
               FilledButton.icon(
-                onPressed: ecs.strands.isEmpty
+                onPressed: yearStrands.isEmpty
                     ? null
                     : () => _showSubstrandDialog(
                           context,
@@ -754,11 +1183,11 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 options: [
                   ScholaSegmentOption(
                     value: 'ALL',
-                    label: 'All Classes (${ecs.strands.length})',
+                    label: 'All Classes (${yearStrands.length})',
                   ),
                   ...ecs.classrooms.map((cls) {
                     final count =
-                        ecs.strands.where((st) => st.classroomId == cls.id).length;
+                        yearStrands.where((st) => st.classroomId == cls.id).length;
                     return ScholaSegmentOption(
                       value: cls.id,
                       label: '${cls.name} ($count)',
@@ -812,7 +1241,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             final classTeacher = ecs.teachers
                 .where((t) => t.id == classroom.classTeacherId)
                 .firstOrNull;
-            final classStrands = ecs.strands.where((st) {
+            final classStrands = yearStrands.where((st) {
               final matchesClass = st.classroomId == classroom.id;
               final matchesSubj =
                   _selectedSubjectId == 'ALL' || st.subjectId == _selectedSubjectId;
@@ -878,7 +1307,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                           final subj = ecs.subjects
                               .where((s) => s.id == strand.subjectId)
                               .firstOrNull;
-                          final children = ecs.substrands
+                          final children = yearSubstrands
                               .where((sub) => sub.strandId == strand.id)
                               .toList();
                           return ScholaCard(
@@ -939,6 +1368,31 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                         ),
                                         child: const Text('+ Add Substrand'),
                                       ),
+                                      IconButton(
+                                        tooltip: 'Edit Strand',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: Icon(
+                                          Icons.edit_outlined,
+                                          size: 17,
+                                          color: p.textSecondary,
+                                        ),
+                                        onPressed: () => _showStrandDialog(
+                                          context,
+                                          teacherId,
+                                          existing: strand,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Delete Strand',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: Icon(
+                                          Icons.delete_outline,
+                                          size: 17,
+                                          color: p.danger,
+                                        ),
+                                        onPressed: () =>
+                                            _confirmDeleteStrand(context, strand),
+                                      ),
                                     ],
                                   ],
                                 ),
@@ -951,12 +1405,12 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                   )
                                 else
                                   ...children.map((sub) {
-                                    final planCount = ecs.lessonPlans
+                                    final planCount = yearPlans
                                         .where((lp) =>
                                             lp.substrandId == sub.id &&
                                             lp.classroomId == classroom.id)
                                         .length;
-                                    final assessCount = ecs.assessments
+                                    final assessCount = yearAssessments
                                         .where((a) => a.substrandId == sub.id)
                                         .length;
                                     return Container(
@@ -1020,24 +1474,66 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                                 ),
                                               ),
                                               const SizedBox(width: 10),
-                                              ScholaBadge(
-                                                label:
-                                                    '${sub.targetLessons} lessons · $planCount plans · $assessCount assessments',
-                                                foreground: p.textSecondary,
-                                                background: p.surfaceMuted,
-                                                borderColor: p.border,
+                                              Wrap(
+                                                spacing: 4,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
+                                                children: [
+                                                  ScholaBadge(
+                                                    label:
+                                                        '${sub.targetLessons} lessons · $planCount plans · $assessCount assessments',
+                                                    foreground: p.textSecondary,
+                                                    background: p.surfaceMuted,
+                                                    borderColor: p.border,
+                                                  ),
+                                                  if (canEdit) ...[
+                                                    IconButton(
+                                                      tooltip: 'Edit Substrand',
+                                                      visualDensity:
+                                                          VisualDensity.compact,
+                                                      icon: Icon(
+                                                        Icons.edit_outlined,
+                                                        size: 16,
+                                                        color: p.textSecondary,
+                                                      ),
+                                                      onPressed: () =>
+                                                          _showSubstrandDialog(
+                                                        context,
+                                                        existing: sub,
+                                                      ),
+                                                    ),
+                                                    IconButton(
+                                                      tooltip: 'Delete Substrand',
+                                                      visualDensity:
+                                                          VisualDensity.compact,
+                                                      icon: Icon(
+                                                        Icons.delete_outline,
+                                                        size: 16,
+                                                        color: p.danger,
+                                                      ),
+                                                      onPressed: () =>
+                                                          _confirmDeleteSubstrand(
+                                                        context,
+                                                        sub,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
                                               ),
                                             ],
                                           ),
                                           if (sub.coreCompetencies.isNotEmpty ||
+                                              sub.learningResources
+                                                  .isNotEmpty ||
                                               sub.assessmentMethods
                                                   .isNotEmpty ||
-                                              sub.keyInquiryQuestions
-                                                  .isNotEmpty) ...[
+                                              canEdit) ...[
                                             const SizedBox(height: 8),
                                             Wrap(
                                               spacing: 6,
                                               runSpacing: 6,
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
                                               children: [
                                                 for (final comp
                                                     in sub.coreCompetencies
@@ -1049,16 +1545,87 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                                     borderColor:
                                                         p.primarySoftBorder,
                                                   ),
-                                                for (final tool
-                                                    in sub.assessmentMethods
-                                                        .take(3))
+                                                for (final res
+                                                    in sub.learningResources)
                                                   ScholaBadge(
-                                                    label: tool,
+                                                    label:
+                                                        formatLearningResourceLabel(
+                                                      res,
+                                                      ecs.learningResources,
+                                                    ),
+                                                    foreground: p.indigo,
+                                                    background: p.indigoSoftBg,
+                                                    borderColor:
+                                                        p.indigoSoftBorder,
+                                                  ),
+                                                for (final tool
+                                                    in sub.assessmentMethods)
+                                                  ScholaBadge(
+                                                    label:
+                                                        formatAssessmentMethodLabel(
+                                                      tool,
+                                                      ecs.assessmentMethods,
+                                                    ),
                                                     foreground: p.textSecondary,
                                                     background: p.surfaceMuted,
                                                     borderColor: p.border,
                                                   ),
+                                                if (canEdit) ...[
+                                                  ActionChip(
+                                                    avatar: const Icon(
+                                                      Icons.inventory_outlined,
+                                                      size: 14,
+                                                    ),
+                                                    label: Text(
+                                                      sub.learningResources
+                                                              .isEmpty
+                                                          ? 'Select Resources'
+                                                          : 'Resources (${sub.learningResources.length})',
+                                                      style: const TextStyle(
+                                                        fontSize: 11.5,
+                                                      ),
+                                                    ),
+                                                    visualDensity:
+                                                        VisualDensity.compact,
+                                                    onPressed: () =>
+                                                        _assignResourcesToSubstrand(
+                                                      sub,
+                                                    ),
+                                                  ),
+                                                  ActionChip(
+                                                    avatar: const Icon(
+                                                      Icons.fact_check_outlined,
+                                                      size: 14,
+                                                    ),
+                                                    label: Text(
+                                                      sub.assessmentMethods
+                                                              .isEmpty
+                                                          ? 'Select Methods'
+                                                          : 'Methods (${sub.assessmentMethods.length})',
+                                                      style: const TextStyle(
+                                                        fontSize: 11.5,
+                                                      ),
+                                                    ),
+                                                    visualDensity:
+                                                        VisualDensity.compact,
+                                                    onPressed: () =>
+                                                        _assignMethodsToSubstrand(
+                                                      sub,
+                                                    ),
+                                                  ),
+                                                ],
                                               ],
+                                            ),
+                                          ],
+                                          if (sub.learningExperiences
+                                              .isNotEmpty) ...[
+                                            const SizedBox(height: 6),
+                                            Text(
+                                              'Experiences: ${sub.learningExperiences}',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: p.textSecondary,
+                                              ),
                                             ),
                                           ],
                                           if (sub.keyInquiryQuestions

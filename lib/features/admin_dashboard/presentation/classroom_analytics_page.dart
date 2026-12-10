@@ -116,7 +116,7 @@ class _ClassroomAnalyticsPageState
         ? _selectedId!
         : matrix.first.classroom.id;
     final selected = matrix.firstWhere((m) => m.classroom.id == activeId);
-    final classAuditLogs = ecs.auditLogs
+    final classAuditLogs = ecs.activeYearAuditLogs
         .where((a) => a.classroomId == selected.classroom.id)
         .toList();
     final classReports = ref

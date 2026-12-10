@@ -1,5 +1,8 @@
 {
   "projects": {
-    "default": "schola-for-schools"
-  }
+    "default": "schola-for-schools",
+    "schola-for-schools": "schola-for-schools"
+  },
+  "targets": {},
+  "etags": {}
 }

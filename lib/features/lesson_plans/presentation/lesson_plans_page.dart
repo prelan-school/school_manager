@@ -4,11 +4,11 @@ import '../../../app/app_theme.dart';
 import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
-import '../../../core/utils/csv_parse.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/analytics_charts.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
+import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../school_diary/presentation/diary_dialogs.dart';
 import '../../timetable/domain/timetable_slot.dart';
@@ -41,6 +41,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
         (classroomId == null || classroomId == 'ALL') ? null : classroomId;
     final notifier = ref.read(schoolEcsProvider.notifier);
     await Future.wait([
+      notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
       notifier.ensureLessonPlansLoaded(
         classroomId: cleanClass,
         forceRefresh: forceRefresh,
@@ -84,6 +85,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
         'key_inquiry_questions',
         'learning_experiences',
         'learning_resources',
+        'assessment_methods',
         'assessment_activity',
         'reflection_note',
       ],
@@ -93,6 +95,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       prefilledTemplateCsv:
           prefilled != lessonPlanCsvTemplate ? prefilled : null,
       prefilledTemplateFileName: 'lesson-plans-from-scheme.csv',
+      normalizationNote:
+          'learning_resources and assessment_methods accept comma-separated reusable codes (e.g. "LR-FRC, LR-PVG" and "OBS, ORL, WRT"). Blank instructional fields inherit automatically from the linked Scheme Substrand.',
       onPreview: (rawText) {
         final ecs = ref.read(schoolEcsProvider);
         final plan = planLessonPlanImport(
@@ -159,11 +163,14 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     LessonPlanEntity? existing,
   }) async {
     final ecs = ref.read(schoolEcsProvider);
-    if (ecs.substrands.isEmpty || ecs.classrooms.isEmpty || ecs.teachers.isEmpty) {
+    final yearSubstrands = ecs.activeYearSubstrands;
+    final yearStrands = ecs.activeYearStrands;
+    final yearSlots = ecs.activeYearTimetableSlots;
+    if (yearSubstrands.isEmpty || ecs.classrooms.isEmpty || ecs.teachers.isEmpty) {
       return;
     }
 
-    var substrandId = existing?.substrandId ?? ecs.substrands.first.id;
+    var substrandId = existing?.substrandId ?? yearSubstrands.first.id;
     var classroomId = existing?.classroomId ?? ecs.classrooms.first.id;
     var teacherId = existing?.teacherId ?? defaultTeacherId;
     if (!ecs.teachers.any((t) => t.id == teacherId)) {
@@ -176,7 +183,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final dateCtrl = TextEditingController(
       text: existing?.scheduledDate.isNotEmpty == true
           ? existing!.scheduledDate
-          : '2026-11-26',
+          : '${ecs.activeAcademicYear}-11-26',
     );
     final deliveredCtrl = TextEditingController(
       text: '${existing?.lessonsDelivered ?? 0}',
@@ -184,13 +191,26 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final reflectionCtrl = TextEditingController(
       text: existing?.reflectionNote ?? '',
     );
-    final weekCtrl = TextEditingController(text: existing?.weekNumber ?? '');
+    var selectedWeek =
+        existing != null && existing.weekNumber.trim().isNotEmpty
+            ? normalizeWeekLabel(existing.weekNumber)
+            : '';
+    var selectedPeriods = existing?.periodsAllocated ?? 1;
+    if (selectedPeriods <= 0) selectedPeriods = 1;
     final outcomeCtrl = TextEditingController(
       text: existing?.specificLearningOutcomes ?? '',
     );
-    final resourcesCtrl = TextEditingController(
-      text: existing?.learningResources.join('; ') ?? '',
+    final experiencesCtrl = TextEditingController(
+      text: existing?.learningExperiences ?? '',
     );
+    var selectedResources = canonicalizeLearningResourceTokens(
+      ecs.learningResources,
+      existing?.learningResources ?? const [],
+    ).canonical;
+    var selectedMethods = canonicalizeAssessmentMethodTokens(
+      ecs.assessmentMethods,
+      existing?.assessmentMethods ?? const [],
+    ).canonical;
     final assessmentActivityCtrl = TextEditingController(
       text: existing?.assessmentActivity ?? '',
     );
@@ -199,40 +219,55 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
 
     await showDialog<void>(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final dp = ctx.schola;
-          final classStrandIds = ecs.strands
-              .where((st) => st.classroomId == classroomId)
-              .map((st) => st.id)
-              .toSet();
-          final classSubstrands = ecs.substrands
-              .where((sub) => classStrandIds.contains(sub.strandId))
-              .toList();
-          final availableSubstrands =
-              classSubstrands.isNotEmpty ? classSubstrands : ecs.substrands;
-          if (!availableSubstrands.any((s) => s.id == substrandId) &&
-              availableSubstrands.isNotEmpty) {
-            substrandId = availableSubstrands.first.id;
-          }
-          final activeSub = availableSubstrands
-              .where((s) => s.id == substrandId)
-              .firstOrNull;
-          final classSlots = ecs.timetableSlots
-              .where((s) => s.classroomId == classroomId)
-              .toList();
-          if (slotId.isNotEmpty &&
-              !classSlots.any((s) => s.id == slotId) &&
-              !ecs.timetableSlots.any((s) => s.id == slotId)) {
-            slotId = '';
-          }
+      builder: (dialogCtx) => Consumer(
+        builder: (consumerCtx, dialogRef, _) {
+          final liveEcs = dialogRef.watch(schoolEcsProvider);
+          final resourceCatalog = liveEcs.learningResources.isNotEmpty
+              ? liveEcs.learningResources
+              : defaultLearningResources;
+          final methodCatalog = liveEcs.assessmentMethods.isNotEmpty
+              ? liveEcs.assessmentMethods
+              : defaultAssessmentMethods;
+          final weekOptions = buildPredictableWeekOptions(selectedWeek);
+          final periodOptions =
+              buildPredictableLessonCountOptions(selectedPeriods);
 
-          return AlertDialog(
-            title: Text(
-              existing == null ? 'Register Lesson Plan' : 'Edit Registered Lesson',
-            ),
+          return StatefulBuilder(
+            builder: (ctx, setModalState) {
+              final dp = ctx.schola;
+              final classStrandIds = yearStrands
+                  .where((st) => st.classroomId == classroomId)
+                  .map((st) => st.id)
+                  .toSet();
+              final classSubstrands = yearSubstrands
+                  .where((sub) => classStrandIds.contains(sub.strandId))
+                  .toList();
+              final availableSubstrands =
+                  classSubstrands.isNotEmpty ? classSubstrands : yearSubstrands;
+              if (!availableSubstrands.any((s) => s.id == substrandId) &&
+                  availableSubstrands.isNotEmpty) {
+                substrandId = availableSubstrands.first.id;
+              }
+              final activeSub = availableSubstrands
+                  .where((s) => s.id == substrandId)
+                  .firstOrNull;
+              final classSlots = yearSlots
+                  .where((s) => s.classroomId == classroomId)
+                  .toList();
+              if (slotId.isNotEmpty &&
+                  !classSlots.any((s) => s.id == slotId) &&
+                  !yearSlots.any((s) => s.id == slotId)) {
+                slotId = '';
+              }
+
+              return AlertDialog(
+                title: Text(
+                  existing == null
+                      ? 'Register Lesson Plan'
+                      : 'Edit Registered Lesson',
+                ),
             content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
+              constraints: const BoxConstraints(maxWidth: 520),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -261,11 +296,11 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                                 setModalState(() {
                                   classroomId = v;
                                   slotId = '';
-                                  final nextStrandIds = ecs.strands
+                                  final nextStrandIds = yearStrands
                                       .where((st) => st.classroomId == v)
                                       .map((st) => st.id)
                                       .toSet();
-                                  final nextSubs = ecs.substrands
+                                  final nextSubs = yearSubstrands
                                       .where((sub) =>
                                           nextStrandIds.contains(sub.strandId))
                                       .toList();
@@ -383,7 +418,17 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                             if (activeSub.learningResources.isNotEmpty) ...[
                               const SizedBox(height: 2),
                               Text(
-                                'Resources: ${activeSub.learningResources.join(', ')}',
+                                'Resources: ${resolveLearningResourceDisplays(activeSub.learningResources, resourceCatalog).join(', ')}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: dp.textSecondary,
+                                ),
+                              ),
+                            ],
+                            if (activeSub.assessmentMethods.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Assessment Methods: ${resolveAssessmentMethodDisplays(activeSub.assessmentMethods, methodCatalog).join(', ')}',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: dp.textSecondary,
@@ -474,7 +519,74 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           child: TextField(
                             controller: deliveredCtrl,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Periods'),
+                            decoration: const InputDecoration(labelText: 'Delivered'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey(('dd_lp_wk', selectedWeek)),
+                            initialValue: selectedWeek,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Week Window',
+                            ),
+                            items: [
+                              DropdownMenuItem(
+                                value: '',
+                                child: Text(
+                                  'Inherit from Scheme (${activeSub?.weekLabel.isNotEmpty == true ? activeSub!.weekLabel : 'Flexible'})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              ...weekOptions.map(
+                                (w) => DropdownMenuItem(
+                                  value: w,
+                                  child: Text(w, overflow: TextOverflow.ellipsis),
+                                ),
+                              ),
+                            ],
+                            onChanged: isSubmitting
+                                ? null
+                                : (v) {
+                                    if (v != null) {
+                                      setModalState(() => selectedWeek = v);
+                                    }
+                                  },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 2,
+                          child: DropdownButtonFormField<int>(
+                            key: ValueKey(('dd_lp_prd', selectedPeriods)),
+                            initialValue: selectedPeriods,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Planned Periods',
+                            ),
+                            items: periodOptions
+                                .map(
+                                  (n) => DropdownMenuItem(
+                                    value: n,
+                                    child: Text(
+                                      '$n period${n == 1 ? '' : 's'}',
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: isSubmitting
+                                ? null
+                                : (v) {
+                                    if (v != null) {
+                                      setModalState(() => selectedPeriods = v);
+                                    }
+                                  },
                           ),
                         ),
                       ],
@@ -485,6 +597,60 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                       decoration: const InputDecoration(
                         labelText: 'Scheduled Date (YYYY-MM-DD)',
                       ),
+                    ),
+                    const SizedBox(height: 12),
+                    ReusableCatalogMultiSelect(
+                      label: 'Learning Resources (Blank inherits from Scheme)',
+                      hint: 'Inherit from Scheme or pick resources',
+                      selectedTokens: selectedResources,
+                      enabled: !isSubmitting,
+                      options: [
+                        for (final r in resourceCatalog)
+                          CatalogPickerOption(
+                            code: r.code,
+                            name: r.name,
+                            subtitle: r.category,
+                          ),
+                      ],
+                      resolveDisplayLabel: (token) =>
+                          formatLearningResourceLabel(token, resourceCatalog),
+                      onOpenPicker: () => showLearningResourceMultiSelectDialog(
+                        ctx,
+                        dialogRef,
+                        initialSelected: selectedResources,
+                        title: 'Select Lesson Learning Resources',
+                      ),
+                      onQuickRegister: () =>
+                          showLearningResourceFormDialog(ctx, dialogRef),
+                      onChanged: (next) =>
+                          setModalState(() => selectedResources = next),
+                    ),
+                    const SizedBox(height: 12),
+                    ReusableCatalogMultiSelect(
+                      label: 'Assessment Methods (Blank inherits from Scheme)',
+                      hint: 'Inherit from Scheme or pick assessment methods',
+                      selectedTokens: selectedMethods,
+                      enabled: !isSubmitting,
+                      options: [
+                        for (final m in methodCatalog)
+                          CatalogPickerOption(
+                            code: m.code,
+                            name: m.name,
+                            subtitle: m.description,
+                          ),
+                      ],
+                      resolveDisplayLabel: (token) =>
+                          formatAssessmentMethodLabel(token, methodCatalog),
+                      onOpenPicker: () => showAssessmentMethodMultiSelectDialog(
+                        ctx,
+                        dialogRef,
+                        initialSelected: selectedMethods,
+                        title: 'Select Lesson Assessment Methods',
+                      ),
+                      onQuickRegister: () =>
+                          showAssessmentMethodFormDialog(ctx, dialogRef),
+                      onChanged: (next) =>
+                          setModalState(() => selectedMethods = next),
                     ),
                     const SizedBox(height: 12),
                     TextField(
@@ -508,13 +674,6 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                       children: [
                         const SizedBox(height: 6),
                         TextField(
-                          controller: weekCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Week Label (e.g. Week 1)',
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
                           controller: outcomeCtrl,
                           maxLines: 2,
                           decoration: const InputDecoration(
@@ -523,16 +682,17 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                         ),
                         const SizedBox(height: 10),
                         TextField(
-                          controller: resourcesCtrl,
+                          controller: experiencesCtrl,
+                          maxLines: 2,
                           decoration: const InputDecoration(
-                            labelText: 'Learning Resources (separate with ;)',
+                            labelText: 'Learning Experiences (optional)',
                           ),
                         ),
                         const SizedBox(height: 10),
                         TextField(
                           controller: assessmentActivityCtrl,
                           decoration: const InputDecoration(
-                            labelText: 'Assessment Activity (optional)',
+                            labelText: 'Assessment Activity / Evidence (optional)',
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -589,7 +749,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           isSubmitting = true;
                           error = null;
                         });
-                        final sub = ecs.substrands.firstWhere((s) => s.id == substrandId);
+                        final sub = yearSubstrands.firstWhere((s) => s.id == substrandId);
                         final payload = LessonPlanEntity(
                           id: existing?.id ?? 'lp_${DateTime.now().millisecondsSinceEpoch}',
                           teacherId: teacherId,
@@ -600,23 +760,23 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           timetableSlotId: slotId.isEmpty ? null : slotId,
                           title: cleanTitle,
                           scheduledDate: dateCtrl.text.trim().isEmpty
-                              ? '2026-11-26'
+                              ? '${ecs.activeAcademicYear}-11-26'
                               : dateCtrl.text.trim(),
                           lessonsDelivered: delivered,
                           status: status,
                           reflectionNote: reflectionCtrl.text.trim(),
-                          weekNumber: weekCtrl.text.trim(),
-                          periodsAllocated:
-                              existing?.periodsAllocated ?? 1,
+                          weekNumber: selectedWeek,
+                          periodsAllocated: selectedPeriods,
                           specificLearningOutcomes: outcomeCtrl.text.trim(),
                           keyInquiryQuestions:
                               existing?.keyInquiryQuestions ?? const [],
-                          learningExperiences:
-                              existing?.learningExperiences ?? '',
-                          learningResources:
-                              splitMultiValueCell(resourcesCtrl.text),
+                          learningExperiences: experiencesCtrl.text.trim(),
+                          learningResources: selectedResources,
+                          assessmentMethods: selectedMethods,
                           assessmentActivity:
                               assessmentActivityCtrl.text.trim(),
+                          academicYear:
+                              existing?.effectiveAcademicYear ?? ecs.activeAcademicYear,
                         ).inheritMissingFromSubstrand(sub);
                         if (existing == null) {
                           await ref.read(schoolEcsProvider.notifier).addLessonPlan(payload);
@@ -644,19 +804,68 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
               ),
             ],
           );
+            },
+          );
         },
       ),
     );
   }
 
+  Future<void> _assignResourcesToLesson(LessonPlanEntity lp) async {
+    final picked = await showLearningResourceMultiSelectDialog(
+      context,
+      ref,
+      initialSelected: lp.learningResources,
+      title: 'Learning Resources · ${lp.title}',
+    );
+    if (picked == null) return;
+    await ref
+        .read(schoolEcsProvider.notifier)
+        .updateLessonPlanResourcesAndMethods(
+          lessonPlanId: lp.id,
+          learningResources: picked,
+        );
+    if (mounted) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.success,
+        message: 'Updated learning resources for "${lp.title}".',
+      );
+    }
+  }
+
+  Future<void> _assignMethodsToLesson(LessonPlanEntity lp) async {
+    final picked = await showAssessmentMethodMultiSelectDialog(
+      context,
+      ref,
+      initialSelected: lp.assessmentMethods,
+      title: 'Assessment Methods · ${lp.title}',
+    );
+    if (picked == null) return;
+    await ref
+        .read(schoolEcsProvider.notifier)
+        .updateLessonPlanResourcesAndMethods(
+          lessonPlanId: lp.id,
+          assessmentMethods: picked,
+        );
+    if (mounted) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.success,
+        message: 'Updated assessment methods for "${lp.title}".',
+      );
+    }
+  }
+
   Future<void> _openAssignToTimetableDialog(LessonPlanEntity plan) async {
     final ecs = ref.read(schoolEcsProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
+    final yearSlots = ecs.activeYearTimetableSlots;
 
-    var mode = ecs.timetableSlots.isEmpty ? 'create' : 'existing';
+    var mode = yearSlots.isEmpty ? 'create' : 'existing';
     var selectedSlotId = plan.timetableSlotId ?? '';
     if (selectedSlotId.isNotEmpty &&
-        !ecs.timetableSlots.any((s) => s.id == selectedSlotId)) {
+        !yearSlots.any((s) => s.id == selectedSlotId)) {
       selectedSlotId = '';
     }
 
@@ -729,7 +938,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          ...ecs.timetableSlots.map((sl) {
+                          ...yearSlots.map((sl) {
                             final cls = ecs.classrooms
                                 .where((c) => c.id == sl.classroomId)
                                 .firstOrNull;
@@ -1003,6 +1212,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           timeRange: timeRange,
                           room: room,
                           lessonPlanId: plan.id,
+                          academicYear: plan.effectiveAcademicYear,
                         );
                         final err = await notifier.upsertTimetableSlot(
                           newSlot,
@@ -1095,7 +1305,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       keyInquiryQuestions: plan.keyInquiryQuestions,
       learningExperiences: plan.learningExperiences,
       learningResources: plan.learningResources,
+      assessmentMethods: plan.assessmentMethods,
       assessmentActivity: plan.assessmentActivity,
+      academicYear: plan.effectiveAcademicYear,
     );
     await ref.read(schoolEcsProvider.notifier).addLessonPlan(duplicate);
     if (!mounted) {
@@ -1154,7 +1366,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final defaultTeacherId =
         user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default';
 
-    final filtered = ecs.lessonPlans.where((lp) {
+    final yearPlans = ecs.activeYearLessonPlans;
+    final filtered = yearPlans.where((lp) {
       if (_classroomFilter != 'ALL' && lp.classroomId != _classroomFilter) {
         return false;
       }
@@ -1165,12 +1378,12 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       return true;
     }).toList();
 
-    final assignedCount = ecs.lessonPlans
+    final assignedCount = yearPlans
         .where((lp) => lp.timetableSlotId?.trim().isNotEmpty ?? false)
         .length;
-    final unassignedCount = ecs.lessonPlans.length - assignedCount;
+    final unassignedCount = yearPlans.length - assignedCount;
     final taughtCount =
-        ecs.lessonPlans.where((lp) => lp.status == LessonStatus.taught).length;
+        yearPlans.where((lp) => lp.status == LessonStatus.taught).length;
 
     return ScholaPageContainer(
       children: [
@@ -1179,9 +1392,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Lesson Plans & Schedule Links',
+          title: 'Lesson Plans & Schedule Links (${ecs.activeAcademicYear})',
           subtitle:
-              'Prepare curriculum lessons, inherit scheme targets, assign timetable periods, and track taught syllabus progress.',
+              'Prepare curriculum lessons for ${ecs.activeAcademicYear}, inherit scheme targets, assign timetable periods, and track taught syllabus progress.',
           actions: [
             OutlinedButton.icon(
               onPressed: () => _loadLessonPlansData(
@@ -1192,6 +1405,15 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
               label: const Text('Refresh'),
             ),
             if (canEdit) ...[
+              OutlinedButton.icon(
+                onPressed: () => showCatalogRegistryDialog(
+                  context,
+                  ref,
+                  allowDelete: isAdmin,
+                ),
+                icon: const Icon(Icons.inventory_2_outlined, size: 16),
+                label: const Text('Resources & Methods'),
+              ),
               OutlinedButton.icon(
                 onPressed: () => showDataEntryTemplatesDialog(
                   context: context,
@@ -1231,7 +1453,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                   width: tileWidth,
                   child: ScholaKpiCard(
                     label: 'Total Registered',
-                    value: '${ecs.lessonPlans.length}',
+                    value: '${yearPlans.length}',
                     icon: Icons.menu_book_outlined,
                     accentColor: p.textPrimary,
                     softBgColor: p.surfaceMuted,
@@ -1285,7 +1507,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                 options: [
                   ScholaSegmentOption(
                     value: 'all',
-                    label: 'All Registered (${ecs.lessonPlans.length})',
+                    label: 'All Registered (${yearPlans.length})',
                   ),
                   ScholaSegmentOption(
                     value: 'unassigned',
@@ -1371,11 +1593,15 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     String defaultTeacherId,
   ) {
     final subj = ecs.subjects.where((s) => s.id == lp.subjectId).firstOrNull;
-    final sub = ecs.substrands.where((s) => s.id == lp.substrandId).firstOrNull;
+    final sub = ecs.activeYearSubstrands
+        .where((s) => s.id == lp.substrandId)
+        .firstOrNull;
     final teacher = ecs.teachers.where((t) => t.id == lp.teacherId).firstOrNull;
     final classroom = ecs.classrooms.where((c) => c.id == lp.classroomId).firstOrNull;
     final slot = (lp.timetableSlotId?.trim().isNotEmpty ?? false)
-        ? ecs.timetableSlots.where((s) => s.id == lp.timetableSlotId).firstOrNull
+        ? ecs.activeYearTimetableSlots
+              .where((s) => s.id == lp.timetableSlotId)
+              .firstOrNull
         : null;
     final isAdmin = role == PortalRole.admin;
     final canEdit = isAdmin || role == PortalRole.teacher;
@@ -1449,7 +1675,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           ),
           if (lp.hasCurriculumDetails ||
               lp.periodsAllocated > 1 ||
-              (sub?.learningOutcome.isNotEmpty ?? false)) ...[
+              (sub?.learningOutcome.isNotEmpty ?? false) ||
+              canEdit) ...[
             const SizedBox(height: 10),
             Container(
               width: double.infinity,
@@ -1465,6 +1692,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       if (lp.weekNumber.isNotEmpty)
                         ScholaBadge(
@@ -1480,6 +1708,56 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                         background: p.surfaceMuted,
                         borderColor: p.border,
                       ),
+                      for (final res in lp.learningResources)
+                        ScholaBadge(
+                          label: formatLearningResourceLabel(
+                            res,
+                            ecs.learningResources,
+                          ),
+                          foreground: p.indigo,
+                          background: p.indigoSoftBg,
+                          borderColor: p.indigoSoftBorder,
+                        ),
+                      for (final tool in lp.assessmentMethods)
+                        ScholaBadge(
+                          label: formatAssessmentMethodLabel(
+                            tool,
+                            ecs.assessmentMethods,
+                          ),
+                          foreground: p.textSecondary,
+                          background: p.surfaceMuted,
+                          borderColor: p.border,
+                        ),
+                      if (canEdit) ...[
+                        ActionChip(
+                          avatar: const Icon(
+                            Icons.inventory_outlined,
+                            size: 14,
+                          ),
+                          label: Text(
+                            lp.learningResources.isEmpty
+                                ? 'Select Resources'
+                                : 'Resources (${lp.learningResources.length})',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _assignResourcesToLesson(lp),
+                        ),
+                        ActionChip(
+                          avatar: const Icon(
+                            Icons.fact_check_outlined,
+                            size: 14,
+                          ),
+                          label: Text(
+                            lp.assessmentMethods.isEmpty
+                                ? 'Select Methods'
+                                : 'Methods (${lp.assessmentMethods.length})',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _assignMethodsToLesson(lp),
+                        ),
+                      ],
                     ],
                   ),
                   if (lp.specificLearningOutcomes.isNotEmpty ||
@@ -1510,16 +1788,6 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                       style: TextStyle(
                         fontSize: 11.5,
                         color: p.textSecondary,
-                      ),
-                    ),
-                  ],
-                  if (lp.learningResources.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Resources: ${lp.learningResources.join(', ')}',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: p.textMuted,
                       ),
                     ),
                   ],

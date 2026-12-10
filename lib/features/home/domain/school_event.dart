@@ -1,3 +1,4 @@
+import '../../../core/ecs/academic_year.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../auth/domain/auth_user.dart';
 import '../../learners/domain/learner.dart';
@@ -10,6 +11,8 @@ class SchoolEventEntity {
     required this.description,
     required this.kind, // 'holiday', 'exam', 'event', 'meeting', 'sports'
     this.classroomId, // null if school-wide
+    this.academicYear,
+    this.gradeLevel,
   });
 
   final String id;
@@ -18,6 +21,13 @@ class SchoolEventEntity {
   final String description;
   final String kind;
   final String? classroomId;
+  final String? academicYear;
+  final String? gradeLevel;
+
+  String get effectiveAcademicYear =>
+      (academicYear != null && isValidAcademicYearId(academicYear!))
+          ? academicYear!
+          : inferAcademicYearFromIsoDate(date);
 
   SchoolEventEntity copyWith({
     String? date,
@@ -26,6 +36,8 @@ class SchoolEventEntity {
     String? kind,
     String? classroomId,
     bool clearClassroom = false,
+    String? academicYear,
+    String? gradeLevel,
   }) {
     return SchoolEventEntity(
       id: id,
@@ -34,17 +46,25 @@ class SchoolEventEntity {
       description: description ?? this.description,
       kind: kind ?? this.kind,
       classroomId: clearClassroom ? null : (classroomId ?? this.classroomId),
+      academicYear: academicYear ?? this.academicYear,
+      gradeLevel: gradeLevel ?? this.gradeLevel,
     );
   }
 
   factory SchoolEventEntity.fromMap(String id, Map<String, dynamic> map) {
+    final date = map['date'] as String? ?? '2026-11-28';
+    final rawYear = map['academicYear'] as String?;
     return SchoolEventEntity(
       id: id,
-      date: map['date'] as String? ?? '2026-11-28',
+      date: date,
       title: map['title'] as String? ?? '',
       description: map['description'] as String? ?? '',
       kind: map['kind'] as String? ?? 'event',
       classroomId: map['classroomId'] as String?,
+      academicYear: (rawYear != null && isValidAcademicYearId(rawYear))
+          ? rawYear
+          : inferAcademicYearFromIsoDate(date),
+      gradeLevel: map['gradeLevel'] as String?,
     );
   }
 
@@ -54,6 +74,8 @@ class SchoolEventEntity {
         'description': description,
         'kind': kind,
         'classroomId': classroomId,
+        'academicYear': effectiveAcademicYear,
+        if (gradeLevel != null) 'gradeLevel': gradeLevel,
       };
 }
 

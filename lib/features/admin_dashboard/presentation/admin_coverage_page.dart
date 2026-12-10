@@ -2,7 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
+import '../../../core/ecs/academic_year.dart';
+import '../../../core/ecs/audit_log.dart';
 import '../../../core/ecs/ecs_providers.dart';
+import '../../../core/ecs/school_entity.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/admin_ai_briefing_card.dart';
 import '../../../core/widgets/analytics_charts.dart';
@@ -20,8 +23,11 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
   String _segment =
       'classrooms'; // 'substrands' | 'classrooms' | 'teachers' | 'charts' | 'audit'
   String _auditRoleFilter = 'all';
+  String _auditGradeFilter = 'all';
+  String _auditClassroomFilter = 'all';
   String _auditQuery = '';
   String _substrandQuery = '';
+  bool _isMigrating = false;
 
   @override
   void initState() {
@@ -48,12 +54,14 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
     final teacherMatrix = ref.watch(teacherMatrixProvider);
     final classroomMatrix = ref.watch(classroomMatrixProvider);
 
+    final yearPlans = ecs.activeYearLessonPlans;
+    final yearAudits = ecs.activeYearAuditLogs;
     final avgCoverage = substrandReports.isEmpty
         ? 0
         : (substrandReports.fold<int>(0, (s, r) => s + r.coveragePercent) /
                   substrandReports.length)
               .round();
-    final taughtCount = ecs.lessonPlans
+    final taughtCount = yearPlans
         .where((lp) => lp.status == LessonStatus.taught)
         .length;
 
@@ -64,9 +72,10 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Curriculum Coverage & Staff Attribution',
+          title:
+              'Curriculum Coverage & Staff Attribution (${ecs.activeAcademicYear})',
           subtitle:
-              'Monitor syllabus pacing across classrooms and educators, analyze mastery trends, and review the activity trail.',
+              'Monitor syllabus pacing across classrooms and educators, analyze mastery trends, and manage chronological audit records for ${ecs.activeAcademicYear}.',
           actions: [
             OutlinedButton.icon(
               onPressed: () => _loadCoverageData(forceRefresh: true),
@@ -100,7 +109,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                   child: ScholaKpiCard(
                     label: 'Overall Coverage',
                     value: '$avgCoverage%',
-                    subtitle: '${substrandReports.length} substrands tracked',
+                    subtitle:
+                        '${substrandReports.length} substrands tracked in ${ecs.activeAcademicYear}',
                     icon: Icons.pie_chart_outline,
                     accentColor: p.primary,
                     softBgColor: p.primarySoftBg,
@@ -110,8 +120,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                   width: tileWidth,
                   child: ScholaKpiCard(
                     label: 'Lesson Plans Taught',
-                    value: '$taughtCount / ${ecs.lessonPlans.length}',
-                    subtitle: 'Completed instructional plans',
+                    value: '$taughtCount / ${yearPlans.length}',
+                    subtitle: 'Completed plans in ${ecs.activeAcademicYear}',
                     icon: Icons.check_circle_outline,
                     accentColor: p.success,
                     softBgColor: p.successSoftBg,
@@ -131,9 +141,9 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 SizedBox(
                   width: tileWidth,
                   child: ScholaKpiCard(
-                    label: 'Audit Events',
-                    value: '${ecs.auditLogs.length}',
-                    subtitle: 'Recorded staff & parent actions',
+                    label: 'Audit Events (${ecs.activeAcademicYear})',
+                    value: '${yearAudits.length}',
+                    subtitle: 'Year-partitioned activity records',
                     icon: Icons.history_outlined,
                     accentColor: p.warning,
                     softBgColor: p.warningSoftBg,
@@ -522,7 +532,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 return r.substrand.code.toLowerCase().contains(q) ||
                     r.substrand.title.toLowerCase().contains(q) ||
                     (r.classroom?.name.toLowerCase().contains(q) ?? false) ||
-                    (r.classroom?.gradeLevel.toLowerCase().contains(q) ?? false);
+                    (r.classroom?.gradeLevel.toLowerCase().contains(q) ??
+                        false);
               }).toList();
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -605,7 +616,10 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                               child: ProgressBarChart(
                                 title:
                                     '${r.classroom?.name ?? 'Class'} · ${r.substrand.code}: ${r.substrand.title}',
-                                value: (r.coveragePercent / 100).clamp(0.0, 1.0),
+                                value: (r.coveragePercent / 100).clamp(
+                                  0.0,
+                                  1.0,
+                                ),
                                 label:
                                     '${r.coveragePercent}% (${r.deliveredLessons}/${r.targetLessons} lessons)',
                                 color: r.coveragePercent >= 100
@@ -626,14 +640,14 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
         ] else if (_segment == 'charts') ...[
           _buildSchoolWideCharts(ecs),
         ] else ...[
-          _buildAuditTrailSection(p, ecs),
+          _buildAuditTrailSection(context, p, ecs, notifier),
         ],
       ],
     );
   }
 
   Widget _buildSchoolWideCharts(SchoolEcsState ecs) {
-    final assessments = ecs.assessments;
+    final assessments = ecs.activeYearAssessments;
     var exceeding = 0;
     var meeting = 0;
     var approaching = 0;
@@ -657,9 +671,9 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
 
     final candles = SyllabusCoverageSystem.buildScoreCandlesticks(
       ecs,
-      ecs.assessments,
+      assessments,
     );
-    final sortedAssessments = [...ecs.assessments]
+    final sortedAssessments = [...assessments]
       ..sort((a, b) => a.date.compareTo(b.date));
     final trendPoints = sortedAssessments
         .map(
@@ -677,16 +691,18 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
           builder: (ctx, constraints) {
             final isWide = constraints.maxWidth >= 820;
             final pie = MasteryBreakdownChart(
-              title: 'School-Wide Assessment Mastery Distribution',
+              title:
+                  'Assessment Mastery Distribution (${ecs.activeAcademicYear})',
               exceedingCount: exceeding,
               meetingCount: meeting,
               approachingCount: approaching,
               developingCount: developing,
             );
             final candle = ScoreCandlestickChart(
-              title: 'Subject Score Range & Progression',
+              title:
+                  'Subject Score Range & Progression (${ecs.activeAcademicYear})',
               subtitle:
-                  'Earliest to latest score progression and min–max range per subject.',
+                  'Earliest to latest score progression and min-max range per subject.',
               candles: candles,
             );
             if (isWide) {
@@ -704,9 +720,9 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
         ),
         const SizedBox(height: 16),
         MetricTrendLineChart(
-          title: 'School-Wide Score Trajectory',
+          title: 'Score Trajectory (${ecs.activeAcademicYear})',
           subtitle:
-              'Chronological assessment scores across all learners and subjects.',
+              'Chronological assessment scores across all learners and subjects for ${ecs.activeAcademicYear}.',
           points: trendPoints,
           lineColor: const Color(0xFF4F46E5),
         ),
@@ -714,19 +730,58 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
     );
   }
 
-  Widget _buildAuditTrailSection(ScholaPalette p, SchoolEcsState ecs) {
-    final logs = ecs.auditLogs;
+  String? _effectiveAuditGrade(AuditLogEntry entry, SchoolEcsState ecs) {
+    if (entry.gradeLevel != null && entry.gradeLevel!.trim().isNotEmpty) {
+      return normalizeGradeLevel(entry.gradeLevel!);
+    }
+    if (entry.classroomId != null && entry.classroomId!.trim().isNotEmpty) {
+      final cls = ecs.classrooms
+          .where((c) => c.id == entry.classroomId!.trim())
+          .firstOrNull;
+      if (cls != null && cls.gradeLevel.trim().isNotEmpty) {
+        return normalizeGradeLevel(cls.gradeLevel);
+      }
+    }
+    return null;
+  }
+
+  Widget _buildAuditTrailSection(
+    BuildContext context,
+    ScholaPalette p,
+    SchoolEcsState ecs,
+    SchoolEcsNotifier notifier,
+  ) {
+    final logs = ecs.activeYearAuditLogs;
+    final years = ecs.academicYears.isNotEmpty
+        ? ecs.academicYears
+        : defaultAcademicYears;
+    final gradeClassrooms = ecs.classrooms.where((c) {
+      if (_auditGradeFilter == 'all') return true;
+      return normalizeGradeLevel(c.gradeLevel) == _auditGradeFilter;
+    }).toList();
+    final effectiveClassFilter =
+        gradeClassrooms.any((c) => c.id == _auditClassroomFilter)
+        ? _auditClassroomFilter
+        : 'all';
+
     final filtered = logs.where((entry) {
       final matchesRole =
           _auditRoleFilter == 'all' || entry.actorRole == _auditRoleFilter;
+      final entryGrade = _effectiveAuditGrade(entry, ecs);
+      final matchesGrade =
+          _auditGradeFilter == 'all' || entryGrade == _auditGradeFilter;
+      final matchesClassroom =
+          effectiveClassFilter == 'all' ||
+          entry.classroomId == effectiveClassFilter;
       final q = _auditQuery.trim().toLowerCase();
       final matchesQuery =
           q.isEmpty ||
           entry.actorName.toLowerCase().contains(q) ||
           entry.targetLabel.toLowerCase().contains(q) ||
           entry.detail.toLowerCase().contains(q) ||
-          entry.entityType.toLowerCase().contains(q);
-      return matchesRole && matchesQuery;
+          entry.entityType.toLowerCase().contains(q) ||
+          (entryGrade?.toLowerCase().contains(q) ?? false);
+      return matchesRole && matchesGrade && matchesClassroom && matchesQuery;
     }).toList();
 
     return ScholaCard(
@@ -744,7 +799,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'School Activity & Audit Trail',
+                    'Chronological Audit Trail · audits/${ecs.activeAcademicYear}',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -752,10 +807,145 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                     ),
                   ),
                   Text(
-                    'Tracks every lesson taught, class assignment, assessment, diary sign-off, and roll call.',
+                    'Partitioned by academic year and segmented by class grade and stream (${filtered.length} of ${logs.length} shown).',
                     style: TextStyle(fontSize: 12, color: p.textMuted),
                   ),
                 ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _isMigrating
+                        ? null
+                        : () async {
+                            setState(() => _isMigrating = true);
+                            final res = await notifier
+                                .migrateLegacyRecordsToYearGroups();
+                            if (mounted) {
+                              setState(() => _isMigrating = false);
+                              showActionSnackBar(
+                                context,
+                                kind: res.migratedCount > 0
+                                    ? ActionFeedbackKind.success
+                                    : ActionFeedbackKind.info,
+                                message: res.migratedCount > 0
+                                    ? 'Synced ${res.migratedCount} legacy records into year partitions (${res.yearsTouched.join(", ")}).'
+                                    : 'All year-partitioned collections are already up to date.',
+                              );
+                            }
+                          },
+                    icon: Icon(
+                      _isMigrating ? Icons.sync : Icons.sync_alt_outlined,
+                      size: 16,
+                    ),
+                    label: Text(
+                      _isMigrating ? 'Syncing...' : 'Sync Legacy Years',
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () =>
+                        _showAuditEntryDialog(context, ecs, notifier, null),
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('Add Audit Note'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 170,
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey(('audit_yr', ecs.activeAcademicYear)),
+                  initialValue:
+                      years.any((y) => y.year == ecs.activeAcademicYear)
+                      ? ecs.activeAcademicYear
+                      : null,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Academic Year'),
+                  items: years
+                      .map(
+                        (y) => DropdownMenuItem<String>(
+                          value: y.year,
+                          child: Text('${y.year} (${y.status.label})'),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (nextYear) async {
+                    if (nextYear != null) {
+                      await notifier.setActiveAcademicYear(nextYear);
+                    }
+                  },
+                ),
+              ),
+              SizedBox(
+                width: 170,
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey(('audit_grade', _auditGradeFilter)),
+                  initialValue: _auditGradeFilter,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Grade Segment'),
+                  items: [
+                    const DropdownMenuItem<String>(
+                      value: 'all',
+                      child: Text('All Grades'),
+                    ),
+                    ...staticGradeLevels.map(
+                      (g) => DropdownMenuItem<String>(
+                        value: g.label,
+                        child: Text(g.label),
+                      ),
+                    ),
+                  ],
+                  onChanged: (nextGrade) {
+                    if (nextGrade != null) {
+                      setState(() {
+                        _auditGradeFilter = nextGrade;
+                        _auditClassroomFilter = 'all';
+                      });
+                    }
+                  },
+                ),
+              ),
+              SizedBox(
+                width: 210,
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey((
+                    'audit_cls',
+                    effectiveClassFilter,
+                    _auditGradeFilter,
+                  )),
+                  initialValue: effectiveClassFilter,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Classroom Stream',
+                  ),
+                  items: [
+                    const DropdownMenuItem<String>(
+                      value: 'all',
+                      child: Text('All Streams'),
+                    ),
+                    ...gradeClassrooms.map(
+                      (c) => DropdownMenuItem<String>(
+                        value: c.id,
+                        child: Text(c.name, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                  ],
+                  onChanged: (nextClass) {
+                    if (nextClass != null) {
+                      setState(() => _auditClassroomFilter = nextClass);
+                    }
+                  },
+                ),
               ),
               SizedBox(
                 width: 240,
@@ -785,14 +975,19 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
           if (filtered.isEmpty)
             ScholaEmptyState(
               icon: Icons.history_outlined,
-              title: 'No matching audit records',
+              title: 'No matching audit records in ${ecs.activeAcademicYear}',
               message:
-                  'No recorded staff or guardian events match the active role and search filter.',
+                  'No recorded staff or guardian events match the active year, grade, role, and search filters.',
               action:
-                  (_auditRoleFilter != 'all' || _auditQuery.trim().isNotEmpty)
+                  (_auditRoleFilter != 'all' ||
+                      _auditGradeFilter != 'all' ||
+                      effectiveClassFilter != 'all' ||
+                      _auditQuery.trim().isNotEmpty)
                   ? OutlinedButton(
                       onPressed: () => setState(() {
                         _auditRoleFilter = 'all';
+                        _auditGradeFilter = 'all';
+                        _auditClassroomFilter = 'all';
                         _auditQuery = '';
                       }),
                       child: const Text('Reset Filters'),
@@ -800,8 +995,15 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                   : null,
             )
           else
-            ...filtered.map(
-              (log) => Container(
+            ...filtered.map((log) {
+              final entryGrade = _effectiveAuditGrade(log, ecs);
+              final clsName = log.classroomId != null
+                  ? ecs.classrooms
+                        .where((c) => c.id == log.classroomId)
+                        .firstOrNull
+                        ?.name
+                  : null;
+              return Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -835,15 +1037,35 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            '${log.actorName} ${log.action} ${log.entityType.replaceAll('_', ' ')} · ${log.targetLabel}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: p.textPrimary,
-                            ),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                '${log.actorName} ${log.action} ${log.entityType.replaceAll('_', ' ')} · ${log.targetLabel}',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              ScholaBadge(
+                                label: log.effectiveAcademicYear,
+                                background: p.primarySoftBg,
+                                foreground: p.primary,
+                                borderColor: p.primarySoftBorder,
+                              ),
+                              if (entryGrade != null)
+                                ScholaBadge(
+                                  label: clsName ?? entryGrade,
+                                  background: p.surfaceMuted,
+                                  foreground: p.textSecondary,
+                                  borderColor: p.border,
+                                ),
+                            ],
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 3),
                           Text(
                             log.detail,
                             style: TextStyle(
@@ -851,25 +1073,363 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                               color: p.textSecondary,
                             ),
                           ),
+                          if (log.updatedBy != null &&
+                              log.updatedAt != null &&
+                              log.updatedAt != log.timestamp)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text(
+                                'Edited by ${log.updatedBy} on ${log.updatedAt!.replaceFirst('T', ' ')}',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Text(
-                      log.timestamp.replaceFirst('T', ' '),
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: p.textMuted,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          log.timestamp.replaceFirst('T', ' '),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: p.textMuted,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Edit Audit Record',
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                Icons.edit_outlined,
+                                size: 17,
+                                color: p.textSecondary,
+                              ),
+                              onPressed: () => _showAuditEntryDialog(
+                                context,
+                                ecs,
+                                notifier,
+                                log,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete Audit Record',
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                Icons.delete_outline,
+                                size: 17,
+                                color: p.danger,
+                              ),
+                              onPressed: () => _confirmDeleteAuditEntry(
+                                context,
+                                notifier,
+                                log,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  void _showAuditEntryDialog(
+    BuildContext context,
+    SchoolEcsState ecs,
+    SchoolEcsNotifier notifier,
+    AuditLogEntry? existing,
+  ) {
+    final years = ecs.academicYears.isNotEmpty
+        ? ecs.academicYears
+        : defaultAcademicYears;
+    var selectedYear =
+        existing?.effectiveAcademicYear ?? ecs.activeAcademicYear;
+    if (!years.any((y) => y.year == selectedYear)) {
+      selectedYear = years.first.year;
+    }
+    String? selectedGrade = existing != null
+        ? _effectiveAuditGrade(existing, ecs)
+        : (_auditGradeFilter != 'all' ? _auditGradeFilter : null);
+    String? selectedClassroomId =
+        existing?.classroomId ??
+        (_auditClassroomFilter != 'all' ? _auditClassroomFilter : null);
+    final labelCtrl = TextEditingController(text: existing?.targetLabel ?? '');
+    final detailCtrl = TextEditingController(text: existing?.detail ?? '');
+    String? error;
+    var isSaving = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (modalCtx, setModalState) {
+          final dp = modalCtx.schola;
+          final availableClassrooms = ecs.classrooms.where((c) {
+            if (selectedGrade == null) return true;
+            return normalizeGradeLevel(c.gradeLevel) == selectedGrade;
+          }).toList();
+          if (selectedClassroomId != null &&
+              !availableClassrooms.any((c) => c.id == selectedClassroomId)) {
+            selectedClassroomId = null;
+          }
+          return AlertDialog(
+            title: Text(
+              existing == null
+                  ? 'Add Chronological Audit Note'
+                  : 'Edit Audit Record (${existing.effectiveAcademicYear})',
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dlg_aud_yr', selectedYear)),
+                      initialValue: selectedYear,
+                      decoration: const InputDecoration(
+                        labelText: 'Academic Year Collection *',
+                      ),
+                      items: years
+                          .map(
+                            (y) => DropdownMenuItem<String>(
+                              value: y.year,
+                              child: Text('${y.year} (${y.status.label})'),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isSaving
+                          ? null
+                          : (val) {
+                              if (val != null) {
+                                setModalState(() => selectedYear = val);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String?>(
+                      key: ValueKey(('dlg_aud_grade', selectedGrade)),
+                      initialValue: selectedGrade,
+                      decoration: const InputDecoration(
+                        labelText: 'Grade Segment (Optional)',
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('School-Wide / Unsegmented'),
+                        ),
+                        ...staticGradeLevels.map(
+                          (g) => DropdownMenuItem<String?>(
+                            value: g.label,
+                            child: Text(g.label),
+                          ),
+                        ),
+                      ],
+                      onChanged: isSaving
+                          ? null
+                          : (val) => setModalState(() {
+                              selectedGrade = val;
+                              selectedClassroomId = null;
+                            }),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String?>(
+                      key: ValueKey((
+                        'dlg_aud_cls',
+                        selectedClassroomId,
+                        selectedGrade,
+                      )),
+                      initialValue: selectedClassroomId,
+                      decoration: const InputDecoration(
+                        labelText: 'Classroom Stream (Optional)',
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('All Streams in Segment'),
+                        ),
+                        ...availableClassrooms.map(
+                          (c) => DropdownMenuItem<String?>(
+                            value: c.id,
+                            child: Text(c.name),
+                          ),
+                        ),
+                      ],
+                      onChanged: isSaving
+                          ? null
+                          : (val) => setModalState(() {
+                              selectedClassroomId = val;
+                              if (val != null) {
+                                final cls = ecs.classrooms
+                                    .where((c) => c.id == val)
+                                    .firstOrNull;
+                                if (cls != null) {
+                                  selectedGrade = normalizeGradeLevel(
+                                    cls.gradeLevel,
+                                  );
+                                }
+                              }
+                            }),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: labelCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Target Subject / Class / Summary Title *',
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: detailCtrl,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Audit Detail / Observation *',
+                      ),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: dp.dangerSoftBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: dp.dangerBorder),
+                        ),
+                        child: Text(
+                          error!,
+                          style: TextStyle(
+                            color: dp.danger,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        final label = labelCtrl.text.trim();
+                        final detail = detailCtrl.text.trim();
+                        if (label.isEmpty || detail.isEmpty) {
+                          setModalState(() {
+                            error = 'Enter both a target title and detail.';
+                          });
+                          return;
+                        }
+                        setModalState(() {
+                          isSaving = true;
+                          error = null;
+                        });
+                        if (existing == null) {
+                          await notifier.addManualAuditEntry(
+                            targetLabel: label,
+                            detail: detail,
+                            academicYear: selectedYear,
+                            gradeLevel: selectedGrade,
+                            classroomId: selectedClassroomId,
+                          );
+                        } else {
+                          await notifier.updateAuditEntry(
+                            existing.copyWith(
+                              targetLabel: label,
+                              detail: detail,
+                              academicYear: selectedYear,
+                              gradeLevel: selectedGrade,
+                              clearGradeLevel: selectedGrade == null,
+                              classroomId: selectedClassroomId,
+                              clearClassroomId: selectedClassroomId == null,
+                            ),
+                          );
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.success,
+                            message: existing == null
+                                ? 'Audit note saved under audits/$selectedYear.'
+                                : 'Audit record updated in audits/$selectedYear.',
+                          );
+                        }
+                      },
+                child: Text(isSaving ? 'Saving...' : 'Save Record'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteAuditEntry(
+    BuildContext context,
+    SchoolEcsNotifier notifier,
+    AuditLogEntry log,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Audit Record'),
+        content: Text(
+          'Remove audit record "${log.targetLabel}" from audits/${log.effectiveAcademicYear}? This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await notifier.deleteAuditEntry(
+        log.id,
+        academicYear: log.effectiveAcademicYear,
+      );
+      if (!context.mounted) return;
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.info,
+        message:
+            'Removed audit record from audits/${log.effectiveAcademicYear}.',
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.error,
+        message: e.toString(),
+      );
+    }
   }
 }

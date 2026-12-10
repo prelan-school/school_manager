@@ -285,6 +285,12 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
 
     try {
       final wasEditing = _editingEvent != null;
+      final clsGrade = _selectedClassroomId == null
+          ? null
+          : classrooms
+              .where((c) => c.id == _selectedClassroomId)
+              .firstOrNull
+              ?.gradeLevel;
       final entity = SchoolEventEntity(
         id: _editingEvent?.id ??
             'evt_${DateTime.now().millisecondsSinceEpoch}',
@@ -293,6 +299,10 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
         description: _descCtrl.text.trim(),
         kind: _selectedKind,
         classroomId: _selectedClassroomId,
+        academicYear: cleanDate.length >= 4
+            ? cleanDate.substring(0, 4)
+            : ref.read(schoolEcsProvider).activeAcademicYear,
+        gradeLevel: _editingEvent?.gradeLevel ?? clsGrade,
       );
       await ref.read(schoolEcsProvider.notifier).upsertSchoolEvent(entity);
       if (!mounted) return;
@@ -327,7 +337,7 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
         : formatCalendarDate(widget.date);
 
     final scopedAllEvents = visibleEventsForPortal(
-      events: ecs.schoolEvents,
+      events: ecs.activeYearSchoolEvents,
       role: widget.role,
       learners: ecs.learners,
       user: widget.user,
@@ -1102,7 +1112,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     final p = context.schola;
     final ecsState = ref.watch(schoolEcsProvider);
     final roleScopedEvents = visibleEventsForPortal(
-      events: ecsState.schoolEvents,
+      events: ecsState.activeYearSchoolEvents,
       role: widget.role,
       learners: ecsState.learners,
       user: widget.user,

@@ -45,7 +45,16 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
     String classroomName(String id) =>
         state.classrooms.where((c) => c.id == id).firstOrNull?.name ?? id;
 
-    final pendingDiaries = state.diaryEntries
+    final activeYear = state.activeAcademicYear;
+    final diaryList = state.activeYearDiaryEntries;
+    final assessmentList = state.activeYearAssessments;
+    final attendanceList = state.activeYearAttendanceRecords;
+    final lessonList = state.activeYearLessonPlans;
+    final strandList = state.activeYearStrands;
+    final substrandList = state.activeYearSubstrands;
+    final eventList = state.activeYearSchoolEvents;
+
+    final pendingDiaries = diaryList
         .where((d) => !d.parentAcknowledged)
         .map(
           (d) => {
@@ -57,7 +66,7 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
         )
         .toList();
 
-    final lowMastery = state.assessments
+    final lowMastery = assessmentList
         .where(
           (a) =>
               a.mastery == MasteryLevel.approaching ||
@@ -74,7 +83,7 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
         )
         .toList();
 
-    final topMastery = state.assessments
+    final topMastery = assessmentList
         .where(
           (a) =>
               a.mastery == MasteryLevel.exceeding ||
@@ -91,7 +100,7 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
         )
         .toList();
 
-    final attendanceIssues = state.attendanceRecords
+    final attendanceIssues = attendanceList
         .where(
           (r) =>
               r.status != AttendanceStatus.present ||
@@ -108,7 +117,7 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
         )
         .toList();
 
-    final unscheduledPlans = state.lessonPlans
+    final unscheduledPlans = lessonList
         .where(
           (lp) =>
               (lp.timetableSlotId == null || lp.timetableSlotId!.isEmpty) &&
@@ -125,26 +134,27 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
         .toList();
 
     return {
+      'academicYear': activeYear,
       'counts': {
         'learners': state.learners.length,
         'classrooms': state.classrooms.length,
         'teachers': state.teachers.length,
-        'strands': state.strands.length,
-        'substrands': state.substrands.length,
-        'lessonPlansTotal': state.lessonPlans.length,
-        'lessonPlansTaught': state.lessonPlans
+        'strands': strandList.length,
+        'substrands': substrandList.length,
+        'lessonPlansTotal': lessonList.length,
+        'lessonPlansTaught': lessonList
             .where((lp) => lp.status == LessonStatus.taught)
             .length,
-        'diaryEntriesTotal': state.diaryEntries.length,
-        'diarySignedCount': state.diaryEntries
+        'diaryEntriesTotal': diaryList.length,
+        'diarySignedCount': diaryList
             .where((d) => d.parentAcknowledged)
             .length,
-        'attendanceRecordsTotal': state.attendanceRecords.length,
-        'attendancePresentCount': state.attendanceRecords
+        'attendanceRecordsTotal': attendanceList.length,
+        'attendancePresentCount': attendanceList
             .where((a) => a.status == AttendanceStatus.present)
             .length,
       },
-      'upcomingCalendarEvents': state.schoolEvents
+      'upcomingCalendarEvents': eventList
           .map(
             (e) => {
               'date': e.date,
@@ -180,8 +190,8 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
       'alertsContext': {
         'earlyWarningLearners': detectEarlyWarnings(
           learners: state.learners,
-          assessments: state.assessments,
-          attendanceRecords: state.attendanceRecords,
+          assessments: assessmentList,
+          attendanceRecords: attendanceList,
         ).map((f) => {'learner': f.learnerName, 'reasons': f.reasons}).toList(),
         'pendingParentDiarySignoffs': pendingDiaries,
         'lowMasteryAssessments': lowMastery,
@@ -190,7 +200,7 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
       },
       'highlightsContext': {
         'strongAssessments': topMastery,
-        'recentReflections': state.lessonPlans
+        'recentReflections': lessonList
             .where(
               (lp) =>
                   lp.status == LessonStatus.taught &&
@@ -203,18 +213,24 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
   }
 
   Map<String, dynamic> _buildLocalFallbackBriefing(SchoolEcsState state) {
+    final activeYear = state.activeAcademicYear;
+    final diaryList = state.activeYearDiaryEntries;
+    final lessonList = state.activeYearLessonPlans;
+    final attendanceList = state.activeYearAttendanceRecords;
+    final assessmentList = state.activeYearAssessments;
+    final eventList = state.activeYearSchoolEvents;
     final substrands = SyllabusCoverageSystem.computeSubstrandCoverage(state);
-    final pendingDiaryCount = state.diaryEntries
+    final pendingDiaryCount = diaryList
         .where((d) => !d.parentAcknowledged)
         .length;
-    final taughtCount = state.lessonPlans
+    final taughtCount = lessonList
         .where((lp) => lp.status == LessonStatus.taught)
         .length;
-    final totalPlans = state.lessonPlans.length;
+    final totalPlans = lessonList.length;
     final lowCoverage = substrands
         .where((c) => c.coveragePercent < 50)
         .toList();
-    final attendanceIssues = state.attendanceRecords
+    final attendanceIssues = attendanceList
         .where(
           (r) =>
               r.status != AttendanceStatus.present ||
@@ -228,7 +244,7 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
         'area': 'Parent Diary Sign-Offs',
         'severity': 'medium',
         'summary':
-            '$pendingDiaryCount diary entr${pendingDiaryCount == 1 ? 'y' : 'ies'} await parent confirmation.',
+            '$pendingDiaryCount diary entr${pendingDiaryCount == 1 ? 'y' : 'ies'} await parent confirmation in $activeYear.',
         'recommendedAction':
             'Review unsigned entries in School Diary or notify families.',
       });
@@ -248,13 +264,13 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
         'area': 'Daily Attendance',
         'severity': 'high',
         'summary':
-            '${attendanceIssues.length} recent attendance or uniform flag recorded.',
+            '${attendanceIssues.length} recent attendance or uniform flag recorded in $activeYear.',
         'recommendedAction': 'Confirm guardian follow-up on flagged learners.',
       });
     }
     if (urgentAlerts.isEmpty) {
       urgentAlerts.add({
-        'area': 'Daily Operations',
+        'area': 'Daily Operations ($activeYear)',
         'severity': 'low',
         'summary':
             'No critical unresolved operational gaps flagged across classes.',
@@ -264,7 +280,7 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
     }
 
     final positiveHighlights = <Map<String, dynamic>>[];
-    final strongAssessments = state.assessments
+    final strongAssessments = assessmentList
         .where(
           (a) =>
               a.mastery == MasteryLevel.exceeding ||
@@ -285,8 +301,8 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
             '${strongAssessments.length} high-performing assessments recorded (top: $topName at ${top.scorePercent}%).',
       });
     }
-    if (state.schoolEvents.isNotEmpty) {
-      final nextEvt = state.schoolEvents.first;
+    if (eventList.isNotEmpty) {
+      final nextEvt = eventList.first;
       positiveHighlights.add({
         'area': 'Upcoming School Calendar',
         'comment':
@@ -303,7 +319,7 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
 
     return {
       'executiveOverview':
-          '${state.learners.length} enrolled learners across ${state.classrooms.length} classrooms. $taughtCount of $totalPlans lesson plans are marked taught, and $pendingDiaryCount diary note${pendingDiaryCount == 1 ? '' : 's'} await parent sign-off.',
+          'Academic Year $activeYear: ${state.learners.length} enrolled learners across ${state.classrooms.length} classrooms. $taughtCount of $totalPlans lesson plans are marked taught, and $pendingDiaryCount diary note${pendingDiaryCount == 1 ? '' : 's'} await parent sign-off.',
       'urgentAlerts': urgentAlerts,
       'positiveHighlights': positiveHighlights,
     };

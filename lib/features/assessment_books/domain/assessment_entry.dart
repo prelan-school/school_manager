@@ -1,3 +1,5 @@
+import '../../../core/ecs/academic_year.dart';
+
 enum MasteryLevel {
   exceeding('Exceeding'),
   meeting('Meeting'),
@@ -96,6 +98,9 @@ class AssessmentEntryEntity {
     required this.scorePercent,
     required this.performanceComment,
     this.assessmentType = AssessmentType.formative,
+    this.academicYear,
+    this.classroomId,
+    this.gradeLevel,
     this.customFields = const {},
   });
 
@@ -110,7 +115,15 @@ class AssessmentEntryEntity {
   final int scorePercent;
   final String performanceComment;
   final AssessmentType assessmentType;
+  final String? academicYear;
+  final String? classroomId;
+  final String? gradeLevel;
   final Map<String, dynamic> customFields;
+
+  String get effectiveAcademicYear =>
+      (academicYear != null && isValidAcademicYearId(academicYear!))
+          ? academicYear!
+          : inferAcademicYearFromIsoDate(date);
 
   AssessmentEntryEntity copyWith({
     String? id,
@@ -124,6 +137,9 @@ class AssessmentEntryEntity {
     int? scorePercent,
     String? performanceComment,
     AssessmentType? assessmentType,
+    String? academicYear,
+    String? classroomId,
+    String? gradeLevel,
     Map<String, dynamic>? customFields,
   }) {
     return AssessmentEntryEntity(
@@ -138,11 +154,16 @@ class AssessmentEntryEntity {
       scorePercent: scorePercent ?? this.scorePercent,
       performanceComment: performanceComment ?? this.performanceComment,
       assessmentType: assessmentType ?? this.assessmentType,
+      academicYear: academicYear ?? this.academicYear,
+      classroomId: classroomId ?? this.classroomId,
+      gradeLevel: gradeLevel ?? this.gradeLevel,
       customFields: customFields ?? this.customFields,
     );
   }
 
   factory AssessmentEntryEntity.fromMap(String id, Map<String, dynamic> map) {
+    final date = map['date'] as String? ?? '';
+    final rawYear = map['academicYear'] as String?;
     return AssessmentEntryEntity(
       id: id,
       learnerId: map['learnerId'] as String? ?? '',
@@ -150,11 +171,16 @@ class AssessmentEntryEntity {
       strandId: map['strandId'] as String? ?? '',
       substrandId: map['substrandId'] as String? ?? '',
       teacherId: map['teacherId'] as String? ?? '',
-      date: map['date'] as String? ?? '',
+      date: date,
       mastery: MasteryLevel.fromLabel(map['mastery'] as String?),
       scorePercent: (map['scorePercent'] as num?)?.toInt() ?? 0,
       performanceComment: map['performanceComment'] as String? ?? '',
       assessmentType: AssessmentType.fromKey(map['assessmentType'] as String?),
+      academicYear: (rawYear != null && isValidAcademicYearId(rawYear))
+          ? rawYear
+          : inferAcademicYearFromIsoDate(date),
+      classroomId: map['classroomId'] as String?,
+      gradeLevel: map['gradeLevel'] as String?,
       customFields: Map<String, dynamic>.from(
         map['customFields'] as Map<dynamic, dynamic>? ?? const {},
       ),
@@ -172,6 +198,9 @@ class AssessmentEntryEntity {
         'scorePercent': scorePercent,
         'performanceComment': performanceComment,
         'assessmentType': assessmentType.key,
+        'academicYear': effectiveAcademicYear,
+        if (classroomId != null) 'classroomId': classroomId,
+        if (gradeLevel != null) 'gradeLevel': gradeLevel,
         'customFields': customFields,
       };
 }

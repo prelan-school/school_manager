@@ -65,7 +65,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     final totalLearners = ecsState.learners.length;
     final totalClassrooms = ecsState.classrooms.length;
     final totalTeachers = ecsState.teachers.length;
-    final totalEvents = ecsState.schoolEvents.length;
+    final totalEvents = ecsState.activeYearSchoolEvents.length;
 
     // Live curriculum, attendance & lesson delivery metrics
     final coverageReports = SyllabusCoverageSystem.computeSubstrandCoverage(
@@ -77,30 +77,32 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   coverageReports.length)
               .round();
 
-    final presentCount = ecsState.attendanceRecords
+    final yearAttendance = ecsState.activeYearAttendanceRecords;
+    final presentCount = yearAttendance
         .where(
           (a) =>
               a.status == AttendanceStatus.present ||
               a.status == AttendanceStatus.late,
         )
         .length;
-    final attendanceRate = ecsState.attendanceRecords.isEmpty
+    final attendanceRate = yearAttendance.isEmpty
         ? 100
-        : ((presentCount / ecsState.attendanceRecords.length) * 100).round();
+        : ((presentCount / yearAttendance.length) * 100).round();
 
-    final taughtCount = ecsState.lessonPlans
+    final yearPlans = ecsState.activeYearLessonPlans;
+    final taughtCount = yearPlans
         .where((l) => l.status == LessonStatus.taught)
         .length;
-    final lessonCompletionRate = ecsState.lessonPlans.isEmpty
+    final lessonCompletionRate = yearPlans.isEmpty
         ? 0
-        : ((taughtCount / ecsState.lessonPlans.length) * 100).round();
+        : ((taughtCount / yearPlans.length) * 100).round();
 
     // Mastery distribution
     var exceeding = 0;
     var meeting = 0;
     var approaching = 0;
     var developing = 0;
-    for (final a in ecsState.assessments) {
+    for (final a in ecsState.activeYearAssessments) {
       switch (a.mastery) {
         case MasteryLevel.exceeding:
           exceeding++;
@@ -563,10 +565,10 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     SchoolEcsState ecsState,
     ScholaPalette p,
   ) {
-    final unsignedCount = ecsState.diaryEntries
+    final unsignedCount = ecsState.activeYearDiaryEntries
         .where((d) => !d.parentAcknowledged)
         .length;
-    final pendingPlans = ecsState.lessonPlans
+    final pendingPlans = ecsState.activeYearLessonPlans
         .where((l) => l.status != LessonStatus.taught)
         .length;
 
@@ -783,7 +785,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
         .where((t) => t.id == teacherId)
         .firstOrNull;
     final daySlots =
-        ecsState.timetableSlots
+        ecsState.activeYearTimetableSlots
             .where(
               (s) =>
                   s.teacherId == teacherId &&
@@ -791,7 +793,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
             )
             .toList()
           ..sort((a, b) => a.period.compareTo(b.period));
-    final pendingPlans = ecsState.lessonPlans
+    final pendingPlans = ecsState.activeYearLessonPlans
         .where(
           (lp) => lp.teacherId == teacherId && lp.status != LessonStatus.taught,
         )
@@ -862,7 +864,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
               final cls = ecsState.classrooms
                   .where((c) => c.id == slot.classroomId)
                   .firstOrNull;
-              final plan = ecsState.lessonPlans
+              final plan = ecsState.activeYearLessonPlans
                   .where(
                     (lp) =>
                         lp.id == slot.lessonPlanId ||
@@ -1137,7 +1139,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                       preset: TimeframePreset.sinceRegistration,
                     ),
                   );
-                  final pendingDiary = ecsState.diaryEntries
+                  final pendingDiary = ecsState.activeYearDiaryEntries
                       .where(
                         (d) => d.learnerId == child.id && !d.parentAcknowledged,
                       )
@@ -1364,10 +1366,10 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     required ScholaPalette p,
   }) {
     final childIds = linkedChildren.map((c) => c.id).toSet();
-    final pendingSignOffs = ecsState.diaryEntries
+    final pendingSignOffs = ecsState.activeYearDiaryEntries
         .where((d) => childIds.contains(d.learnerId) && !d.parentAcknowledged)
         .length;
-    final childAttendanceRecs = ecsState.attendanceRecords
+    final childAttendanceRecs = ecsState.activeYearAttendanceRecords
         .where((a) => childIds.contains(a.learnerId))
         .toList();
     final childPresent = childAttendanceRecs
