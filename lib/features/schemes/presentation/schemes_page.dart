@@ -4,11 +4,13 @@ import '../../../app/app_theme.dart';
 import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/utils/csv_parse.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
+import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/scheme_nodes.dart';
 
@@ -106,19 +108,25 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           'schemes-${initialEcs.activeAcademicYear}-school-template.csv',
       normalizationNote:
           'Normalization rules: Grades accept 1, 01, grade_1, G1, or Grade 1 (expanding across grade streams). Terms accept 1, t1, or Term 1; weeks accept 1, w1, or Weeks 1-2. learning_resources and assessment_methods accept comma-separated reusable codes (e.g. "LR-FRC, LR-PVG" and "OBS, ORL, WRT").',
-      onPreview: (rawText) {
+      supportsConflictResolution: true,
+      onPreviewWithMode: (rawText, mode) {
         final ecs = ref.read(schoolEcsProvider);
         final plan = planSchemeImport(
           ecs,
           rawText,
           defaultTeacherId: teacherId,
+          conflictMode: mode,
         );
         final strandById = {for (final st in plan.strands) st.id: st};
+        final activeStrandById = {
+          for (final st in ecs.strandsForYear(plan.targetAcademicYear)) st.id: st,
+        };
         final classById = {for (final c in ecs.classrooms) c.id: c};
         return SpreadsheetPreviewSummary(
           validCount: plan.substrands.length,
           errors: plan.errors,
           warnings: plan.warnings,
+          conflicts: plan.conflicts,
           metrics: [
             SpreadsheetMetric(
               label: 'Year',
@@ -156,11 +164,18 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               value: '${plan.updatedSubstrandsCount}',
               tone: SpreadsheetMetricTone.primary,
             ),
+            if (plan.skippedConflictsCount > 0)
+              SpreadsheetMetric(
+                label: 'Skipped Conflicts',
+                value: '${plan.skippedConflictsCount}',
+                tone: SpreadsheetMetricTone.warning,
+              ),
           ],
           sampleLines: [
             for (final sub in plan.substrands.take(4))
               () {
-                final st = strandById[sub.strandId];
+                final st =
+                    strandById[sub.strandId] ?? activeStrandById[sub.strandId];
                 final clsName =
                     st != null ? (classById[st.classroomId]?.name ?? '') : '';
                 final termPart = st != null ? ' · ${st.term}' : '';
@@ -171,32 +186,38 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           ],
         );
       },
-      onImport: (rawText) async {
+      onImportWithMode: (rawText, mode) async {
         final ecs = ref.read(schoolEcsProvider);
         final plan = planSchemeImport(
           ecs,
           rawText,
           defaultTeacherId: teacherId,
+          conflictMode: mode,
         );
         if (plan.substrands.isEmpty) {
           return CsvImportOutcome(0, plan.errors);
         }
-        final saved = await ref
-            .read(schoolEcsProvider.notifier)
-            .importSchemeBundle(
-              plan.strands,
-              plan.substrands,
-              academicYear: ecs.activeAcademicYear,
+        try {
+          final saved = await ref
+              .read(schoolEcsProvider.notifier)
+              .importSchemeBundle(
+                plan.strands,
+                plan.substrands,
+                academicYear: ecs.activeAcademicYear,
+              );
+          if (mounted) {
+            showActionSnackBar(
+              context,
+              kind: ActionFeedbackKind.success,
+              message: plan.skippedConflictsCount > 0
+                  ? 'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands (${plan.skippedConflictsCount} existing item(s) skipped).'
+                  : 'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands into ${ecs.activeAcademicYear}.',
             );
-        if (mounted) {
-          showActionSnackBar(
-            context,
-            kind: ActionFeedbackKind.success,
-            message:
-                'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands into ${ecs.activeAcademicYear}.',
-          );
+          }
+          return CsvImportOutcome(saved.substrandsSaved, plan.errors);
+        } on DuplicateRecordException catch (dup) {
+          return CsvImportOutcome(0, [dup.conflict.message, ...plan.errors]);
         }
-        return CsvImportOutcome(saved.substrandsSaved, plan.errors);
       },
     );
   }
@@ -225,6 +246,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     final codeCtrl = TextEditingController(text: existing?.code ?? '');
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     String? error;
+    UniqueConflict? serverConflict;
     var isSubmitting = false;
 
     await showDialog<void>(
@@ -232,6 +254,18 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           final dp = ctx.schola;
+          final liveEcs = ref.read(schoolEcsProvider);
+          final targetYear =
+              existing?.effectiveAcademicYear ?? liveEcs.activeAcademicYear;
+          final liveConflict = UniquenessRegistry.checkSchemeStrand(
+            liveEcs,
+            academicYear: targetYear,
+            classroomId: classroomId,
+            subjectId: subjectId,
+            code: codeCtrl.text,
+            ignoreStrandId: existing?.id,
+          );
+          final activeConflict = serverConflict ?? liveConflict;
           return AlertDialog(
             title: Text(
               existing == null
@@ -267,6 +301,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                               if (v != null) {
                                 setDialogState(() {
                                   classroomId = v;
+                                  serverConflict = null;
+                                  error = null;
                                 });
                               }
                             },
@@ -291,6 +327,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                               if (v != null) {
                                 setDialogState(() {
                                   subjectId = v;
+                                  serverConflict = null;
+                                  error = null;
                                 });
                               }
                             },
@@ -298,6 +336,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: codeCtrl,
+                      onChanged: (_) => setDialogState(() {
+                        serverConflict = null;
+                        error = null;
+                      }),
                       decoration: const InputDecoration(
                         labelText: 'Strand Code * (e.g. STR-6M2)',
                       ),
@@ -333,6 +375,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                               }
                             },
                     ),
+                    if (activeConflict != null) ...[
+                      const SizedBox(height: 10),
+                      UniqueConflictBanner(conflict: activeConflict),
+                    ],
                     if (error != null) ...[
                       const SizedBox(height: 10),
                       Container(
@@ -362,7 +408,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: isSubmitting
+                onPressed: isSubmitting || liveConflict != null
                     ? null
                     : () async {
                         final code = codeCtrl.text.trim();
@@ -376,31 +422,39 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                         setDialogState(() {
                           isSubmitting = true;
                           error = null;
+                          serverConflict = null;
                         });
                         final notifier = ref.read(schoolEcsProvider.notifier);
-                        if (existing == null) {
-                          await notifier.addSchemeStrand(
-                            SchemeStrandEntity(
-                              id: 'str_${DateTime.now().millisecondsSinceEpoch}',
-                              classroomId: classroomId,
-                              subjectId: subjectId,
-                              code: code,
-                              title: title,
-                              term: term,
-                              createdByTeacherId: teacherId,
-                              academicYear: state.activeAcademicYear,
-                            ),
-                          );
-                        } else {
-                          await notifier.updateSchemeStrand(
-                            existing.copyWith(
-                              classroomId: classroomId,
-                              subjectId: subjectId,
-                              code: code,
-                              title: title,
-                              term: term,
-                            ),
-                          );
+                        final conflict = existing == null
+                            ? await notifier.addSchemeStrand(
+                                SchemeStrandEntity(
+                                  id: 'str_${DateTime.now().millisecondsSinceEpoch}',
+                                  classroomId: classroomId,
+                                  subjectId: subjectId,
+                                  code: code,
+                                  title: title,
+                                  term: term,
+                                  createdByTeacherId: teacherId,
+                                  academicYear: state.activeAcademicYear,
+                                ),
+                              )
+                            : await notifier.updateSchemeStrand(
+                                existing.copyWith(
+                                  classroomId: classroomId,
+                                  subjectId: subjectId,
+                                  code: code,
+                                  title: title,
+                                  term: term,
+                                ),
+                              );
+                        if (conflict != null) {
+                          if (dialogCtx.mounted) {
+                            setDialogState(() {
+                              isSubmitting = false;
+                              serverConflict = conflict;
+                            });
+                          }
+                          return;
                         }
                         if (dialogCtx.mounted) {
                           Navigator.of(dialogCtx).pop();
@@ -484,6 +538,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     final aeCtrl = TextEditingController(text: existing?.rubricFor('AE') ?? '');
     final beCtrl = TextEditingController(text: existing?.rubricFor('BE') ?? '');
     String? error;
+    UniqueConflict? serverConflict;
     var isSubmitting = false;
 
     await showDialog<void>(
@@ -510,6 +565,20 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               if (!matchingStrands.any((s) => s.id == strandId)) {
                 strandId = matchingStrands.firstOrNull?.id ?? '';
               }
+              final selectedStrand = yearStrands
+                  .where((s) => s.id == strandId)
+                  .firstOrNull;
+              final liveConflict = selectedStrand == null
+                  ? null
+                  : UniquenessRegistry.checkSchemeSubstrand(
+                      liveEcs,
+                      academicYear: selectedStrand.effectiveAcademicYear,
+                      strandId: selectedStrand.id,
+                      subjectId: selectedStrand.subjectId,
+                      code: codeCtrl.text,
+                      ignoreSubstrandId: existing?.id,
+                    );
+              final activeConflict = serverConflict ?? liveConflict;
 
               return AlertDialog(
                 title: Text(
@@ -552,6 +621,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                               .firstOrNull
                                               ?.id ??
                                           '';
+                                      serverConflict = null;
                                       error = null;
                                     });
                                   }
@@ -584,6 +654,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                   if (v != null) {
                                     setDialogState(() {
                                       strandId = v;
+                                      serverConflict = null;
                                       error = null;
                                     });
                                   }
@@ -603,6 +674,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                               flex: 2,
                               child: TextField(
                                 controller: codeCtrl,
+                                onChanged: (_) => setDialogState(() {
+                                  serverConflict = null;
+                                  error = null;
+                                }),
                                 decoration: const InputDecoration(
                                   labelText: 'Substrand Code *',
                                 ),
@@ -827,6 +902,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                             const SizedBox(height: 8),
                           ],
                         ),
+                        if (activeConflict != null) ...[
+                          const SizedBox(height: 10),
+                          UniqueConflictBanner(conflict: activeConflict),
+                        ],
                         if (error != null) ...[
                           const SizedBox(height: 10),
                           Container(
@@ -858,7 +937,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                     child: const Text('Cancel'),
                   ),
                   FilledButton(
-                    onPressed: strandId.isEmpty || isSubmitting
+                    onPressed: strandId.isEmpty ||
+                            isSubmitting ||
+                            liveConflict != null
                         ? null
                         : () async {
                             final code = codeCtrl.text.trim();
@@ -873,6 +954,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                             setDialogState(() {
                               isSubmitting = true;
                               error = null;
+                              serverConflict = null;
                             });
                             final strand = yearStrands.firstWhere(
                               (s) => s.id == strandId,
@@ -889,47 +971,58 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                             };
                             final notifier =
                                 ref.read(schoolEcsProvider.notifier);
-                            if (existing == null) {
-                              await notifier.addSchemeSubstrand(
-                                SchemeSubstrandEntity(
-                                  id: 'sub_${DateTime.now().millisecondsSinceEpoch}',
-                                  strandId: strand.id,
-                                  subjectId: strand.subjectId,
-                                  code: code,
-                                  title: title,
-                                  learningOutcome: outcomeCtrl.text.trim(),
-                                  targetLessons: selectedLessons,
-                                  weekLabel: selectedWeek,
-                                  learningExperiences: expCtrl.text.trim(),
-                                  keyInquiryQuestions:
-                                      splitMultiValueCell(kiqCtrl.text),
-                                  learningResources: selectedResources,
-                                  assessmentMethods: selectedMethods,
-                                  suggestedEvidence: evidenceCtrl.text.trim(),
-                                  rubrics: rubrics,
-                                  academicYear: strand.effectiveAcademicYear,
-                                ),
-                              );
-                            } else {
-                              await notifier.updateSchemeSubstrand(
-                                existing.copyWith(
-                                  strandId: strand.id,
-                                  subjectId: strand.subjectId,
-                                  code: code,
-                                  title: title,
-                                  learningOutcome: outcomeCtrl.text.trim(),
-                                  targetLessons: selectedLessons,
-                                  weekLabel: selectedWeek,
-                                  learningExperiences: expCtrl.text.trim(),
-                                  keyInquiryQuestions:
-                                      splitMultiValueCell(kiqCtrl.text),
-                                  learningResources: selectedResources,
-                                  assessmentMethods: selectedMethods,
-                                  suggestedEvidence: evidenceCtrl.text.trim(),
-                                  rubrics: rubrics,
-                                  academicYear: strand.effectiveAcademicYear,
-                                ),
-                              );
+                            final conflict = existing == null
+                                ? await notifier.addSchemeSubstrand(
+                                    SchemeSubstrandEntity(
+                                      id: 'sub_${DateTime.now().millisecondsSinceEpoch}',
+                                      strandId: strand.id,
+                                      subjectId: strand.subjectId,
+                                      code: code,
+                                      title: title,
+                                      learningOutcome: outcomeCtrl.text.trim(),
+                                      targetLessons: selectedLessons,
+                                      weekLabel: selectedWeek,
+                                      learningExperiences: expCtrl.text.trim(),
+                                      keyInquiryQuestions:
+                                          splitMultiValueCell(kiqCtrl.text),
+                                      learningResources: selectedResources,
+                                      assessmentMethods: selectedMethods,
+                                      suggestedEvidence:
+                                          evidenceCtrl.text.trim(),
+                                      rubrics: rubrics,
+                                      academicYear:
+                                          strand.effectiveAcademicYear,
+                                    ),
+                                  )
+                                : await notifier.updateSchemeSubstrand(
+                                    existing.copyWith(
+                                      strandId: strand.id,
+                                      subjectId: strand.subjectId,
+                                      code: code,
+                                      title: title,
+                                      learningOutcome: outcomeCtrl.text.trim(),
+                                      targetLessons: selectedLessons,
+                                      weekLabel: selectedWeek,
+                                      learningExperiences: expCtrl.text.trim(),
+                                      keyInquiryQuestions:
+                                          splitMultiValueCell(kiqCtrl.text),
+                                      learningResources: selectedResources,
+                                      assessmentMethods: selectedMethods,
+                                      suggestedEvidence:
+                                          evidenceCtrl.text.trim(),
+                                      rubrics: rubrics,
+                                      academicYear:
+                                          strand.effectiveAcademicYear,
+                                    ),
+                                  );
+                            if (conflict != null) {
+                              if (dialogCtx.mounted) {
+                                setDialogState(() {
+                                  isSubmitting = false;
+                                  serverConflict = conflict;
+                                });
+                              }
+                              return;
                             }
                             if (dialogCtx.mounted) {
                               Navigator.of(dialogCtx).pop();

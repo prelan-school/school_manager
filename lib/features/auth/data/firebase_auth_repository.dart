@@ -300,6 +300,8 @@ class FirebaseAuthRepository implements AuthRepository {
     Object err, {
     required String projectId,
     required String databaseId,
+    bool? emailVerified,
+    String? userEmail,
   }) {
     if (err is FirebaseException) {
       final msg = (err.message ?? '').toLowerCase();
@@ -309,7 +311,14 @@ class FirebaseAuthRepository implements AuthRepository {
         return 'School database "$databaseId" could not be found. Please contact your administrator.';
       }
       if (err.code == 'permission-denied') {
-        return 'Account access is restricted right now. Please verify your email or ask your school administrator to confirm your role.';
+        if (emailVerified == false) {
+          final target =
+              (userEmail != null && userEmail.trim().isNotEmpty)
+                  ? userEmail.trim()
+                  : 'your account email';
+          return 'Email verification is still required for $target (sending a password reset link alone does not verify it). Click "Resend Email" in the verification banner, open the link in your inbox, then click "I\'ve Verified" (or sign in with Google).';
+        }
+        return 'Firestore denied access on "$projectId" ("$databaseId"). Ensure the latest firestore.rules are deployed (firebase deploy --only firestore:rules) and your /users record has the required role.';
       }
       if (err.code == 'unavailable' || msg.contains('offline')) {
         return 'School cloud service is currently unreachable. Check your internet connection and try again.';
@@ -325,7 +334,7 @@ class FirebaseAuthRepository implements AuthRepository {
 
   @override
   Stream<AuthUser?> watchSession() {
-    return _auth.userChanges().asyncMap((user) async {
+    return _auth.idTokenChanges().asyncMap((user) async {
       if (user == null) {
         return null;
       }
@@ -397,6 +406,8 @@ class FirebaseAuthRepository implements AuthRepository {
           e,
           projectId: _db.app.options.projectId,
           databaseId: _db.databaseId,
+          emailVerified: cred.user!.emailVerified,
+          userEmail: normalizedEmail,
         ),
       );
     }
@@ -486,6 +497,10 @@ class FirebaseAuthRepository implements AuthRepository {
     if (refreshed == null) {
       return null;
     }
+    try {
+      // Force-refresh the JWT so Cloud Firestore immediately sees email_verified == true.
+      await refreshed.getIdToken(true);
+    } catch (_) {}
     return _resolveUserProfile(refreshed);
   }
 
@@ -506,6 +521,9 @@ class FirebaseAuthRepository implements AuthRepository {
       throw const FormatException('Password must be at least 6 characters.');
     }
     await user.updatePassword(cleaned);
+    try {
+      await user.getIdToken(true);
+    } catch (_) {}
     try {
       await _db.collection('users').doc(user.uid).set(
         {
@@ -732,17 +750,46 @@ class FirebaseAuthRepository implements AuthRepository {
       if (!doc.exists) {
         if (isBootstrapAdmin) {
           final resolvedName = _safeDisplayName(user, PortalRole.admin);
-          await ref.set({
-            'uid': user.uid,
-            'email': normalizedEmail,
-            'displayName': resolvedName,
-            'role': PortalRole.admin.key,
-            'linkedLearnerIds': <String>[],
-            'inviteStatus': 'active',
-            'createdAt': FieldValue.serverTimestamp(),
-            'updatedAt': FieldValue.serverTimestamp(),
-          });
-          _emitWarning(null);
+          if (!user.emailVerified) {
+            // Firestore rules require a verified email token to bootstrap /users/{uid}.
+            // Keep the admin signed in so they can use the verification banner ("Resend Email" -> "I've Verified").
+            _emitWarning(
+              'Verify $normalizedEmail using the email verification banner (or sign in with Google) and click "I\'ve Verified" to activate full Firestore admin permissions.',
+            );
+            return AuthUser(
+              uid: user.uid,
+              email: normalizedEmail,
+              displayName: resolvedName,
+              role: PortalRole.admin,
+              teacherId: fallbackTeacherId,
+              linkedLearnerIds: const [],
+              emailVerified: false,
+              inviteStatus: 'pending',
+            );
+          }
+          try {
+            await ref.set({
+              'uid': user.uid,
+              'email': normalizedEmail,
+              'displayName': resolvedName,
+              'role': PortalRole.admin.key,
+              'linkedLearnerIds': <String>[],
+              'inviteStatus': 'active',
+              'createdAt': FieldValue.serverTimestamp(),
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+            _emitWarning(null);
+          } catch (e) {
+            _emitWarning(
+              describeFirestoreException(
+                e,
+                projectId: _db.app.options.projectId,
+                databaseId: _db.databaseId,
+                emailVerified: user.emailVerified,
+                userEmail: normalizedEmail,
+              ),
+            );
+          }
           return AuthUser(
             uid: user.uid,
             email: normalizedEmail,
@@ -871,6 +918,8 @@ class FirebaseAuthRepository implements AuthRepository {
           e,
           projectId: _db.app.options.projectId,
           databaseId: _db.databaseId,
+          emailVerified: user.emailVerified,
+          userEmail: normalizedEmail,
         ),
       );
       rethrow;

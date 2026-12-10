@@ -7,12 +7,14 @@ import '../../../core/ecs/archived_record.dart';
 import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/platform/web_io.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/archive_confirm_dialog.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
+import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../learners/domain/learner.dart';
 
 class SchoolSetupPage extends ConsumerStatefulWidget {
@@ -27,6 +29,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   int _activeTab =
       0; // 0: Checklist, 1: Subjects, 2: Classrooms, 3: Teachers, 4: Learners, 5: Archive Vault
   bool _showAllStaticGrades = true;
+  SchoolIntegrityReport? _lastIntegrityReport;
 
   @override
   void initState() {
@@ -268,9 +271,256 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           actionLabel: 'Families & Zones',
           onTap: () => PortalNavigator.go(context, '/parents'),
         ),
+        const SizedBox(height: 4),
+        _buildIntegrityAuditCard(context, ecs, notifier),
       ],
     );
   }
+
+  Widget _buildIntegrityAuditCard(
+    BuildContext context,
+    SchoolEcsState ecs,
+    SchoolEcsNotifier notifier,
+  ) {
+    final p = context.schola;
+    final report =
+        _lastIntegrityReport ?? UniquenessRegistry.auditWorkspace(ecs);
+
+    return ScholaCard(
+      borderColor: report.isClean ? p.border : p.warningBorder,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    report.isClean
+                        ? Icons.verified_user_outlined
+                        : Icons.warning_amber_outlined,
+                    size: 20,
+                    color: report.isClean ? p.primary : p.warning,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Data Uniqueness & Integrity Audit',
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  ScholaBadge(
+                    label: report.isClean
+                        ? 'Clean · ${report.expectedLocks.length} Locks'
+                        : '${report.duplicateGroups.length} Duplicate Group(s)',
+                    foreground: report.isClean ? p.success : p.warning,
+                    background:
+                        report.isClean ? p.successSoftBg : p.warningSoftBg,
+                  ),
+                  FilledButton.icon(
+                    onPressed: isBusy
+                        ? null
+                        : () => runLockedAction(() async {
+                            await Future.wait([
+                              notifier.ensureCatalogLoaded(forceRefresh: true),
+                              notifier.ensureLearnersLoaded(forceRefresh: true),
+                              notifier.ensureArchivesLoaded(forceRefresh: true),
+                              notifier.ensureSchemesLoaded(
+                                academicYear: ecs.activeAcademicYear,
+                                forceRefresh: true,
+                              ),
+                              notifier.ensureLessonPlansLoaded(
+                                academicYear: ecs.activeAcademicYear,
+                                forceRefresh: true,
+                              ),
+                            ]);
+                            final syncedReport =
+                                await notifier.syncWorkspaceUniquenessLocks(
+                                  writeLocksToFirestore: true,
+                                );
+                            if (!mounted) return;
+                            setState(() {
+                              _lastIntegrityReport = syncedReport;
+                            });
+                            if (!context.mounted) return;
+                            showActionSnackBar(
+                              context,
+                              kind: syncedReport.isClean
+                                  ? ActionFeedbackKind.success
+                                  : ActionFeedbackKind.warning,
+                              message: syncedReport.isClean
+                                  ? 'Synced ${syncedReport.expectedLocks.length} unique key locks across ${syncedReport.checkedRecordsCount} records with zero duplicates.'
+                                  : 'Synced ${syncedReport.expectedLocks.length} locks and flagged ${syncedReport.duplicateGroups.length} duplicate group(s) for review.',
+                            );
+                          }),
+                    icon: const Icon(Icons.sync_lock_outlined, size: 16),
+                    label: const Text('Scan & Sync Locks'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Verifies canonical uniqueness locks for learner admission numbers, subject codes, catalog codes, staff emails, classrooms, catchment zones, schedule days, schemes, lesson plans, and custom schema keys.',
+            style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _auditMetricTile(
+                context,
+                label: 'Records Audited',
+                value: '${report.checkedRecordsCount}',
+              ),
+              _auditMetricTile(
+                context,
+                label: 'Unique Locks Expected',
+                value: '${report.expectedLocks.length}',
+              ),
+              _auditMetricTile(
+                context,
+                label: 'Duplicate Groups',
+                value: '${report.duplicateGroups.length}',
+                highlightWarning: !report.isClean,
+              ),
+            ],
+          ),
+          if (report.duplicateGroups.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Legacy Duplicate Identifiers Detected',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: p.warning,
+              ),
+            ),
+            const SizedBox(height: 6),
+            ...report.duplicateGroups.map(
+              (group) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: p.warningSoftBg,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: p.warningBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            '${_integrityEntityLabel(group.entityType)}: ${group.displayValue}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          if (group.includesArchived)
+                            ScholaBadge(
+                              label: 'Includes Archived',
+                              foreground: p.warning,
+                              background: p.surface,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Conflicting records: ${group.recordLabels.join('  |  ')}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _auditMetricTile(
+    BuildContext context, {
+    required String label,
+    required String value,
+    bool highlightWarning = false,
+  }) {
+    final p = context.schola;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 150),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: highlightWarning ? p.warningSoftBg : p.surfaceSubtle,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: highlightWarning ? p.warningBorder : p.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 11, color: p.textMuted),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: highlightWarning ? p.warning : p.textPrimary,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _integrityEntityLabel(String entityType) => switch (entityType) {
+        'learner' => 'Learner ADM',
+        'subject' => 'Subject Code',
+        'learning_resource' => 'Learning Resource',
+        'assessment_method' => 'Assessment Method',
+        'teacher' => 'Staff Email',
+        'classroom' => 'Classroom Stream',
+        'location' => 'Catchment Zone',
+        'schedule_day' => 'Schedule Day',
+        'scheme_strand' => 'Scheme Strand',
+        'scheme_substrand' => 'Scheme Substrand',
+        'lesson_plan' => 'Lesson Plan',
+        'component_schema' => 'Custom Schema Field',
+        _ => entityType,
+      };
 
   Widget _checkStep({
     required BuildContext context,
@@ -1210,7 +1460,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     required List<ArchivedRecord<T>> records,
     required String Function(T entity) labelOf,
     required String Function(T entity) subtitleOf,
-    required Future<void> Function(ArchivedRecord<T> record) onRestore,
+    required Future<UniqueConflict?> Function(ArchivedRecord<T> record)
+        onRestore,
   }) {
     if (records.isEmpty) {
       return const SizedBox.shrink();
@@ -1272,8 +1523,16 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                       onPressed: isBusy
                           ? null
                           : () => runLockedAction(() async {
-                              await onRestore(rec);
+                              final conflict = await onRestore(rec);
                               if (!context.mounted) {
+                                return;
+                              }
+                              if (conflict != null) {
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.warning,
+                                  message: conflict.message,
+                                );
                                 return;
                               }
                               showActionSnackBar(
@@ -1702,6 +1961,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     final codeCtrl = TextEditingController(text: existing?.code ?? '');
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     String? error;
+    UniqueConflict? serverConflict;
     var isSubmitting = false;
 
     showDialog<void>(
@@ -1709,6 +1969,16 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       builder: (ctx) => StatefulBuilder(
         builder: (modalCtx, setModalState) {
           final dp = modalCtx.schola;
+          final liveEcs = ref.read(schoolEcsProvider);
+          final liveConflict = UniquenessRegistry.checkSubject(
+            liveEcs,
+            code: codeCtrl.text,
+            name: nameCtrl.text,
+            ignoreSubjectId: existing?.id,
+          );
+          final activeConflict = serverConflict ?? liveConflict;
+          final blocksSave =
+              activeConflict != null && !activeConflict.isSecondaryWarning;
           return AlertDialog(
             title: Text(existing == null ? 'Add Subject' : 'Edit Subject'),
             content: ConstrainedBox(
@@ -1719,6 +1989,10 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 children: [
                   TextField(
                     controller: codeCtrl,
+                    onChanged: (_) => setModalState(() {
+                      serverConflict = null;
+                      error = null;
+                    }),
                     decoration: const InputDecoration(
                       labelText: 'Subject Code * (e.g. MATH, KISW)',
                     ),
@@ -1726,10 +2000,48 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                   const SizedBox(height: 12),
                   TextField(
                     controller: nameCtrl,
+                    onChanged: (_) => setModalState(() {
+                      serverConflict = null;
+                      error = null;
+                    }),
                     decoration: const InputDecoration(
                       labelText: 'Subject Name * (e.g. Mathematics)',
                     ),
                   ),
+                  if (activeConflict != null) ...[
+                    const SizedBox(height: 10),
+                    UniqueConflictBanner(
+                      conflict: activeConflict,
+                      busy: isSubmitting,
+                      restoreLabel: 'Restore Archived Subject',
+                      onRestoreArchived: activeConflict.isArchived
+                          ? () async {
+                              setModalState(() => isSubmitting = true);
+                              final restoreErr = await notifier.restoreSubject(
+                                activeConflict.conflictingEntityId,
+                              );
+                              if (restoreErr != null) {
+                                if (ctx.mounted) {
+                                  setModalState(() {
+                                    isSubmitting = false;
+                                    serverConflict = restoreErr;
+                                  });
+                                }
+                                return;
+                              }
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              if (context.mounted) {
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.success,
+                                  message:
+                                      'Restored ${activeConflict.ownerLabel} from archive.',
+                                );
+                              }
+                            }
+                          : null,
+                    ),
+                  ],
                   if (error != null) ...[
                     const SizedBox(height: 10),
                     Container(
@@ -1758,7 +2070,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: isSubmitting
+                onPressed: isSubmitting || blocksSave
                     ? null
                     : () async {
                         final code = codeCtrl.text.trim().toUpperCase();
@@ -1773,6 +2085,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         setModalState(() {
                           isSubmitting = true;
                           error = null;
+                          serverConflict = null;
                         });
                         final subj = SubjectEntity(
                           id:
@@ -1781,7 +2094,16 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                           code: code,
                           name: name,
                         );
-                        await notifier.upsertSubject(subj);
+                        final conflict = await notifier.upsertSubject(subj);
+                        if (conflict != null) {
+                          if (ctx.mounted) {
+                            setModalState(() {
+                              isSubmitting = false;
+                              serverConflict = conflict;
+                            });
+                          }
+                          return;
+                        }
                         if (ctx.mounted) {
                           Navigator.pop(ctx);
                         }
@@ -1819,6 +2141,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     );
     final roomCtrl = TextEditingController(text: existing?.roomCode ?? 'B2-01');
     String? error;
+    UniqueConflict? serverConflict;
     var isSubmitting = false;
 
     showDialog<void>(
@@ -1831,6 +2154,13 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
             selectedGrade,
             streamText.isEmpty ? 'Stream' : streamText,
           );
+          final liveConflict = UniquenessRegistry.checkClassroom(
+            ref.read(schoolEcsProvider),
+            gradeLevel: selectedGrade,
+            streamOrName: streamText,
+            ignoreClassroomId: existing?.id,
+          );
+          final activeConflict = serverConflict ?? liveConflict;
           return AlertDialog(
             title: Text(
               existing == null ? 'Add Class Stream' : 'Edit Class Stream',
@@ -1864,14 +2194,21 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                           ? null
                           : (val) {
                               if (val != null) {
-                                setModalState(() => selectedGrade = val);
+                                setModalState(() {
+                                  selectedGrade = val;
+                                  serverConflict = null;
+                                  error = null;
+                                });
                               }
                             },
                     ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: streamCtrl,
-                      onChanged: (_) => setModalState(() {}),
+                      onChanged: (_) => setModalState(() {
+                        serverConflict = null;
+                        error = null;
+                      }),
                       decoration: const InputDecoration(
                         labelText:
                             'Stream Name / Label * (e.g. Lions, R, Acacia)',
@@ -1889,6 +2226,40 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         labelText: 'Home Room Code * (e.g. B2-04)',
                       ),
                     ),
+                    if (activeConflict != null) ...[
+                      const SizedBox(height: 10),
+                      UniqueConflictBanner(
+                        conflict: activeConflict,
+                        busy: isSubmitting,
+                        restoreLabel: 'Restore Archived Stream',
+                        onRestoreArchived: activeConflict.isArchived
+                            ? () async {
+                                setModalState(() => isSubmitting = true);
+                                final restoreErr = await notifier.restoreClassroom(
+                                  activeConflict.conflictingEntityId,
+                                );
+                                if (restoreErr != null) {
+                                  if (ctx.mounted) {
+                                    setModalState(() {
+                                      isSubmitting = false;
+                                      serverConflict = restoreErr;
+                                    });
+                                  }
+                                  return;
+                                }
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                if (context.mounted) {
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.success,
+                                    message:
+                                        'Restored ${activeConflict.ownerLabel} from archive.',
+                                  );
+                                }
+                              }
+                            : null,
+                      ),
+                    ],
                     if (error != null) ...[
                       const SizedBox(height: 10),
                       Container(
@@ -1918,7 +2289,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: isSubmitting
+                onPressed: isSubmitting || liveConflict != null
                     ? null
                     : () async {
                         final stream = streamCtrl.text.trim();
@@ -1933,6 +2304,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         setModalState(() {
                           isSubmitting = true;
                           error = null;
+                          serverConflict = null;
                         });
                         final cls = ClassroomEntity(
                           id:
@@ -1991,6 +2363,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
         .firstOrNull
         ?.id;
     String? error;
+    UniqueConflict? serverConflict;
     var isSubmitting = false;
 
     showDialog<void>(
@@ -1998,6 +2371,12 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       builder: (ctx) => StatefulBuilder(
         builder: (modalCtx, setModalState) {
           final p = modalCtx.schola;
+          final liveConflict = UniquenessRegistry.checkTeacherEmail(
+            ref.read(schoolEcsProvider),
+            emailCtrl.text,
+            ignoreTeacherId: existing?.id,
+          );
+          final activeConflict = serverConflict ?? liveConflict;
           return AlertDialog(
             title: Text(existing == null ? 'Add Teacher' : 'Edit Teacher'),
             content: ConstrainedBox(
@@ -2016,6 +2395,10 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                     const SizedBox(height: 12),
                     TextField(
                       controller: emailCtrl,
+                      onChanged: (_) => setModalState(() {
+                        serverConflict = null;
+                        error = null;
+                      }),
                       decoration: const InputDecoration(
                         labelText: 'Staff Email *',
                       ),
@@ -2112,6 +2495,40 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         );
                       }).toList(),
                     ),
+                    if (activeConflict != null) ...[
+                      const SizedBox(height: 10),
+                      UniqueConflictBanner(
+                        conflict: activeConflict,
+                        busy: isSubmitting,
+                        restoreLabel: 'Restore Archived Teacher',
+                        onRestoreArchived: activeConflict.isArchived
+                            ? () async {
+                                setModalState(() => isSubmitting = true);
+                                final restoreErr = await notifier.restoreTeacher(
+                                  activeConflict.conflictingEntityId,
+                                );
+                                if (restoreErr != null) {
+                                  if (ctx.mounted) {
+                                    setModalState(() {
+                                      isSubmitting = false;
+                                      serverConflict = restoreErr;
+                                    });
+                                  }
+                                  return;
+                                }
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                if (context.mounted) {
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.success,
+                                    message:
+                                        'Restored ${activeConflict.ownerLabel} from archive.',
+                                  );
+                                }
+                              }
+                            : null,
+                      ),
+                    ],
                     if (error != null) ...[
                       const SizedBox(height: 10),
                       Container(
@@ -2141,7 +2558,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: isSubmitting
+                onPressed: isSubmitting || liveConflict != null
                     ? null
                     : () async {
                         final name = nameCtrl.text.trim();
@@ -2156,6 +2573,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         setModalState(() {
                           isSubmitting = true;
                           error = null;
+                          serverConflict = null;
                         });
                         final teacher = TeacherEntity(
                           id:
@@ -2165,7 +2583,16 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                           email: email,
                           subjectIds: selectedSubjects.toList(),
                         );
-                        await notifier.upsertTeacher(teacher);
+                        final conflict = await notifier.upsertTeacher(teacher);
+                        if (conflict != null) {
+                          if (ctx.mounted) {
+                            setModalState(() {
+                              isSubmitting = false;
+                              serverConflict = conflict;
+                            });
+                          }
+                          return;
+                        }
                         if (assignedClassroomId != null) {
                           await notifier.assignClassTeacher(
                             classroomId: assignedClassroomId!,
@@ -2221,6 +2648,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       text: existing?.guardianPhone ?? '+254 7',
     );
     String? error;
+    UniqueConflict? serverConflict;
     var isSubmitting = false;
 
     showDialog<void>(
@@ -2228,6 +2656,12 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       builder: (ctx) => StatefulBuilder(
         builder: (modalCtx, setModalState) {
           final dp = modalCtx.schola;
+          final liveConflict = UniquenessRegistry.checkLearnerAdm(
+            ref.read(schoolEcsProvider),
+            admCtrl.text,
+            ignoreLearnerId: existing?.id,
+          );
+          final activeConflict = serverConflict ?? liveConflict;
           return AlertDialog(
             title: Text(
               existing == null ? 'Enroll New Learner' : 'Edit Learner',
@@ -2247,6 +2681,10 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                     const SizedBox(height: 10),
                     TextField(
                       controller: admCtrl,
+                      onChanged: (_) => setModalState(() {
+                        serverConflict = null;
+                        error = null;
+                      }),
                       decoration: const InputDecoration(
                         labelText: 'Admission Number *',
                       ),
@@ -2315,6 +2753,40 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         labelText: 'Guardian Phone',
                       ),
                     ),
+                    if (activeConflict != null) ...[
+                      const SizedBox(height: 10),
+                      UniqueConflictBanner(
+                        conflict: activeConflict,
+                        busy: isSubmitting,
+                        restoreLabel: 'Restore Archived Learner',
+                        onRestoreArchived: activeConflict.isArchived
+                            ? () async {
+                                setModalState(() => isSubmitting = true);
+                                final restoreErr = await notifier.restoreLearner(
+                                  activeConflict.conflictingEntityId,
+                                );
+                                if (restoreErr != null) {
+                                  if (ctx.mounted) {
+                                    setModalState(() {
+                                      isSubmitting = false;
+                                      serverConflict = restoreErr;
+                                    });
+                                  }
+                                  return;
+                                }
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                if (context.mounted) {
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.success,
+                                    message:
+                                        'Restored ${activeConflict.ownerLabel} from archive.',
+                                  );
+                                }
+                              }
+                            : null,
+                      ),
+                    ],
                     if (error != null) ...[
                       const SizedBox(height: 10),
                       Container(
@@ -2344,7 +2816,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: isSubmitting
+                onPressed: isSubmitting || liveConflict != null
                     ? null
                     : () async {
                         final name = nameCtrl.text.trim();
@@ -2360,6 +2832,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         setModalState(() {
                           isSubmitting = true;
                           error = null;
+                          serverConflict = null;
                         });
                         final learner = LearnerEntity(
                           id:
@@ -2381,7 +2854,16 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                               existing?.internalHealthNote ?? '',
                           customFields: existing?.customFields ?? const {},
                         );
-                        await notifier.upsertLearner(learner);
+                        final conflict = await notifier.upsertLearner(learner);
+                        if (conflict != null) {
+                          if (ctx.mounted) {
+                            setModalState(() {
+                              isSubmitting = false;
+                              serverConflict = conflict;
+                            });
+                          }
+                          return;
+                        }
                         if (ctx.mounted) {
                           Navigator.pop(ctx);
                         }
@@ -2420,7 +2902,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       context: context,
       title: 'Import Learners Roster (Excel / CSV / Paste)',
       subtitle:
-          'Upload a CSV/TSV file or paste rows from Microsoft Excel / Google Sheets. Unknown classrooms fail cleanly with row errors; existing admission numbers update in place.',
+          'Upload a CSV/TSV file or paste rows from Microsoft Excel / Google Sheets. Duplicate admission numbers and archived records are highlighted before saving.',
       requiredColumns: const ['admission_no', 'name'],
       optionalColumns: const [
         'classroom',
@@ -2435,16 +2917,20 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       templateFileName: 'learners-roster-template.csv',
       prefilledTemplateCsv: prefilled != learnerCsvTemplate ? prefilled : null,
       prefilledTemplateFileName: 'learners-school-template.csv',
-      onPreview: (rawText) {
+      supportsConflictResolution: true,
+      onPreviewWithMode: (rawText, mode) {
         final latestEcs = ref.read(schoolEcsProvider);
         final plan = planLearnerImport(
           latestEcs,
           rawText,
           fallbackClassroomId: latestEcs.classrooms.firstOrNull?.id,
+          conflictMode: mode,
         );
         return SpreadsheetPreviewSummary(
           validCount: plan.learners.length,
           errors: plan.errors,
+          warnings: plan.warnings,
+          conflicts: plan.conflicts,
           metrics: [
             SpreadsheetMetric(
               label: 'New Enrollments',
@@ -2456,6 +2942,12 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               value: '${plan.updatedCount}',
               tone: SpreadsheetMetricTone.primary,
             ),
+            if (plan.skippedConflictsCount > 0)
+              SpreadsheetMetric(
+                label: 'Skipped Conflicts',
+                value: '${plan.skippedConflictsCount}',
+                tone: SpreadsheetMetricTone.warning,
+              ),
           ],
           sampleLines: [
             for (final l in plan.learners.take(4))
@@ -2463,25 +2955,32 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           ],
         );
       },
-      onImport: (rawText) async {
+      onImportWithMode: (rawText, mode) async {
         final latestEcs = ref.read(schoolEcsProvider);
         final plan = planLearnerImport(
           latestEcs,
           rawText,
           fallbackClassroomId: latestEcs.classrooms.firstOrNull?.id,
+          conflictMode: mode,
         );
         if (plan.learners.isEmpty) {
           return CsvImportOutcome(0, plan.errors);
         }
-        final saved = await notifier.upsertLearners(plan.learners);
-        if (mounted) {
-          showActionSnackBar(
-            context,
-            kind: ActionFeedbackKind.success,
-            message: 'Imported $saved learners via spreadsheet.',
-          );
+        try {
+          final saved = await notifier.upsertLearners(plan.learners);
+          if (mounted) {
+            showActionSnackBar(
+              context,
+              kind: ActionFeedbackKind.success,
+              message: plan.skippedConflictsCount > 0
+                  ? 'Imported $saved learners (${plan.skippedConflictsCount} conflict(s) skipped).'
+                  : 'Imported $saved learners via spreadsheet.',
+            );
+          }
+          return CsvImportOutcome(saved, plan.errors);
+        } on DuplicateRecordException catch (dup) {
+          return CsvImportOutcome(0, [dup.conflict.message, ...plan.errors]);
         }
-        return CsvImportOutcome(saved, plan.errors);
       },
     );
   }

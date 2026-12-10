@@ -15,6 +15,7 @@ import 'archived_record.dart';
 import 'audit_log.dart';
 import 'ecs_seed_data.dart';
 import 'school_entity.dart';
+import 'uniqueness_engine.dart';
 
 /// Optional history window for staff sessions: pass
 /// `--dart-define=HISTORY_DAYS=180` to load only recent attendance/diary live.
@@ -75,6 +76,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
   String _friendlyFirestoreError(Object err, {String? contextLabel}) {
     final dbId = _db?.databaseId ?? 'default';
+    final projectId = _db?.app.options.projectId ?? 'schola-for-schools';
     final prefix = contextLabel != null ? '$contextLabel: ' : '';
     if (err is FirebaseException) {
       final lower = (err.message ?? '').toLowerCase();
@@ -84,7 +86,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         return '${prefix}School database "$dbId" could not be found. Please contact your administrator.';
       }
       if (err.code == 'permission-denied') {
-        return '${prefix}Access restricted right now. Verify your email or contact your school administrator.';
+        if (_currentUser != null && !_currentUser.emailVerified) {
+          return '${prefix}Email "${_currentUser.email}" is not verified yet (sending a password reset link does not verify it until completed). Click "Resend Email" in the verification banner, open the link in your inbox, then click "I\'ve Verified" (or sign in with Google).';
+        }
+        return '${prefix}Firestore rules denied access on "$projectId" ("$dbId"). Deploy the latest firestore.rules (firebase deploy --only firestore:rules) and confirm your /users role document exists.';
       }
       if (err.code == 'unavailable' || lower.contains('offline')) {
         return '${prefix}School cloud service is temporarily unreachable (offline or network blocked).';
@@ -126,6 +131,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       if (mounted && _streamErrors.isEmpty && state.syncError != null) {
         state = state.copyWith(clearSyncError: true);
       }
+    } on DuplicateRecordException {
+      rethrow;
     } catch (err) {
       final msg = _friendlyFirestoreError(err);
       if (mounted) {
@@ -133,6 +140,173 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       }
       throw StateError(msg);
     }
+  }
+
+  /// Atomically verifies and claims [nextLock] in Firestore `unique_keys/{keyId}`
+  /// inside the same transaction as [writeEntities], releasing [previousLock]
+  /// when a record's unique identifier was edited. Returns a [UniqueConflict]
+  /// instead of writing if another device claimed the key concurrently.
+  Future<UniqueConflict?> _runWithUniqueLock({
+    required UniqueKeyLockSpec? nextLock,
+    required UniqueKeyLockSpec? previousLock,
+    required void Function(Transaction tx, FirebaseFirestore db) writeEntities,
+  }) async {
+    final db = _db;
+    if (!useFirestore || db == null) {
+      return null;
+    }
+    try {
+      await db.runTransaction((tx) async {
+        DocumentSnapshot<Map<String, dynamic>>? nextSnap;
+        DocumentSnapshot<Map<String, dynamic>>? prevSnap;
+
+        if (nextLock != null) {
+          nextSnap = await tx.get(
+            db.collection('unique_keys').doc(nextLock.keyId),
+          );
+        }
+        if (previousLock != null &&
+            previousLock.keyId != nextLock?.keyId) {
+          prevSnap = await tx.get(
+            db.collection('unique_keys').doc(previousLock.keyId),
+          );
+        }
+
+        if (nextLock != null && nextSnap != null && nextSnap.exists) {
+          final data = nextSnap.data() ?? const <String, dynamic>{};
+          final ownerId = data['entityId'] as String?;
+          if (ownerId != null && ownerId != nextLock.entityId) {
+            final isArch = data['archived'] as bool? ?? false;
+            final ownerLabel =
+                (data['ownerLabel'] as String?) ?? ownerId;
+            final display =
+                (data['displayValue'] as String?) ?? nextLock.displayValue;
+            throw DuplicateRecordException(
+              UniqueConflict(
+                keyId: nextLock.keyId,
+                entityType: nextLock.entityType,
+                conflictingEntityId: ownerId,
+                ownerLabel: ownerLabel,
+                displayValue: display,
+                isArchived: isArch,
+                message: isArch
+                    ? '"$display" is held in the archive by $ownerLabel. Restore the archived record instead.'
+                    : '"$display" is already registered to $ownerLabel on another session.',
+              ),
+            );
+          }
+        }
+
+        final ts = _nowIso();
+        if (prevSnap != null &&
+            prevSnap.exists &&
+            prevSnap.data()?['entityId'] == previousLock!.entityId) {
+          tx.delete(prevSnap.reference);
+        }
+        if (nextLock != null) {
+          tx.set(
+            db.collection('unique_keys').doc(nextLock.keyId),
+            nextLock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+          );
+        }
+        writeEntities(tx, db);
+      });
+      if (mounted && _streamErrors.isEmpty && state.syncError != null) {
+        state = state.copyWith(clearSyncError: true);
+      }
+      return null;
+    } on DuplicateRecordException catch (dup) {
+      return dup.conflict;
+    } catch (err) {
+      final msg = _friendlyFirestoreError(err);
+      if (mounted) {
+        state = state.copyWith(syncError: msg);
+      }
+      throw StateError(msg);
+    }
+  }
+
+  /// Queries remote `unique_keys` in chunks of 30 document IDs before bulk
+  /// batch commits so cross-device conflicts abort cleanly without partial writes.
+  Future<void> _verifyBatchUniqueLocks(
+    FirebaseFirestore db,
+    List<UniqueKeyLockSpec> specs,
+  ) async {
+    if (specs.isEmpty) return;
+    final byKey = {for (final s in specs) s.keyId: s};
+    final keyIds = byKey.keys.toList();
+    for (var i = 0; i < keyIds.length; i += 30) {
+      final end = (i + 30) > keyIds.length ? keyIds.length : i + 30;
+      final chunk = keyIds.sublist(i, end);
+      final snap = await db
+          .collection('unique_keys')
+          .where(FieldPath.documentId, whereIn: chunk)
+          .get();
+      for (final doc in snap.docs) {
+        final spec = byKey[doc.id];
+        if (spec == null) continue;
+        final data = doc.data();
+        final ownerId = data['entityId'] as String?;
+        if (ownerId != null && ownerId != spec.entityId) {
+          final isArch = data['archived'] as bool? ?? false;
+          final ownerLabel = (data['ownerLabel'] as String?) ?? ownerId;
+          final display = (data['displayValue'] as String?) ?? spec.displayValue;
+          throw DuplicateRecordException(
+            UniqueConflict(
+              keyId: spec.keyId,
+              entityType: spec.entityType,
+              conflictingEntityId: ownerId,
+              ownerLabel: ownerLabel,
+              displayValue: display,
+              isArchived: isArch,
+              message: isArch
+                  ? 'Import blocked: "$display" is held in the archive by $ownerLabel.'
+                  : 'Import blocked: "$display" already belongs to $ownerLabel.',
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  /// Scans all loaded records, audits legacy duplicates, and backfills
+  /// canonical `unique_keys` entries in Firestore in chunked batches.
+  Future<SchoolIntegrityReport> syncWorkspaceUniquenessLocks({
+    bool writeLocksToFirestore = true,
+  }) async {
+    final report = UniquenessRegistry.auditWorkspace(state);
+    if (writeLocksToFirestore &&
+        useFirestore &&
+        _db != null &&
+        report.expectedLocks.isNotEmpty) {
+      final ts = _nowIso();
+      await _writeFirestore((db) async {
+        const chunkSize = 350;
+        for (var i = 0; i < report.expectedLocks.length; i += chunkSize) {
+          final end = (i + chunkSize) > report.expectedLocks.length
+              ? report.expectedLocks.length
+              : i + chunkSize;
+          final batch = db.batch();
+          for (var j = i; j < end; j++) {
+            final spec = report.expectedLocks[j];
+            batch.set(
+              db.collection('unique_keys').doc(spec.keyId),
+              spec.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+            );
+          }
+          await batch.commit();
+        }
+      });
+      await _recordAudit(
+        action: 'audited',
+        entityType: 'unique_keys',
+        entityId: 'workspace_integrity',
+        targetLabel: 'School uniqueness lock index',
+        detail:
+            'Indexed ${report.expectedLocks.length} unique keys across ${report.checkedRecordsCount} records (${report.duplicateGroups.length} duplicate group(s) flagged)',
+      );
+    }
+    return report;
   }
 
   void _enqueueFirestoreWrite(
@@ -845,6 +1019,23 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _optionalCatalogDocs(
+    Query<Map<String, dynamic>> query,
+    String collectionLabel,
+    List<String> permissionWarnings,
+  ) async {
+    try {
+      final snap = await query.get();
+      return snap.docs;
+    } on FirebaseException catch (err) {
+      if (err.code == 'permission-denied') {
+        permissionWarnings.add(collectionLabel);
+        return const [];
+      }
+      rethrow;
+    }
+  }
+
   /// Loads only shared lightweight catalogs once per session (unless [forceRefresh]).
   Future<void> ensureCatalogLoaded({bool forceRefresh = false}) {
     return _loadScope(
@@ -852,7 +1043,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       forceRefresh: forceRefresh,
       loader: (db) async {
         final targetYear = normalizeAcademicYear(state.activeAcademicYear);
-        final snaps = await Future.wait([
+        final deniedOptional = <String>[];
+        final coreFuture = Future.wait([
           db.collection('subjects').get(),
           db.collection('classrooms').get(),
           db.collection('teachers').get(),
@@ -861,11 +1053,30 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           db.collection('page_widgets').get(),
           db.collection('schedule_days').get(),
           db.collection('school_events').get(),
-          db.collection('academic_years').get(),
-          db.collection('events_by_year').doc(targetYear).collection('entries').get(),
-          db.collection('learning_resources').get(),
-          db.collection('assessment_methods').get(),
         ]);
+        final optionalFutures = await Future.wait([
+          _optionalCatalogDocs(
+            db.collection('academic_years'),
+            'academic_years',
+            deniedOptional,
+          ),
+          _optionalCatalogDocs(
+            db.collection('events_by_year').doc(targetYear).collection('entries'),
+            'events_by_year/$targetYear/entries',
+            deniedOptional,
+          ),
+          _optionalCatalogDocs(
+            db.collection('learning_resources'),
+            'learning_resources',
+            deniedOptional,
+          ),
+          _optionalCatalogDocs(
+            db.collection('assessment_methods'),
+            'assessment_methods',
+            deniedOptional,
+          ),
+        ]);
+        final snaps = await coreFuture;
         if (!mounted) return;
 
         final subjects = snaps[0]
@@ -904,21 +1115,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             .docs
             .map((d) => SchoolEventEntity.fromMap(d.id, d.data()))
             .toList();
-        final fetchedYears = snaps[8]
-            .docs
+        final fetchedYears = optionalFutures[0]
             .map((d) => AcademicYearEntity.fromMap(d.id, d.data()))
             .toList();
-        final yearEvents = snaps[9].docs.map((d) {
+        final yearEvents = optionalFutures[1].map((d) {
           final e = SchoolEventEntity.fromMap(d.id, d.data());
           return e.academicYear == null ? e.copyWith(academicYear: targetYear) : e;
         }).toList();
-        final resources = snaps[10]
-            .docs
+        final resources = optionalFutures[2]
             .map((d) => LearningResourceEntity.fromMap(d.id, d.data()))
             .toList()
           ..sort((a, b) => a.code.compareTo(b.code));
-        final methods = snaps[11]
-            .docs
+        final methods = optionalFutures[3]
             .map((d) => AssessmentMethodEntity.fromMap(d.id, d.data()))
             .toList()
           ..sort((a, b) => a.code.compareTo(b.code));
@@ -961,6 +1169,15 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
               ? initialSchoolEcsState.assessmentMethods
               : methods,
         );
+        if (deniedOptional.isNotEmpty) {
+          final projectId = db.app.options.projectId;
+          throw FirebaseException(
+            plugin: 'cloud_firestore',
+            code: 'permission-denied',
+            message:
+                'Missing live Firestore rules for ${deniedOptional.join(', ')} on project "$projectId". Run firebase deploy --only firestore:rules.',
+          );
+        }
       },
     );
   }
@@ -2511,7 +2728,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     return generated.length;
   }
 
-  Future<void> addSchemeStrand(SchemeStrandEntity strand) async {
+  Future<UniqueConflict?> addSchemeStrand(SchemeStrandEntity strand) async {
     final targetYear = _resolveYear(explicitYear: strand.academicYear);
     final resolvedGrade =
         strand.gradeLevel ?? _gradeForClassroom(strand.classroomId);
@@ -2519,20 +2736,45 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
     );
+    final localConflict = UniquenessRegistry.checkSchemeStrand(
+      state,
+      academicYear: targetYear,
+      classroomId: enriched.classroomId,
+      subjectId: enriched.subjectId,
+      code: enriched.code,
+      gradeLevel: resolvedGrade,
+      ignoreStrandId: enriched.id,
+    );
+    if (localConflict != null) {
+      return localConflict;
+    }
+    final lockSpec = UniquenessRegistry.schemeStrandSpec(
+      enriched,
+      classrooms: state.classrooms,
+    );
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: lockSpec,
+      previousLock: null,
+      writeEntities: (tx, db) {
+        tx.set(
+          db.collection('schemes_by_year').doc(targetYear),
+          _yearDocPayload(targetYear),
+          SetOptions(merge: true),
+        );
+        tx.set(
+          db
+              .collection('schemes_by_year')
+              .doc(targetYear)
+              .collection('strands')
+              .doc(enriched.id),
+          enriched.toMap(),
+        );
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
     state = state.copyWith(strands: [...state.strands, enriched]);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      _touchYearDoc(batch, db, 'schemes_by_year', targetYear);
-      batch.set(
-        db
-            .collection('schemes_by_year')
-            .doc(targetYear)
-            .collection('strands')
-            .doc(enriched.id),
-        enriched.toMap(),
-      );
-      return batch.commit();
-    });
     final cls =
         state.classrooms.where((c) => c.id == enriched.classroomId).firstOrNull;
     await _recordAudit(
@@ -2546,9 +2788,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       classroomId: enriched.classroomId,
       teacherId: enriched.createdByTeacherId,
     );
+    return null;
   }
 
-  Future<void> updateSchemeStrand(SchemeStrandEntity updated) async {
+  Future<UniqueConflict?> updateSchemeStrand(SchemeStrandEntity updated) async {
     final existing =
         state.strands.where((s) => s.id == updated.id).firstOrNull;
     final oldYear = existing?.effectiveAcademicYear ??
@@ -2562,6 +2805,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
     );
+    final localConflict = UniquenessRegistry.checkSchemeStrand(
+      state,
+      academicYear: targetYear,
+      classroomId: enriched.classroomId,
+      subjectId: enriched.subjectId,
+      code: enriched.code,
+      gradeLevel: resolvedGrade,
+      ignoreStrandId: enriched.id,
+    );
+    if (localConflict != null) {
+      return localConflict;
+    }
     final childSubs = state.substrands
         .where((sub) => sub.strandId == enriched.id)
         .map((sub) => sub.copyWith(
@@ -2569,6 +2824,80 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
               gradeLevel: resolvedGrade,
             ))
         .toList();
+
+    final prevLock = existing == null
+        ? null
+        : UniquenessRegistry.schemeStrandSpec(
+            existing,
+            classrooms: state.classrooms,
+          );
+    final nextLock = UniquenessRegistry.schemeStrandSpec(
+      enriched,
+      classrooms: state.classrooms,
+    );
+    final ts = _nowIso();
+
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: nextLock,
+      previousLock: prevLock,
+      writeEntities: (tx, db) {
+        tx.set(
+          db.collection('schemes_by_year').doc(targetYear),
+          _yearDocPayload(targetYear),
+          SetOptions(merge: true),
+        );
+        tx.set(
+          db
+              .collection('schemes_by_year')
+              .doc(targetYear)
+              .collection('strands')
+              .doc(enriched.id),
+          enriched.toMap(),
+        );
+        for (final sub in childSubs) {
+          tx.set(
+            db
+                .collection('schemes_by_year')
+                .doc(targetYear)
+                .collection('substrands')
+                .doc(sub.id),
+            sub.toMap(),
+          );
+          final subLock = UniquenessRegistry.schemeSubstrandSpec(
+            sub,
+            parentStrand: enriched,
+            classrooms: state.classrooms,
+          );
+          if (subLock != null) {
+            tx.set(
+              db.collection('unique_keys').doc(subLock.keyId),
+              subLock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+            );
+          }
+          if (oldYear != targetYear) {
+            tx.delete(
+              db
+                  .collection('schemes_by_year')
+                  .doc(oldYear)
+                  .collection('substrands')
+                  .doc(sub.id),
+            );
+          }
+        }
+        if (oldYear != targetYear) {
+          tx.delete(
+            db
+                .collection('schemes_by_year')
+                .doc(oldYear)
+                .collection('strands')
+                .doc(enriched.id),
+          );
+        }
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
 
     final nextStrands = existing != null
         ? state.strands.map((s) => s.id == enriched.id ? enriched : s).toList()
@@ -2579,47 +2908,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         .toList();
 
     state = state.copyWith(strands: nextStrands, substrands: nextSubs);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      _touchYearDoc(batch, db, 'schemes_by_year', targetYear);
-      batch.set(
-        db
-            .collection('schemes_by_year')
-            .doc(targetYear)
-            .collection('strands')
-            .doc(enriched.id),
-        enriched.toMap(),
-      );
-      for (final sub in childSubs) {
-        batch.set(
-          db
-              .collection('schemes_by_year')
-              .doc(targetYear)
-              .collection('substrands')
-              .doc(sub.id),
-          sub.toMap(),
-        );
-        if (oldYear != targetYear) {
-          batch.delete(
-            db
-                .collection('schemes_by_year')
-                .doc(oldYear)
-                .collection('substrands')
-                .doc(sub.id),
-          );
-        }
-      }
-      if (oldYear != targetYear) {
-        batch.delete(
-          db
-              .collection('schemes_by_year')
-              .doc(oldYear)
-              .collection('strands')
-              .doc(enriched.id),
-        );
-      }
-      return batch.commit();
-    });
     final cls =
         state.classrooms.where((c) => c.id == enriched.classroomId).firstOrNull;
     await _recordAudit(
@@ -2633,6 +2921,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       classroomId: enriched.classroomId,
       teacherId: enriched.createdByTeacherId,
     );
+    return null;
   }
 
   Future<void> deleteSchemeStrand(
@@ -2643,9 +2932,24 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final targetYear = normalizeAcademicYear(
       academicYear ?? target?.effectiveAcademicYear ?? state.activeAcademicYear,
     );
-    final childIds = state.substrands
-        .where((sub) => sub.strandId == strandId)
-        .map((sub) => sub.id)
+    final childSubs =
+        state.substrands.where((sub) => sub.strandId == strandId).toList();
+    final childIds = childSubs.map((sub) => sub.id).toList();
+    final strandLock = target == null
+        ? null
+        : UniquenessRegistry.schemeStrandSpec(
+            target,
+            classrooms: state.classrooms,
+          );
+    final childLocks = childSubs
+        .map(
+          (sub) => UniquenessRegistry.schemeSubstrandSpec(
+            sub,
+            parentStrand: target,
+            classrooms: state.classrooms,
+          ),
+        )
+        .whereType<UniqueKeyLockSpec>()
         .toList();
 
     state = state.copyWith(
@@ -2662,6 +2966,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             .doc(strandId),
       );
       batch.delete(db.collection('scheme_strands').doc(strandId));
+      if (strandLock != null) {
+        batch.delete(db.collection('unique_keys').doc(strandLock.keyId));
+      }
       for (final subId in childIds) {
         batch.delete(
           db
@@ -2671,6 +2978,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
               .doc(subId),
         );
         batch.delete(db.collection('scheme_substrands').doc(subId));
+      }
+      for (final lock in childLocks) {
+        batch.delete(db.collection('unique_keys').doc(lock.keyId));
       }
       return batch.commit();
     });
@@ -2686,7 +2996,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
-  Future<void> addSchemeSubstrand(SchemeSubstrandEntity substrand) async {
+  Future<UniqueConflict?> addSchemeSubstrand(
+    SchemeSubstrandEntity substrand,
+  ) async {
     final strand =
         state.strands.where((s) => s.id == substrand.strandId).firstOrNull;
     final targetYear = _resolveYear(
@@ -2699,20 +3011,46 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
     );
+    final localConflict = UniquenessRegistry.checkSchemeSubstrand(
+      state,
+      academicYear: targetYear,
+      strandId: enriched.strandId,
+      subjectId: enriched.subjectId,
+      code: enriched.code,
+      gradeLevel: resolvedGrade,
+      ignoreSubstrandId: enriched.id,
+    );
+    if (localConflict != null) {
+      return localConflict;
+    }
+    final lockSpec = UniquenessRegistry.schemeSubstrandSpec(
+      enriched,
+      parentStrand: strand,
+      classrooms: state.classrooms,
+    );
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: lockSpec,
+      previousLock: null,
+      writeEntities: (tx, db) {
+        tx.set(
+          db.collection('schemes_by_year').doc(targetYear),
+          _yearDocPayload(targetYear),
+          SetOptions(merge: true),
+        );
+        tx.set(
+          db
+              .collection('schemes_by_year')
+              .doc(targetYear)
+              .collection('substrands')
+              .doc(enriched.id),
+          enriched.toMap(),
+        );
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
     state = state.copyWith(substrands: [...state.substrands, enriched]);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      _touchYearDoc(batch, db, 'schemes_by_year', targetYear);
-      batch.set(
-        db
-            .collection('schemes_by_year')
-            .doc(targetYear)
-            .collection('substrands')
-            .doc(enriched.id),
-        enriched.toMap(),
-      );
-      return batch.commit();
-    });
     final cls = strand == null
         ? null
         : state.classrooms.where((c) => c.id == strand.classroomId).firstOrNull;
@@ -2726,13 +3064,19 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       gradeLevel: resolvedGrade,
       classroomId: strand?.classroomId,
     );
+    return null;
   }
 
-  Future<void> updateSchemeSubstrand(SchemeSubstrandEntity updated) async {
+  Future<UniqueConflict?> updateSchemeSubstrand(
+    SchemeSubstrandEntity updated,
+  ) async {
     final existing =
         state.substrands.where((s) => s.id == updated.id).firstOrNull;
     final strand =
         state.strands.where((s) => s.id == updated.strandId).firstOrNull;
+    final oldStrand = existing == null
+        ? null
+        : state.strands.where((s) => s.id == existing.strandId).firstOrNull;
     final oldYear = existing?.effectiveAcademicYear ??
         strand?.effectiveAcademicYear ??
         state.activeAcademicYear;
@@ -2746,34 +3090,67 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
     );
+    final localConflict = UniquenessRegistry.checkSchemeSubstrand(
+      state,
+      academicYear: targetYear,
+      strandId: enriched.strandId,
+      subjectId: enriched.subjectId,
+      code: enriched.code,
+      gradeLevel: resolvedGrade,
+      ignoreSubstrandId: enriched.id,
+    );
+    if (localConflict != null) {
+      return localConflict;
+    }
+    final prevLock = existing == null
+        ? null
+        : UniquenessRegistry.schemeSubstrandSpec(
+            existing,
+            parentStrand: oldStrand ?? strand,
+            classrooms: state.classrooms,
+          );
+    final nextLock = UniquenessRegistry.schemeSubstrandSpec(
+      enriched,
+      parentStrand: strand,
+      classrooms: state.classrooms,
+    );
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: nextLock,
+      previousLock: prevLock,
+      writeEntities: (tx, db) {
+        tx.set(
+          db.collection('schemes_by_year').doc(targetYear),
+          _yearDocPayload(targetYear),
+          SetOptions(merge: true),
+        );
+        tx.set(
+          db
+              .collection('schemes_by_year')
+              .doc(targetYear)
+              .collection('substrands')
+              .doc(enriched.id),
+          enriched.toMap(),
+        );
+        if (oldYear != targetYear) {
+          tx.delete(
+            db
+                .collection('schemes_by_year')
+                .doc(oldYear)
+                .collection('substrands')
+                .doc(enriched.id),
+          );
+        }
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
     final nextSubs = existing != null
         ? state.substrands
             .map((s) => s.id == enriched.id ? enriched : s)
             .toList()
         : [...state.substrands, enriched];
     state = state.copyWith(substrands: nextSubs);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      _touchYearDoc(batch, db, 'schemes_by_year', targetYear);
-      batch.set(
-        db
-            .collection('schemes_by_year')
-            .doc(targetYear)
-            .collection('substrands')
-            .doc(enriched.id),
-        enriched.toMap(),
-      );
-      if (oldYear != targetYear) {
-        batch.delete(
-          db
-              .collection('schemes_by_year')
-              .doc(oldYear)
-              .collection('substrands')
-              .doc(enriched.id),
-        );
-      }
-      return batch.commit();
-    });
     await _recordAudit(
       action: 'updated',
       entityType: 'scheme_substrand',
@@ -2784,6 +3161,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       gradeLevel: resolvedGrade,
       classroomId: strand?.classroomId,
     );
+    return null;
   }
 
   Future<void> updateSubstrandResourcesAndMethods({
@@ -2842,7 +3220,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
-  Future<void> upsertLearningResource(LearningResourceEntity resource) async {
+  Future<UniqueConflict?> upsertLearningResource(
+    LearningResourceEntity resource,
+  ) async {
     final now = _nowIso();
     final normalizedCode = normalizeCatalogCode(resource.code);
     final enriched = resource.copyWith(
@@ -2852,7 +3232,35 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       updatedBy: _actorName,
       updatedAt: now,
     );
-    final exists = state.learningResources.any((r) => r.id == enriched.id);
+    final localConflict = UniquenessRegistry.checkLearningResource(
+      state,
+      enriched.code,
+      ignoreId: enriched.id,
+    );
+    if (localConflict != null) {
+      return localConflict;
+    }
+    final existing = state.learningResources
+        .where((r) => r.id == enriched.id)
+        .firstOrNull;
+    final prevLock = existing == null
+        ? null
+        : UniquenessRegistry.learningResourceSpec(existing);
+    final nextLock = UniquenessRegistry.learningResourceSpec(enriched);
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: nextLock,
+      previousLock: prevLock,
+      writeEntities: (tx, db) {
+        tx.set(
+          db.collection('learning_resources').doc(enriched.id),
+          enriched.toMap(),
+        );
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
+    final exists = existing != null;
     final next = exists
         ? state.learningResources
             .map((r) => r.id == enriched.id ? enriched : r)
@@ -2860,12 +3268,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         : [...state.learningResources, enriched]
       ..sort((a, b) => a.code.compareTo(b.code));
     state = state.copyWith(learningResources: next);
-    await _writeFirestore(
-      (db) => db
-          .collection('learning_resources')
-          .doc(enriched.id)
-          .set(enriched.toMap()),
-    );
     await _recordAudit(
       action: exists ? 'updated' : 'created',
       entityType: 'learning_resource',
@@ -2873,18 +3275,27 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       targetLabel: '${enriched.code}: ${enriched.name}',
       detail: 'Updated reusable learning resource catalog (${enriched.category})',
     );
+    return null;
   }
 
   Future<void> deleteLearningResource(String resourceId) async {
     final target =
         state.learningResources.where((r) => r.id == resourceId).firstOrNull;
+    final lock = target == null
+        ? null
+        : UniquenessRegistry.learningResourceSpec(target);
     state = state.copyWith(
       learningResources:
           state.learningResources.where((r) => r.id != resourceId).toList(),
     );
-    await _writeFirestore(
-      (db) => db.collection('learning_resources').doc(resourceId).delete(),
-    );
+    await _writeFirestore((db) {
+      final batch = db.batch();
+      batch.delete(db.collection('learning_resources').doc(resourceId));
+      if (lock != null) {
+        batch.delete(db.collection('unique_keys').doc(lock.keyId));
+      }
+      return batch.commit();
+    });
     await _recordAudit(
       action: 'deleted',
       entityType: 'learning_resource',
@@ -2894,7 +3305,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
-  Future<void> upsertAssessmentMethod(AssessmentMethodEntity method) async {
+  Future<UniqueConflict?> upsertAssessmentMethod(
+    AssessmentMethodEntity method,
+  ) async {
     final now = _nowIso();
     final normalizedCode = normalizeCatalogCode(method.code);
     final enriched = method.copyWith(
@@ -2904,7 +3317,35 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       updatedBy: _actorName,
       updatedAt: now,
     );
-    final exists = state.assessmentMethods.any((m) => m.id == enriched.id);
+    final localConflict = UniquenessRegistry.checkAssessmentMethod(
+      state,
+      enriched.code,
+      ignoreId: enriched.id,
+    );
+    if (localConflict != null) {
+      return localConflict;
+    }
+    final existing = state.assessmentMethods
+        .where((m) => m.id == enriched.id)
+        .firstOrNull;
+    final prevLock = existing == null
+        ? null
+        : UniquenessRegistry.assessmentMethodSpec(existing);
+    final nextLock = UniquenessRegistry.assessmentMethodSpec(enriched);
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: nextLock,
+      previousLock: prevLock,
+      writeEntities: (tx, db) {
+        tx.set(
+          db.collection('assessment_methods').doc(enriched.id),
+          enriched.toMap(),
+        );
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
+    final exists = existing != null;
     final next = exists
         ? state.assessmentMethods
             .map((m) => m.id == enriched.id ? enriched : m)
@@ -2912,12 +3353,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         : [...state.assessmentMethods, enriched]
       ..sort((a, b) => a.code.compareTo(b.code));
     state = state.copyWith(assessmentMethods: next);
-    await _writeFirestore(
-      (db) => db
-          .collection('assessment_methods')
-          .doc(enriched.id)
-          .set(enriched.toMap()),
-    );
     await _recordAudit(
       action: exists ? 'updated' : 'created',
       entityType: 'assessment_method',
@@ -2925,18 +3360,27 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       targetLabel: '${enriched.code}: ${enriched.name}',
       detail: 'Updated reusable assessment method catalog',
     );
+    return null;
   }
 
   Future<void> deleteAssessmentMethod(String methodId) async {
     final target =
         state.assessmentMethods.where((m) => m.id == methodId).firstOrNull;
+    final lock = target == null
+        ? null
+        : UniquenessRegistry.assessmentMethodSpec(target);
     state = state.copyWith(
       assessmentMethods:
           state.assessmentMethods.where((m) => m.id != methodId).toList(),
     );
-    await _writeFirestore(
-      (db) => db.collection('assessment_methods').doc(methodId).delete(),
-    );
+    await _writeFirestore((db) {
+      final batch = db.batch();
+      batch.delete(db.collection('assessment_methods').doc(methodId));
+      if (lock != null) {
+        batch.delete(db.collection('unique_keys').doc(lock.keyId));
+      }
+      return batch.commit();
+    });
     await _recordAudit(
       action: 'deleted',
       entityType: 'assessment_method',
@@ -2961,6 +3405,13 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           strand?.effectiveAcademicYear ??
           state.activeAcademicYear,
     );
+    final lock = target == null
+        ? null
+        : UniquenessRegistry.schemeSubstrandSpec(
+            target,
+            parentStrand: strand,
+            classrooms: state.classrooms,
+          );
     state = state.copyWith(
       substrands:
           state.substrands.where((s) => s.id != substrandId).toList(),
@@ -2975,6 +3426,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             .doc(substrandId),
       );
       batch.delete(db.collection('scheme_substrands').doc(substrandId));
+      if (lock != null) {
+        batch.delete(db.collection('unique_keys').doc(lock.keyId));
+      }
       return batch.commit();
     });
     await _recordAudit(
@@ -3009,10 +3463,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         gradeLevel: s.gradeLevel ?? _gradeForClassroom(s.classroomId),
       );
     }).toList();
-    final strandById = {for (final s in enrichedStrands) s.id: s};
+    final strandById = {
+      for (final s in state.strands) s.id: s,
+      for (final s in enrichedStrands) s.id: s,
+    };
     final enrichedSubs = substrands.map((sub) {
-      final parentStrand = strandById[sub.strandId] ??
-          state.strands.where((s) => s.id == sub.strandId).firstOrNull;
+      final parentStrand = strandById[sub.strandId];
       final yr = _resolveYear(
         explicitYear: sub.academicYear ?? parentStrand?.academicYear ?? defaultYear,
       );
@@ -3024,26 +3480,20 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       );
     }).toList();
 
-    final nextStrands = _mergeById(state.strands, enrichedStrands, (s) => s.id);
-    final nextSubstrands =
-        _mergeById(state.substrands, enrichedSubs, (s) => s.id);
-    final now = DateTime.now();
-    final touchedScopes = {
+    final lockSpecs = <UniqueKeyLockSpec>[
       for (final s in enrichedStrands)
-        _scopeKey('schemes', s.classroomId, s.effectiveAcademicYear),
-    };
+        ?UniquenessRegistry.schemeStrandSpec(s, classrooms: state.classrooms),
+      for (final sub in enrichedSubs)
+        ?UniquenessRegistry.schemeSubstrandSpec(
+          sub,
+          parentStrand: strandById[sub.strandId],
+          classrooms: state.classrooms,
+        ),
+    ];
 
-    state = state.copyWith(
-      strands: nextStrands,
-      substrands: nextSubstrands,
-      loadedScopes: {...state.loadedScopes, ...touchedScopes},
-      lastSyncByScope: {
-        ...state.lastSyncByScope,
-        for (final scope in touchedScopes) scope: now,
-      },
-    );
-
+    final ts = _nowIso();
     await _writeFirestore((db) async {
+      await _verifyBatchUniqueLocks(db, lockSpecs);
       final ops = <({DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data, bool merge})>[];
       final yearsTouched = <String>{};
       for (final s in enrichedStrands) {
@@ -3065,6 +3515,13 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
               .collection('substrands')
               .doc(sub.id),
           data: sub.toMap(),
+          merge: false,
+        ));
+      }
+      for (final spec in lockSpecs) {
+        ops.add((
+          ref: db.collection('unique_keys').doc(spec.keyId),
+          data: spec.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
           merge: false,
         ));
       }
@@ -3090,6 +3547,25 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         await batch.commit();
       }
     });
+
+    final nextStrands = _mergeById(state.strands, enrichedStrands, (s) => s.id);
+    final nextSubstrands =
+        _mergeById(state.substrands, enrichedSubs, (s) => s.id);
+    final now = DateTime.now();
+    final touchedScopes = {
+      for (final s in enrichedStrands)
+        _scopeKey('schemes', s.classroomId, s.effectiveAcademicYear),
+    };
+
+    state = state.copyWith(
+      strands: nextStrands,
+      substrands: nextSubstrands,
+      loadedScopes: {...state.loadedScopes, ...touchedScopes},
+      lastSyncByScope: {
+        ...state.lastSyncByScope,
+        for (final scope in touchedScopes) scope: now,
+      },
+    );
 
     final auditYear = enrichedStrands.isNotEmpty
         ? enrichedStrands.first.effectiveAcademicYear
@@ -3137,6 +3613,47 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       );
     }).toList();
 
+    final lockSpecs = [
+      for (final lp in enriched)
+        ?UniquenessRegistry.lessonPlanSpec(lp, classrooms: state.classrooms),
+    ];
+
+    await _writeFirestore((db) async {
+      await _verifyBatchUniqueLocks(db, lockSpecs);
+      final lockByPlanId = {for (final s in lockSpecs) s.entityId: s};
+      final yearsTouched = {
+        for (final p in enriched) p.effectiveAcademicYear,
+      };
+      const chunkSize = 160;
+      for (var i = 0; i < enriched.length; i += chunkSize) {
+        final chunk = enriched.skip(i).take(chunkSize);
+        final batch = db.batch();
+        if (i == 0) {
+          for (final yr in yearsTouched) {
+            _touchYearDoc(batch, db, 'lessons_by_year', yr);
+          }
+        }
+        for (final lp in chunk) {
+          batch.set(
+            db
+                .collection('lessons_by_year')
+                .doc(lp.effectiveAcademicYear)
+                .collection('entries')
+                .doc(lp.id),
+            lp.toMap(),
+          );
+          final lock = lockByPlanId[lp.id];
+          if (lock != null) {
+            batch.set(
+              db.collection('unique_keys').doc(lock.keyId),
+              lock.toFirestoreMap(updatedAt: nowIso, updatedBy: _actorName),
+            );
+          }
+        }
+        await batch.commit();
+      }
+    });
+
     final merged = _mergeById(
       state.lessonPlans,
       enriched,
@@ -3158,33 +3675,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         for (final scope in touchedScopes) scope: now,
       },
     );
-
-    await _writeFirestore((db) async {
-      final yearsTouched = {
-        for (final p in enriched) p.effectiveAcademicYear,
-      };
-      const chunkSize = 350;
-      for (var i = 0; i < enriched.length; i += chunkSize) {
-        final chunk = enriched.skip(i).take(chunkSize);
-        final batch = db.batch();
-        if (i == 0) {
-          for (final yr in yearsTouched) {
-            _touchYearDoc(batch, db, 'lessons_by_year', yr);
-          }
-        }
-        for (final lp in chunk) {
-          batch.set(
-            db
-                .collection('lessons_by_year')
-                .doc(lp.effectiveAcademicYear)
-                .collection('entries')
-                .doc(lp.id),
-            lp.toMap(),
-          );
-        }
-        await batch.commit();
-      }
-    });
 
     await _recordAudit(
       action: 'imported',
@@ -3616,7 +4106,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
-  Future<void> addLessonPlan(LessonPlanEntity plan) async {
+  Future<UniqueConflict?> addLessonPlan(LessonPlanEntity plan) async {
     final now = _nowIso();
     final targetYear = _resolveYear(
       explicitYear: plan.academicYear,
@@ -3636,6 +4126,14 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       updatedBy: _actorName,
       updatedAt: now,
     );
+    final localConflict = UniquenessRegistry.checkLessonPlan(
+      state,
+      enriched,
+      ignorePlanId: enriched.id,
+    );
+    if (localConflict != null) {
+      return localConflict;
+    }
     final slotId = (enriched.timetableSlotId?.trim().isNotEmpty ?? false)
         ? enriched.timetableSlotId
         : null;
@@ -3645,41 +4143,62 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       planId: enriched.id,
       slotId: slotId,
     );
+    final lockSpec = UniquenessRegistry.lessonPlanSpec(
+      enriched,
+      classrooms: state.classrooms,
+    );
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: lockSpec,
+      previousLock: null,
+      writeEntities: (tx, db) {
+        tx.set(
+          db.collection('lessons_by_year').doc(targetYear),
+          _yearDocPayload(targetYear),
+          SetOptions(merge: true),
+        );
+        for (final pid in synced.changedPlanIds) {
+          final item = synced.lessonPlans.firstWhere((e) => e.id == pid);
+          final yr = item.effectiveAcademicYear;
+          tx.set(
+            db.collection('lessons_by_year').doc(yr),
+            _yearDocPayload(yr),
+            SetOptions(merge: true),
+          );
+          tx.set(
+            db
+                .collection('lessons_by_year')
+                .doc(yr)
+                .collection('entries')
+                .doc(pid),
+            item.toMap(),
+          );
+        }
+        for (final sid in synced.changedSlotIds) {
+          final item = synced.timetableSlots.firstWhere((e) => e.id == sid);
+          final yr = item.effectiveAcademicYear;
+          tx.set(
+            db.collection('timetable_by_year').doc(yr),
+            _yearDocPayload(yr),
+            SetOptions(merge: true),
+          );
+          tx.set(
+            db
+                .collection('timetable_by_year')
+                .doc(yr)
+                .collection('entries')
+                .doc(sid),
+            item.toMap(),
+          );
+        }
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
     state = state.copyWith(
       lessonPlans: synced.lessonPlans,
       timetableSlots: synced.timetableSlots,
     );
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      _touchYearDoc(batch, db, 'lessons_by_year', targetYear);
-      for (final pid in synced.changedPlanIds) {
-        final item = synced.lessonPlans.firstWhere((e) => e.id == pid);
-        final yr = item.effectiveAcademicYear;
-        _touchYearDoc(batch, db, 'lessons_by_year', yr);
-        batch.set(
-          db
-              .collection('lessons_by_year')
-              .doc(yr)
-              .collection('entries')
-              .doc(pid),
-          item.toMap(),
-        );
-      }
-      for (final sid in synced.changedSlotIds) {
-        final item = synced.timetableSlots.firstWhere((e) => e.id == sid);
-        final yr = item.effectiveAcademicYear;
-        _touchYearDoc(batch, db, 'timetable_by_year', yr);
-        batch.set(
-          db
-              .collection('timetable_by_year')
-              .doc(yr)
-              .collection('entries')
-              .doc(sid),
-          item.toMap(),
-        );
-      }
-      return batch.commit();
-    });
     final teacher =
         state.teachers.where((t) => t.id == enriched.effectiveTeacherId).firstOrNull;
     final cls =
@@ -3695,9 +4214,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       classroomId: enriched.classroomId,
       teacherId: enriched.effectiveTeacherId,
     );
+    return null;
   }
 
-  Future<void> updateLessonPlan(LessonPlanEntity updated) async {
+  Future<UniqueConflict?> updateLessonPlan(LessonPlanEntity updated) async {
     final now = _nowIso();
     final existing =
         state.lessonPlans.where((lp) => lp.id == updated.id).firstOrNull;
@@ -3720,6 +4240,14 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       updatedBy: _actorName,
       updatedAt: now,
     );
+    final localConflict = UniquenessRegistry.checkLessonPlan(
+      state,
+      enriched,
+      ignorePlanId: enriched.id,
+    );
+    if (localConflict != null) {
+      return localConflict;
+    }
     final slotId = (enriched.timetableSlotId?.trim().isNotEmpty ?? false)
         ? enriched.timetableSlotId
         : null;
@@ -3732,57 +4260,87 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       planId: enriched.id,
       slotId: slotId,
     );
+    final prevLock = existing == null
+        ? null
+        : UniquenessRegistry.lessonPlanSpec(
+            existing,
+            classrooms: state.classrooms,
+          );
+    final nextLock = UniquenessRegistry.lessonPlanSpec(
+      enriched,
+      classrooms: state.classrooms,
+    );
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: nextLock,
+      previousLock: prevLock,
+      writeEntities: (tx, db) {
+        tx.set(
+          db.collection('lessons_by_year').doc(targetYear),
+          _yearDocPayload(targetYear),
+          SetOptions(merge: true),
+        );
+        if (!synced.changedPlanIds.contains(enriched.id)) {
+          tx.set(
+            db
+                .collection('lessons_by_year')
+                .doc(targetYear)
+                .collection('entries')
+                .doc(enriched.id),
+            enriched.toMap(),
+          );
+        }
+        if (oldYear != null && oldYear != targetYear) {
+          tx.delete(
+            db
+                .collection('lessons_by_year')
+                .doc(oldYear)
+                .collection('entries')
+                .doc(enriched.id),
+          );
+        }
+        for (final pid in synced.changedPlanIds) {
+          final item = synced.lessonPlans.firstWhere((e) => e.id == pid);
+          final yr = item.effectiveAcademicYear;
+          tx.set(
+            db.collection('lessons_by_year').doc(yr),
+            _yearDocPayload(yr),
+            SetOptions(merge: true),
+          );
+          tx.set(
+            db
+                .collection('lessons_by_year')
+                .doc(yr)
+                .collection('entries')
+                .doc(pid),
+            item.toMap(),
+          );
+        }
+        for (final sid in synced.changedSlotIds) {
+          final item = synced.timetableSlots.firstWhere((e) => e.id == sid);
+          final yr = item.effectiveAcademicYear;
+          tx.set(
+            db.collection('timetable_by_year').doc(yr),
+            _yearDocPayload(yr),
+            SetOptions(merge: true),
+          );
+          tx.set(
+            db
+                .collection('timetable_by_year')
+                .doc(yr)
+                .collection('entries')
+                .doc(sid),
+            item.toMap(),
+          );
+        }
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
     state = state.copyWith(
       lessonPlans: synced.lessonPlans,
       timetableSlots: synced.timetableSlots,
     );
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      _touchYearDoc(batch, db, 'lessons_by_year', targetYear);
-      batch.set(
-        db
-            .collection('lessons_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc(enriched.id),
-        enriched.toMap(),
-      );
-      if (oldYear != null && oldYear != targetYear) {
-        batch.delete(
-          db
-              .collection('lessons_by_year')
-              .doc(oldYear)
-              .collection('entries')
-              .doc(enriched.id),
-        );
-      }
-      for (final pid in synced.changedPlanIds) {
-        final item = synced.lessonPlans.firstWhere((e) => e.id == pid);
-        final yr = item.effectiveAcademicYear;
-        batch.set(
-          db
-              .collection('lessons_by_year')
-              .doc(yr)
-              .collection('entries')
-              .doc(pid),
-          item.toMap(),
-        );
-      }
-      for (final sid in synced.changedSlotIds) {
-        final item = synced.timetableSlots.firstWhere((e) => e.id == sid);
-        final yr = item.effectiveAcademicYear;
-        _touchYearDoc(batch, db, 'timetable_by_year', yr);
-        batch.set(
-          db
-              .collection('timetable_by_year')
-              .doc(yr)
-              .collection('entries')
-              .doc(sid),
-          item.toMap(),
-        );
-      }
-      return batch.commit();
-    });
     final teacher =
         state.teachers.where((t) => t.id == enriched.effectiveTeacherId).firstOrNull;
     final cls =
@@ -3798,6 +4356,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       classroomId: enriched.classroomId,
       teacherId: enriched.effectiveTeacherId,
     );
+    return null;
   }
 
   Future<void> deleteLessonPlan(String planId) async {
@@ -3805,6 +4364,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         state.lessonPlans.where((lp) => lp.id == planId).firstOrNull;
     final targetYear = target?.effectiveAcademicYear ??
         normalizeAcademicYear(state.activeAcademicYear);
+    final lockSpec = target == null
+        ? null
+        : UniquenessRegistry.lessonPlanSpec(
+            target,
+            classrooms: state.classrooms,
+          );
     final touchedSlots = <String>[];
     final nextSlots = state.timetableSlots.map((sl) {
       if (sl.lessonPlanId == planId) {
@@ -3828,6 +4393,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             .doc(planId),
       );
       batch.delete(db.collection('lesson_plans').doc(planId));
+      if (lockSpec != null) {
+        batch.delete(db.collection('unique_keys').doc(lockSpec.keyId));
+      }
       for (final sid in touchedSlots) {
         final item = nextSlots.firstWhere((e) => e.id == sid);
         final yr = item.effectiveAcademicYear;
@@ -4338,13 +4906,13 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     if (code.isEmpty) {
       return 'Day short code (e.g. Sat) is required.';
     }
-    final duplicate = state.scheduleDays.any(
-      (d) =>
-          d.id != candidate.id &&
-          d.code.trim().toLowerCase() == code.toLowerCase(),
+    final localConflict = UniquenessRegistry.checkScheduleDay(
+      state,
+      code,
+      ignoreDayId: candidate.id,
     );
-    if (duplicate) {
-      return 'Schedule day "$code" already exists.';
+    if (localConflict != null) {
+      return localConflict.message;
     }
 
     final existing =
@@ -4374,24 +4942,37 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           }).toList()
         : state.timetableSlots;
 
+    final prevLock = existing == null
+        ? null
+        : UniquenessRegistry.scheduleDaySpec(existing);
+    final nextLock = UniquenessRegistry.scheduleDaySpec(normalized);
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: nextLock,
+      previousLock: prevLock,
+      writeEntities: (tx, db) {
+        tx.set(db.collection('schedule_days').doc(normalized.id), normalized.toMap());
+        for (final s in updatedSlots) {
+          final yr = s.effectiveAcademicYear;
+          tx.set(
+            db.collection('timetable_by_year').doc(yr),
+            _yearDocPayload(yr),
+            SetOptions(merge: true),
+          );
+          tx.set(
+            db
+                .collection('timetable_by_year')
+                .doc(yr)
+                .collection('entries')
+                .doc(s.id),
+            s.toMap(),
+          );
+        }
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict.message;
+    }
     state = state.copyWith(scheduleDays: nextDays, timetableSlots: nextSlots);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.set(db.collection('schedule_days').doc(normalized.id), normalized.toMap());
-      for (final s in updatedSlots) {
-        final yr = s.effectiveAcademicYear;
-        _touchYearDoc(batch, db, 'timetable_by_year', yr);
-        batch.set(
-          db
-              .collection('timetable_by_year')
-              .doc(yr)
-              .collection('entries')
-              .doc(s.id),
-          s.toMap(),
-        );
-      }
-      return batch.commit();
-    });
     return null;
   }
 
@@ -4428,7 +5009,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     if (target == null) {
       return;
     }
-
+    final lock = UniquenessRegistry.scheduleDaySpec(target);
     final removedSlots = state.timetableSlots
         .where((s) => s.day == target.code)
         .toList();
@@ -4454,6 +5035,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     await _writeFirestore((db) {
       final batch = db.batch();
       batch.delete(db.collection('schedule_days').doc(dayId));
+      if (lock != null) {
+        batch.delete(db.collection('unique_keys').doc(lock.keyId));
+      }
       for (final slot in removedSlots) {
         batch.delete(
           db
@@ -4503,17 +5087,14 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         : extractStreamName(
             classroom.copyWith(name: resolvedName, gradeLevel: normalizedGrade),
           );
-    final duplicate = state.classrooms.where((c) {
-      if (c.id == classroom.id) return false;
-      if (normalizeGradeLevel(c.gradeLevel) != normalizedGrade) return false;
-      if (resolvedStream.isNotEmpty) {
-        return extractStreamName(c).toLowerCase() ==
-            resolvedStream.toLowerCase();
-      }
-      return c.name.trim().toLowerCase() == resolvedName.toLowerCase();
-    }).firstOrNull;
-    if (duplicate != null) {
-      return '$normalizedGrade already has stream "${resolvedStream.isNotEmpty ? resolvedStream : duplicate.name}". Choose another stream label.';
+    final localConflict = UniquenessRegistry.checkClassroom(
+      state,
+      gradeLevel: normalizedGrade,
+      streamOrName: resolvedStream.isNotEmpty ? resolvedStream : resolvedName,
+      ignoreClassroomId: classroom.id,
+    );
+    if (localConflict != null) {
+      return localConflict.message;
     }
 
     final now = _nowIso();
@@ -4525,14 +5106,11 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       updatedBy: _actorName,
       updatedAt: now,
     );
-    final exists = state.classrooms.any((c) => c.id == enriched.id);
-    final nextClasses = sortClassroomsByGrade(
-      exists
-          ? state.classrooms
-              .map((c) => c.id == enriched.id ? enriched : c)
-              .toList()
-          : [...state.classrooms, enriched],
-    );
+    final existing =
+        state.classrooms.where((c) => c.id == enriched.id).firstOrNull;
+    final prevLock =
+        existing == null ? null : UniquenessRegistry.classroomSpec(existing);
+    final nextLock = UniquenessRegistry.classroomSpec(enriched);
 
     final updatedDays = <ScheduleDayEntity>[];
     final nextDays = state.scheduleDays.map((d) {
@@ -4544,15 +5122,29 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       return d;
     }).toList();
 
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: nextLock,
+      previousLock: prevLock,
+      writeEntities: (tx, db) {
+        tx.set(db.collection('classrooms').doc(enriched.id), enriched.toMap());
+        for (final d in updatedDays) {
+          tx.set(db.collection('schedule_days').doc(d.id), d.toMap());
+        }
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict.message;
+    }
+
+    final exists = existing != null;
+    final nextClasses = sortClassroomsByGrade(
+      exists
+          ? state.classrooms
+              .map((c) => c.id == enriched.id ? enriched : c)
+              .toList()
+          : [...state.classrooms, enriched],
+    );
     state = state.copyWith(classrooms: nextClasses, scheduleDays: nextDays);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.set(db.collection('classrooms').doc(enriched.id), enriched.toMap());
-      for (final d in updatedDays) {
-        batch.set(db.collection('schedule_days').doc(d.id), d.toMap());
-      }
-      return batch.commit();
-    });
     final classTeacher = enriched.classTeacherId == null
         ? null
         : state.teachers
@@ -4797,14 +5389,36 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     });
   }
 
-  Future<void> registerDynamicField(DynamicFieldDefinition field) async {
-    state = state.copyWith(dynamicFields: [...state.dynamicFields, field]);
-    await _writeFirestore(
-      (db) => db.collection('component_schemas').doc(field.id).set(field.toMap()),
+  Future<UniqueConflict?> registerDynamicField(
+    DynamicFieldDefinition field,
+  ) async {
+    final localConflict = UniquenessRegistry.checkDynamicField(
+      state,
+      targetEntityType: field.targetEntityType,
+      key: field.key,
+      ignoreFieldId: field.id,
     );
+    if (localConflict != null) {
+      return localConflict;
+    }
+    final lockSpec = UniquenessRegistry.dynamicFieldSpec(field);
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: lockSpec,
+      previousLock: null,
+      writeEntities: (tx, db) {
+        tx.set(db.collection('component_schemas').doc(field.id), field.toMap());
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
+    state = state.copyWith(dynamicFields: [...state.dynamicFields, field]);
+    return null;
   }
 
-  Future<void> updateDynamicField(DynamicFieldDefinition updated) async {
+  Future<UniqueConflict?> updateDynamicField(
+    DynamicFieldDefinition updated,
+  ) async {
     final ensuredVisible = updated.visibleTo.contains(PortalRole.admin)
         ? updated.visibleTo
         : [PortalRole.admin, ...updated.visibleTo];
@@ -4815,47 +5429,109 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       visibleTo: ensuredVisible,
       editableBy: ensuredEditable,
     );
+    final localConflict = UniquenessRegistry.checkDynamicField(
+      state,
+      targetEntityType: normalized.targetEntityType,
+      key: normalized.key,
+      ignoreFieldId: normalized.id,
+    );
+    if (localConflict != null) {
+      return localConflict;
+    }
+    final existing =
+        state.dynamicFields.where((f) => f.id == normalized.id).firstOrNull;
+    final prevLock = existing == null
+        ? null
+        : UniquenessRegistry.dynamicFieldSpec(existing);
+    final nextLock = UniquenessRegistry.dynamicFieldSpec(normalized);
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: nextLock,
+      previousLock: prevLock,
+      writeEntities: (tx, db) {
+        tx.set(
+          db.collection('component_schemas').doc(normalized.id),
+          normalized.toMap(),
+        );
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
 
     state = state.copyWith(
       dynamicFields: state.dynamicFields
           .map((f) => f.id == normalized.id ? normalized : f)
           .toList(),
     );
-    await _writeFirestore(
-      (db) => db
-          .collection('component_schemas')
-          .doc(normalized.id)
-          .set(normalized.toMap()),
-    );
+    return null;
   }
 
   /// Safe soft-archive: keeps historical records able to render old field labels.
   Future<void> archiveDynamicField(String fieldId) async {
+    final existing =
+        state.dynamicFields.where((f) => f.id == fieldId).firstOrNull;
+    final lock = existing == null
+        ? null
+        : UniquenessRegistry.dynamicFieldSpec(existing.copyWith(archived: true));
+    final ts = _nowIso();
     state = state.copyWith(
       dynamicFields: state.dynamicFields
           .map((f) => f.id == fieldId ? f.copyWith(archived: true) : f)
           .toList(),
     );
-    await _writeFirestore(
-      (db) => db
-          .collection('component_schemas')
-          .doc(fieldId)
-          .update({'archived': true}),
-    );
+    await _writeFirestore((db) {
+      final batch = db.batch();
+      batch.update(
+        db.collection('component_schemas').doc(fieldId),
+        {'archived': true},
+      );
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
+      return batch.commit();
+    });
   }
 
-  Future<void> restoreDynamicField(String fieldId) async {
+  Future<UniqueConflict?> restoreDynamicField(String fieldId) async {
+    final existing =
+        state.dynamicFields.where((f) => f.id == fieldId).firstOrNull;
+    if (existing == null) return null;
+    final localConflict = UniquenessRegistry.checkDynamicField(
+      state,
+      targetEntityType: existing.targetEntityType,
+      key: existing.key,
+      ignoreFieldId: existing.id,
+    );
+    if (localConflict != null) {
+      return localConflict;
+    }
+    final lock = UniquenessRegistry.dynamicFieldSpec(
+      existing.copyWith(archived: false),
+    );
+    final ts = _nowIso();
     state = state.copyWith(
       dynamicFields: state.dynamicFields
           .map((f) => f.id == fieldId ? f.copyWith(archived: false) : f)
           .toList(),
     );
-    await _writeFirestore(
-      (db) => db
-          .collection('component_schemas')
-          .doc(fieldId)
-          .update({'archived': false}),
-    );
+    await _writeFirestore((db) {
+      final batch = db.batch();
+      batch.update(
+        db.collection('component_schemas').doc(fieldId),
+        {'archived': false},
+      );
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
+      return batch.commit();
+    });
+    return null;
   }
 
   Future<void> removeDynamicField(String fieldId) async {
@@ -4870,16 +5546,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     if (name.isEmpty) {
       return 'Location name is required.';
     }
-    final duplicate = state.locations.any(
-      (loc) =>
-          loc.id != location.id &&
-          loc.name.trim().toLowerCase() == name.toLowerCase(),
+    final localConflict = UniquenessRegistry.checkLocation(
+      state,
+      name,
+      ignoreLocationId: location.id,
     );
-    if (duplicate) {
-      return 'Location "$name" already exists.';
+    if (localConflict != null) {
+      return localConflict.message;
     }
     final now = _nowIso();
-    final exists = state.locations.any((loc) => loc.id == location.id);
+    final existing =
+        state.locations.where((loc) => loc.id == location.id).firstOrNull;
+    final exists = existing != null;
     final enriched = location.copyWith(
       name: name,
       zone: zone,
@@ -4887,6 +5565,20 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       updatedBy: _actorName,
       updatedAt: now,
     );
+    final prevLock =
+        existing == null ? null : UniquenessRegistry.locationSpec(existing);
+    final nextLock = UniquenessRegistry.locationSpec(enriched);
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: nextLock,
+      previousLock: prevLock,
+      writeEntities: (tx, db) {
+        tx.set(db.collection('locations').doc(enriched.id), enriched.toMap());
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict.message;
+    }
+
     final nextLocations = exists
         ? state.locations
             .map((loc) => loc.id == enriched.id ? enriched : loc)
@@ -4894,9 +5586,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         : [...state.locations, enriched];
 
     state = state.copyWith(locations: nextLocations);
-    await _writeFirestore(
-      (db) => db.collection('locations').doc(enriched.id).set(enriched.toMap()),
-    );
     await _recordAudit(
       action: exists ? 'updated' : 'created',
       entityType: 'location',
@@ -4919,15 +5608,17 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
     final cleanReason =
         reason.trim().isEmpty ? 'Archived by administrator' : reason.trim();
+    final ts = _nowIso();
     final archived = ArchivedRecord<LocationEntity>(
       id: existing.id,
       entity: existing,
-      archivedAt: _nowIso(),
+      archivedAt: ts,
       archivedBy: _actorName,
       archivedByUid: _actorId,
       archiveReason: cleanReason,
       sourceCollection: 'locations',
     );
+    final lock = UniquenessRegistry.locationSpec(existing, archived: true);
     final affectedLearners =
         state.learners.where((l) => l.locationId == locationId).toList();
     state = state.copyWith(
@@ -4950,6 +5641,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         archived.toArchiveMap((e) => e.toMap()),
       );
       batch.delete(db.collection('locations').doc(locationId));
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
       for (final learner in affectedLearners) {
         batch.update(
           db.collection('learners').doc(learner.id),
@@ -4967,12 +5664,23 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
-  Future<void> restoreLocation(String locationId) async {
+  Future<UniqueConflict?> restoreLocation(String locationId) async {
     final record =
         state.archivedLocations.where((a) => a.id == locationId).firstOrNull;
     if (record == null) {
-      return;
+      return null;
     }
+    final conflict = UniquenessRegistry.checkLocation(
+      state,
+      record.entity.name,
+      ignoreLocationId: locationId,
+    );
+    if (conflict != null) {
+      return conflict;
+    }
+    final lock =
+        UniquenessRegistry.locationSpec(record.entity, archived: false);
+    final ts = _nowIso();
     state = state.copyWith(
       archivedLocations:
           state.archivedLocations.where((a) => a.id != locationId).toList(),
@@ -4988,6 +5696,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         record.entity.toMap(),
       );
       batch.delete(db.collection('archived_locations').doc(locationId));
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
       return batch.commit();
     });
     await _recordAudit(
@@ -4997,6 +5711,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       targetLabel: record.entity.name,
       detail: 'Restored catchment zone from archived_locations',
     );
+    return null;
   }
 
   Future<void> deleteLocation(String locationId) =>
@@ -5120,15 +5835,35 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     });
   }
 
-  Future<void> upsertTeacher(TeacherEntity teacher) async {
-    final exists = state.teachers.any((t) => t.id == teacher.id);
+  Future<UniqueConflict?> upsertTeacher(TeacherEntity teacher) async {
+    final localConflict = UniquenessRegistry.checkTeacherEmail(
+      state,
+      teacher.email,
+      ignoreTeacherId: teacher.id,
+    );
+    if (localConflict != null) {
+      return localConflict;
+    }
+    final existing =
+        state.teachers.where((t) => t.id == teacher.id).firstOrNull;
+    final prevLock =
+        existing == null ? null : UniquenessRegistry.teacherEmailSpec(existing);
+    final nextLock = UniquenessRegistry.teacherEmailSpec(teacher);
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: nextLock,
+      previousLock: prevLock,
+      writeEntities: (tx, db) {
+        tx.set(db.collection('teachers').doc(teacher.id), teacher.toMap());
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
+    final exists = existing != null;
     final next = exists
         ? state.teachers.map((t) => t.id == teacher.id ? teacher : t).toList()
         : [...state.teachers, teacher];
     state = state.copyWith(teachers: next);
-    await _writeFirestore(
-      (db) => db.collection('teachers').doc(teacher.id).set(teacher.toMap()),
-    );
     await _recordAudit(
       action: exists ? 'updated' : 'created',
       entityType: 'teacher',
@@ -5136,6 +5871,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       targetLabel: teacher.name,
       detail: 'Email: ${teacher.email} · Subjects: ${teacher.subjectIds.join(', ')}',
     );
+    return null;
   }
 
   Future<void> archiveTeacher(
@@ -5148,15 +5884,17 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
     final cleanReason =
         reason.trim().isEmpty ? 'Archived by administrator' : reason.trim();
+    final ts = _nowIso();
     final archived = ArchivedRecord<TeacherEntity>(
       id: target.id,
       entity: target,
-      archivedAt: _nowIso(),
+      archivedAt: ts,
       archivedBy: _actorName,
       archivedByUid: _actorId,
       archiveReason: cleanReason,
       sourceCollection: 'teachers',
     );
+    final lock = UniquenessRegistry.teacherEmailSpec(target, archived: true);
     final affectedClassrooms =
         state.classrooms.where((c) => c.classTeacherId == teacherId).toList();
     final nextTeachers = state.teachers.where((t) => t.id != teacherId).toList();
@@ -5180,6 +5918,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         archived.toArchiveMap((e) => e.toMap()),
       );
       batch.delete(db.collection('teachers').doc(teacherId));
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
       for (final c in affectedClassrooms) {
         batch.set(
           db.collection('classrooms').doc(c.id),
@@ -5198,12 +5942,23 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
-  Future<void> restoreTeacher(String teacherId) async {
+  Future<UniqueConflict?> restoreTeacher(String teacherId) async {
     final record =
         state.archivedTeachers.where((a) => a.id == teacherId).firstOrNull;
     if (record == null) {
-      return;
+      return null;
     }
+    final conflict = UniquenessRegistry.checkTeacherEmail(
+      state,
+      record.entity.email,
+      ignoreTeacherId: teacherId,
+    );
+    if (conflict != null) {
+      return conflict;
+    }
+    final lock =
+        UniquenessRegistry.teacherEmailSpec(record.entity, archived: false);
+    final ts = _nowIso();
     state = state.copyWith(
       archivedTeachers:
           state.archivedTeachers.where((a) => a.id != teacherId).toList(),
@@ -5219,6 +5974,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         record.entity.toMap(),
       );
       batch.delete(db.collection('archived_teachers').doc(teacherId));
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
       return batch.commit();
     });
     await _recordAudit(
@@ -5229,20 +5990,48 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       detail: 'Restored faculty profile from archived_teachers',
       teacherId: teacherId,
     );
+    return null;
   }
 
   Future<void> deleteTeacher(String teacherId) =>
       archiveTeacher(teacherId, reason: 'Archived by administrator');
 
-  Future<void> upsertLearner(LearnerEntity learner) async {
-    final exists = state.learners.any((l) => l.id == learner.id);
+  Future<UniqueConflict?> upsertLearner(LearnerEntity learner) async {
+    final localConflict = UniquenessRegistry.checkLearnerAdm(
+      state,
+      learner.admissionNo,
+      ignoreLearnerId: learner.id,
+    );
+    if (localConflict != null) {
+      return localConflict;
+    }
+    final existing =
+        state.learners.where((l) => l.id == learner.id).firstOrNull;
+    final prevLock = existing == null
+        ? null
+        : UniquenessRegistry.learnerAdmSpec(
+            existing,
+            classrooms: state.classrooms,
+          );
+    final nextLock = UniquenessRegistry.learnerAdmSpec(
+      learner,
+      classrooms: state.classrooms,
+    );
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: nextLock,
+      previousLock: prevLock,
+      writeEntities: (tx, db) {
+        tx.set(db.collection('learners').doc(learner.id), learner.toMap());
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
+    final exists = existing != null;
     final next = exists
         ? state.learners.map((l) => l.id == learner.id ? learner : l).toList()
         : [learner, ...state.learners];
     state = state.copyWith(learners: next);
-    await _writeFirestore(
-      (db) => db.collection('learners').doc(learner.id).set(learner.toMap()),
-    );
     await _recordAudit(
       action: exists ? 'updated' : 'created',
       entityType: 'learner',
@@ -5252,12 +6041,69 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       classroomId: learner.classroomId,
       learnerId: learner.id,
     );
+    return null;
   }
 
   Future<int> upsertLearners(List<LearnerEntity> learners) async {
     if (learners.isEmpty) {
       return 0;
     }
+    final ts = _nowIso();
+    final lockSpecs = [
+      for (final l in learners)
+        ?UniquenessRegistry.learnerAdmSpec(
+          l,
+          classrooms: state.classrooms,
+        ),
+    ];
+    final existingById = {for (final l in state.learners) l.id: l};
+    final obsoleteLocks = <UniqueKeyLockSpec>[];
+    for (final l in learners) {
+      final old = existingById[l.id];
+      if (old != null) {
+        final oldSpec = UniquenessRegistry.learnerAdmSpec(
+          old,
+          classrooms: state.classrooms,
+        );
+        final newSpec = UniquenessRegistry.learnerAdmSpec(
+          l,
+          classrooms: state.classrooms,
+        );
+        if (oldSpec != null && oldSpec.keyId != newSpec?.keyId) {
+          obsoleteLocks.add(oldSpec);
+        }
+      }
+    }
+
+    await _writeFirestore((db) async {
+      await _verifyBatchUniqueLocks(db, lockSpecs);
+      final lockById = {for (final s in lockSpecs) s.entityId: s};
+      const chunkSize = 180;
+      for (var i = 0; i < learners.length; i += chunkSize) {
+        final chunk = learners.skip(i).take(chunkSize);
+        final batch = db.batch();
+        if (i == 0) {
+          for (final oldSpec in obsoleteLocks) {
+            batch.delete(db.collection('unique_keys').doc(oldSpec.keyId));
+          }
+        }
+        for (final learner in chunk) {
+          batch.set(
+            db.collection('learners').doc(learner.id),
+            learner.toMap(),
+          );
+          final lock = lockById[learner.id];
+          if (lock != null) {
+            batch.set(
+              db.collection('unique_keys').doc(lock.keyId),
+              lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+            );
+          }
+        }
+        await batch.commit();
+      }
+    });
+
     final byId = {for (final l in learners) l.id: l};
     final updatedExisting =
         state.learners.map((l) => byId[l.id] ?? l).toList();
@@ -5265,16 +6111,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final created =
         learners.where((l) => !existingIds.contains(l.id)).toList();
     state = state.copyWith(learners: [...created, ...updatedExisting]);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      for (final learner in learners) {
-        batch.set(
-          db.collection('learners').doc(learner.id),
-          learner.toMap(),
-        );
-      }
-      return batch.commit();
-    });
     await _recordAudit(
       action: 'imported',
       entityType: 'learner',
@@ -5296,14 +6132,20 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
     final cleanReason =
         reason.trim().isEmpty ? 'Archived by administrator' : reason.trim();
+    final ts = _nowIso();
     final archived = ArchivedRecord<LearnerEntity>(
       id: target.id,
       entity: target,
-      archivedAt: _nowIso(),
+      archivedAt: ts,
       archivedBy: _actorName,
       archivedByUid: _actorId,
       archiveReason: cleanReason,
       sourceCollection: 'learners',
+    );
+    final lock = UniquenessRegistry.learnerAdmSpec(
+      target,
+      archived: true,
+      classrooms: state.classrooms,
     );
     // Preserve linked historical assessments, diary entries, and attendance records.
     state = state.copyWith(
@@ -5320,6 +6162,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         archived.toArchiveMap((e) => e.toMap()),
       );
       batch.delete(db.collection('learners').doc(learnerId));
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
       return batch.commit();
     });
     await _recordAudit(
@@ -5333,12 +6181,26 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
-  Future<void> restoreLearner(String learnerId) async {
+  Future<UniqueConflict?> restoreLearner(String learnerId) async {
     final record =
         state.archivedLearners.where((a) => a.id == learnerId).firstOrNull;
     if (record == null) {
-      return;
+      return null;
     }
+    final conflict = UniquenessRegistry.checkLearnerAdm(
+      state,
+      record.entity.admissionNo,
+      ignoreLearnerId: learnerId,
+    );
+    if (conflict != null) {
+      return conflict;
+    }
+    final lock = UniquenessRegistry.learnerAdmSpec(
+      record.entity,
+      archived: false,
+      classrooms: state.classrooms,
+    );
+    final ts = _nowIso();
     state = state.copyWith(
       archivedLearners:
           state.archivedLearners.where((a) => a.id != learnerId).toList(),
@@ -5354,6 +6216,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         record.entity.toMap(),
       );
       batch.delete(db.collection('archived_learners').doc(learnerId));
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
       return batch.commit();
     });
     await _recordAudit(
@@ -5365,27 +6233,54 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       classroomId: record.entity.classroomId,
       learnerId: learnerId,
     );
+    return null;
   }
 
   Future<void> deleteLearner(String learnerId) =>
       archiveLearner(learnerId, reason: 'Archived by administrator');
 
-  Future<void> upsertSubject(SubjectEntity subject) async {
-    final exists = state.subjects.any((s) => s.id == subject.id);
-    final next = exists
-        ? state.subjects.map((s) => s.id == subject.id ? subject : s).toList()
-        : [...state.subjects, subject];
-    state = state.copyWith(subjects: next);
-    await _writeFirestore(
-      (db) => db.collection('subjects').doc(subject.id).set(subject.toMap()),
+  Future<UniqueConflict?> upsertSubject(SubjectEntity subject) async {
+    final normalized = SubjectEntity(
+      id: subject.id,
+      code: subject.code.trim().toUpperCase(),
+      name: subject.name.trim(),
     );
+    final localConflict = UniquenessRegistry.checkSubject(
+      state,
+      code: normalized.code,
+      ignoreSubjectId: normalized.id,
+    );
+    if (localConflict != null && !localConflict.isSecondaryWarning) {
+      return localConflict;
+    }
+    final existing =
+        state.subjects.where((s) => s.id == normalized.id).firstOrNull;
+    final prevLock =
+        existing == null ? null : UniquenessRegistry.subjectCodeSpec(existing);
+    final nextLock = UniquenessRegistry.subjectCodeSpec(normalized);
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: nextLock,
+      previousLock: prevLock,
+      writeEntities: (tx, db) {
+        tx.set(db.collection('subjects').doc(normalized.id), normalized.toMap());
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
+    final exists = existing != null;
+    final next = exists
+        ? state.subjects.map((s) => s.id == normalized.id ? normalized : s).toList()
+        : [...state.subjects, normalized];
+    state = state.copyWith(subjects: next);
     await _recordAudit(
       action: exists ? 'updated' : 'created',
       entityType: 'subject',
-      entityId: subject.id,
-      targetLabel: '${subject.code}: ${subject.name}',
+      entityId: normalized.id,
+      targetLabel: '${normalized.code}: ${normalized.name}',
       detail: 'Registered subject curriculum track',
     );
+    return null;
   }
 
   Future<void> archiveSubject(
@@ -5398,15 +6293,17 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
     final cleanReason =
         reason.trim().isEmpty ? 'Archived by administrator' : reason.trim();
+    final ts = _nowIso();
     final archived = ArchivedRecord<SubjectEntity>(
       id: target.id,
       entity: target,
-      archivedAt: _nowIso(),
+      archivedAt: ts,
       archivedBy: _actorName,
       archivedByUid: _actorId,
       archiveReason: cleanReason,
       sourceCollection: 'subjects',
     );
+    final lock = UniquenessRegistry.subjectCodeSpec(target, archived: true);
     state = state.copyWith(
       subjects: state.subjects.where((s) => s.id != subjectId).toList(),
       archivedSubjects: [
@@ -5421,6 +6318,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         archived.toArchiveMap((e) => e.toMap()),
       );
       batch.delete(db.collection('subjects').doc(subjectId));
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
       return batch.commit();
     });
     await _recordAudit(
@@ -5432,12 +6335,23 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
-  Future<void> restoreSubject(String subjectId) async {
+  Future<UniqueConflict?> restoreSubject(String subjectId) async {
     final record =
         state.archivedSubjects.where((a) => a.id == subjectId).firstOrNull;
     if (record == null) {
-      return;
+      return null;
     }
+    final conflict = UniquenessRegistry.checkSubject(
+      state,
+      code: record.entity.code,
+      ignoreSubjectId: subjectId,
+    );
+    if (conflict != null && !conflict.isSecondaryWarning) {
+      return conflict;
+    }
+    final lock =
+        UniquenessRegistry.subjectCodeSpec(record.entity, archived: false);
+    final ts = _nowIso();
     state = state.copyWith(
       archivedSubjects:
           state.archivedSubjects.where((a) => a.id != subjectId).toList(),
@@ -5453,6 +6367,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         record.entity.toMap(),
       );
       batch.delete(db.collection('archived_subjects').doc(subjectId));
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
       return batch.commit();
     });
     await _recordAudit(
@@ -5462,6 +6382,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       targetLabel: '${record.entity.code}: ${record.entity.name}',
       detail: 'Restored curriculum track from archived_subjects',
     );
+    return null;
   }
 
   Future<void> deleteSubject(String subjectId) =>
@@ -5478,15 +6399,17 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
     final cleanReason =
         reason.trim().isEmpty ? 'Archived by administrator' : reason.trim();
+    final ts = _nowIso();
     final archived = ArchivedRecord<ClassroomEntity>(
       id: target.id,
       entity: target,
-      archivedAt: _nowIso(),
+      archivedAt: ts,
       archivedBy: _actorName,
       archivedByUid: _actorId,
       archiveReason: cleanReason,
       sourceCollection: 'classrooms',
     );
+    final lock = UniquenessRegistry.classroomSpec(target, archived: true);
     state = state.copyWith(
       classrooms: state.classrooms.where((c) => c.id != classroomId).toList(),
       archivedClassrooms: [
@@ -5501,6 +6424,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         archived.toArchiveMap((e) => e.toMap()),
       );
       batch.delete(db.collection('classrooms').doc(classroomId));
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
       return batch.commit();
     });
     await _recordAudit(
@@ -5513,12 +6442,26 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
-  Future<void> restoreClassroom(String classroomId) async {
+  Future<UniqueConflict?> restoreClassroom(String classroomId) async {
     final record =
         state.archivedClassrooms.where((a) => a.id == classroomId).firstOrNull;
     if (record == null) {
-      return;
+      return null;
     }
+    final conflict = UniquenessRegistry.checkClassroom(
+      state,
+      gradeLevel: record.entity.gradeLevel,
+      streamOrName: extractStreamName(record.entity).isNotEmpty
+          ? extractStreamName(record.entity)
+          : record.entity.name,
+      ignoreClassroomId: classroomId,
+    );
+    if (conflict != null) {
+      return conflict;
+    }
+    final lock =
+        UniquenessRegistry.classroomSpec(record.entity, archived: false);
+    final ts = _nowIso();
     state = state.copyWith(
       archivedClassrooms:
           state.archivedClassrooms.where((a) => a.id != classroomId).toList(),
@@ -5534,6 +6477,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         record.entity.toMap(),
       );
       batch.delete(db.collection('archived_classrooms').doc(classroomId));
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
       return batch.commit();
     });
     await _recordAudit(
@@ -5544,6 +6493,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       detail: 'Restored classroom stream from archived_classrooms',
       classroomId: classroomId,
     );
+    return null;
   }
 
   Future<void> deleteClassroom(String classroomId) =>

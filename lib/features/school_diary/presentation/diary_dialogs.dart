@@ -4,7 +4,9 @@ import '../../../app/app_theme.dart';
 import '../../../core/ecs/dynamic_field_factory.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/unique_conflict_banner.dart';
 import '../domain/cbe_curriculum_reference.dart';
 import '../domain/diary_entry.dart';
 
@@ -494,6 +496,7 @@ Future<void> showAddDiaryFieldDialog({
   var fieldType = DynamicFieldType.text;
   var parentVisible = true;
   String? error;
+  UniqueConflict? serverConflict;
   var isSubmitting = false;
 
   await showDialog<void>(
@@ -501,6 +504,16 @@ Future<void> showAddDiaryFieldDialog({
     builder: (dialogCtx) {
       return StatefulBuilder(
         builder: (ctx, setState) {
+          final ecs = ref.read(schoolEcsProvider);
+          final candidateKey = slugifyFieldKey(labelCtrl.text);
+          final liveConflict = candidateKey.isEmpty
+              ? null
+              : UniquenessRegistry.checkDynamicField(
+                  ecs,
+                  targetEntityType: EntityType.diaryEntry,
+                  key: candidateKey,
+                );
+          final activeConflict = serverConflict ?? liveConflict;
           return AlertDialog(
             title: const Text('Add Custom Diary Field'),
             content: ConstrainedBox(
@@ -517,7 +530,57 @@ Future<void> showAddDiaryFieldDialog({
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
+                      onChanged: (_) {
+                        setState(() {
+                          serverConflict = null;
+                          error = null;
+                        });
+                      },
                     ),
+                    if (activeConflict != null) ...[
+                      const SizedBox(height: 10),
+                      UniqueConflictBanner(
+                        conflict: activeConflict,
+                        busy: isSubmitting,
+                        restoreLabel: 'Restore Archived Field',
+                        onRestoreArchived: activeConflict.isArchived
+                            ? () async {
+                                setState(() => isSubmitting = true);
+                                try {
+                                  final restoreConflict = await ref
+                                      .read(schoolEcsProvider.notifier)
+                                      .restoreDynamicField(
+                                        activeConflict.conflictingEntityId,
+                                      );
+                                  if (!dialogCtx.mounted) return;
+                                  if (restoreConflict != null) {
+                                    setState(() {
+                                      isSubmitting = false;
+                                      serverConflict = restoreConflict;
+                                    });
+                                    return;
+                                  }
+                                  Navigator.of(dialogCtx).pop();
+                                  if (context.mounted) {
+                                    showActionSnackBar(
+                                      context,
+                                      kind: ActionFeedbackKind.success,
+                                      message:
+                                          'Restored diary field "${activeConflict.ownerLabel}".',
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (dialogCtx.mounted) {
+                                    setState(() {
+                                      isSubmitting = false;
+                                      error = 'Failed to restore field: $e';
+                                    });
+                                  }
+                                }
+                              }
+                            : null,
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     DropdownButtonFormField<DynamicFieldType>(
                       key: ValueKey(('dd_50', fieldType)),
@@ -544,45 +607,60 @@ Future<void> showAddDiaryFieldDialog({
                         }
                       },
                     ),
-                  if (fieldType == DynamicFieldType.select) ...[
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: optsCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Options (comma-separated)',
-                        border: OutlineInputBorder(),
-                        isDense: true,
+                    if (fieldType == DynamicFieldType.select) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: optsCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Options (comma-separated)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
                       ),
+                    ],
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Visible in Parent Portal',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      value: parentVisible,
+                      onChanged: (v) =>
+                          setState(() => parentVisible = v ?? true),
                     ),
-                  ],
-                  const SizedBox(height: 8),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Visible in Parent Portal', style: TextStyle(fontSize: 13)),
-                    value: parentVisible,
-                    onChanged: (v) => setState(() => parentVisible = v ?? true),
-                  ),
-                  if (error != null)
-                    Text(
-                      error!,
-                      style: TextStyle(color: ctx.schola.danger, fontSize: 12),
-                    ),
+                    if (error != null)
+                      Text(
+                        error!,
+                        style: TextStyle(color: ctx.schola.danger, fontSize: 12),
+                      ),
                   ],
                 ),
               ),
             ),
             actions: [
               TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
+                onPressed:
+                    isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: isSubmitting
+                onPressed: (isSubmitting || activeConflict != null)
                     ? null
                     : () async {
                         final key = slugifyFieldKey(labelCtrl.text);
                         if (key.isEmpty) {
                           setState(() => error = 'Enter a valid field label.');
+                          return;
+                        }
+                        final currentEcs = ref.read(schoolEcsProvider);
+                        final check = UniquenessRegistry.checkDynamicField(
+                          currentEcs,
+                          targetEntityType: EntityType.diaryEntry,
+                          key: key,
+                        );
+                        if (check != null) {
+                          setState(() => serverConflict = check);
                           return;
                         }
                         setState(() {
@@ -591,7 +669,9 @@ Future<void> showAddDiaryFieldDialog({
                         });
                         try {
                           final fieldLabel = labelCtrl.text.trim();
-                          await ref.read(schoolEcsProvider.notifier).registerDynamicField(
+                          final conflict = await ref
+                              .read(schoolEcsProvider.notifier)
+                              .registerDynamicField(
                                 DynamicFieldDefinition(
                                   id: 'fld_${DateTime.now().millisecondsSinceEpoch}',
                                   targetEntityType: EntityType.diaryEntry,
@@ -606,15 +686,31 @@ Future<void> showAddDiaryFieldDialog({
                                           .toList()
                                       : const [],
                                   visibleTo: parentVisible
-                                      ? const [PortalRole.admin, PortalRole.teacher, PortalRole.parent]
-                                      : const [PortalRole.admin, PortalRole.teacher],
-                                  editableBy: const [PortalRole.admin, PortalRole.teacher],
+                                      ? const [
+                                          PortalRole.admin,
+                                          PortalRole.teacher,
+                                          PortalRole.parent,
+                                        ]
+                                      : const [
+                                          PortalRole.admin,
+                                          PortalRole.teacher,
+                                        ],
+                                  editableBy: const [
+                                    PortalRole.admin,
+                                    PortalRole.teacher,
+                                  ],
                                   description: 'Custom diary field',
                                 ),
                               );
-                          if (dialogCtx.mounted) {
-                            Navigator.of(dialogCtx).pop();
+                          if (!dialogCtx.mounted) return;
+                          if (conflict != null) {
+                            setState(() {
+                              isSubmitting = false;
+                              serverConflict = conflict;
+                            });
+                            return;
                           }
+                          Navigator.of(dialogCtx).pop();
                           if (context.mounted) {
                             showActionSnackBar(
                               context,
@@ -623,10 +719,12 @@ Future<void> showAddDiaryFieldDialog({
                             );
                           }
                         } catch (e) {
-                          setState(() {
-                            isSubmitting = false;
-                            error = 'Failed to add field: $e';
-                          });
+                          if (dialogCtx.mounted) {
+                            setState(() {
+                              isSubmitting = false;
+                              error = 'Failed to add field: $e';
+                            });
+                          }
                         }
                       },
                 child: Text(isSubmitting ? 'Saving...' : 'Register Field'),
