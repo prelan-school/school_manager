@@ -5,9 +5,7 @@ import '../../../app/router.dart';
 import '../../../core/ecs/academic_year.dart';
 import '../../../core/ecs/audit_log.dart';
 import '../../../core/ecs/ecs_providers.dart';
-import '../../../core/ecs/ecs_seed_data.dart';
 import '../../../core/ecs/school_entity.dart';
-import '../../../core/ecs/schola_ecs_repository.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/admin_ai_briefing_card.dart';
 import '../../../core/widgets/analytics_charts.dart';
@@ -74,7 +72,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Curriculum Coverage & Staff Attribution (${ecs.activeAcademicYear})',
+          title:
+              'Curriculum Coverage & Staff Attribution (${ecs.activeAcademicYear})',
           subtitle:
               'Monitor syllabus pacing across classrooms and educators, analyze mastery trends, and manage chronological audit records for ${ecs.activeAcademicYear}.',
           actions: [
@@ -110,7 +109,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                   child: ScholaKpiCard(
                     label: 'Overall Coverage',
                     value: '$avgCoverage%',
-                    subtitle: '${substrandReports.length} substrands tracked in ${ecs.activeAcademicYear}',
+                    subtitle:
+                        '${substrandReports.length} substrands tracked in ${ecs.activeAcademicYear}',
                     icon: Icons.pie_chart_outline,
                     accentColor: p.primary,
                     softBgColor: p.primarySoftBg,
@@ -532,7 +532,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 return r.substrand.code.toLowerCase().contains(q) ||
                     r.substrand.title.toLowerCase().contains(q) ||
                     (r.classroom?.name.toLowerCase().contains(q) ?? false) ||
-                    (r.classroom?.gradeLevel.toLowerCase().contains(q) ?? false);
+                    (r.classroom?.gradeLevel.toLowerCase().contains(q) ??
+                        false);
               }).toList();
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -615,7 +616,10 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                               child: ProgressBarChart(
                                 title:
                                     '${r.classroom?.name ?? 'Class'} · ${r.substrand.code}: ${r.substrand.title}',
-                                value: (r.coveragePercent / 100).clamp(0.0, 1.0),
+                                value: (r.coveragePercent / 100).clamp(
+                                  0.0,
+                                  1.0,
+                                ),
                                 label:
                                     '${r.coveragePercent}% (${r.deliveredLessons}/${r.targetLessons} lessons)',
                                 color: r.coveragePercent >= 100
@@ -687,14 +691,16 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
           builder: (ctx, constraints) {
             final isWide = constraints.maxWidth >= 820;
             final pie = MasteryBreakdownChart(
-              title: 'Assessment Mastery Distribution (${ecs.activeAcademicYear})',
+              title:
+                  'Assessment Mastery Distribution (${ecs.activeAcademicYear})',
               exceedingCount: exceeding,
               meetingCount: meeting,
               approachingCount: approaching,
               developingCount: developing,
             );
             final candle = ScoreCandlestickChart(
-              title: 'Subject Score Range & Progression (${ecs.activeAcademicYear})',
+              title:
+                  'Subject Score Range & Progression (${ecs.activeAcademicYear})',
               subtitle:
                   'Earliest to latest score progression and min-max range per subject.',
               candles: candles,
@@ -753,7 +759,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
       if (_auditGradeFilter == 'all') return true;
       return normalizeGradeLevel(c.gradeLevel) == _auditGradeFilter;
     }).toList();
-    final effectiveClassFilter = gradeClassrooms.any((c) => c.id == _auditClassroomFilter)
+    final effectiveClassFilter =
+        gradeClassrooms.any((c) => c.id == _auditClassroomFilter)
         ? _auditClassroomFilter
         : 'all';
 
@@ -764,7 +771,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
       final matchesGrade =
           _auditGradeFilter == 'all' || entryGrade == _auditGradeFilter;
       final matchesClassroom =
-          effectiveClassFilter == 'all' || entry.classroomId == effectiveClassFilter;
+          effectiveClassFilter == 'all' ||
+          entry.classroomId == effectiveClassFilter;
       final q = _auditQuery.trim().toLowerCase();
       final matchesQuery =
           q.isEmpty ||
@@ -857,13 +865,12 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 width: 170,
                 child: DropdownButtonFormField<String>(
                   key: ValueKey(('audit_yr', ecs.activeAcademicYear)),
-                  initialValue: years.any((y) => y.year == ecs.activeAcademicYear)
+                  initialValue:
+                      years.any((y) => y.year == ecs.activeAcademicYear)
                       ? ecs.activeAcademicYear
                       : null,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Academic Year',
-                  ),
+                  decoration: const InputDecoration(labelText: 'Academic Year'),
                   items: years
                       .map(
                         (y) => DropdownMenuItem<String>(
@@ -885,9 +892,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                   key: ValueKey(('audit_grade', _auditGradeFilter)),
                   initialValue: _auditGradeFilter,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Grade Segment',
-                  ),
+                  decoration: const InputDecoration(labelText: 'Grade Segment'),
                   items: [
                     const DropdownMenuItem<String>(
                       value: 'all',
@@ -913,7 +918,11 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
               SizedBox(
                 width: 210,
                 child: DropdownButtonFormField<String>(
-                  key: ValueKey(('audit_cls', effectiveClassFilter, _auditGradeFilter)),
+                  key: ValueKey((
+                    'audit_cls',
+                    effectiveClassFilter,
+                    _auditGradeFilter,
+                  )),
                   initialValue: effectiveClassFilter,
                   isExpanded: true,
                   decoration: const InputDecoration(
@@ -927,10 +936,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                     ...gradeClassrooms.map(
                       (c) => DropdownMenuItem<String>(
                         value: c.id,
-                        child: Text(
-                          c.name,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        child: Text(c.name, overflow: TextOverflow.ellipsis),
                       ),
                     ),
                   ],
@@ -972,7 +978,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
               title: 'No matching audit records in ${ecs.activeAcademicYear}',
               message:
                   'No recorded staff or guardian events match the active year, grade, role, and search filters.',
-              action: (_auditRoleFilter != 'all' ||
+              action:
+                  (_auditRoleFilter != 'all' ||
                       _auditGradeFilter != 'all' ||
                       effectiveClassFilter != 'all' ||
                       _auditQuery.trim().isNotEmpty)
@@ -1150,18 +1157,18 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
     final years = ecs.academicYears.isNotEmpty
         ? ecs.academicYears
         : defaultAcademicYears;
-    var selectedYear = existing?.effectiveAcademicYear ?? ecs.activeAcademicYear;
+    var selectedYear =
+        existing?.effectiveAcademicYear ?? ecs.activeAcademicYear;
     if (!years.any((y) => y.year == selectedYear)) {
       selectedYear = years.first.year;
     }
     String? selectedGrade = existing != null
         ? _effectiveAuditGrade(existing, ecs)
         : (_auditGradeFilter != 'all' ? _auditGradeFilter : null);
-    String? selectedClassroomId = existing?.classroomId ??
+    String? selectedClassroomId =
+        existing?.classroomId ??
         (_auditClassroomFilter != 'all' ? _auditClassroomFilter : null);
-    final labelCtrl = TextEditingController(
-      text: existing?.targetLabel ?? '',
-    );
+    final labelCtrl = TextEditingController(text: existing?.targetLabel ?? '');
     final detailCtrl = TextEditingController(text: existing?.detail ?? '');
     String? error;
     var isSaving = false;
@@ -1242,7 +1249,11 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String?>(
-                      key: ValueKey(('dlg_aud_cls', selectedClassroomId, selectedGrade)),
+                      key: ValueKey((
+                        'dlg_aud_cls',
+                        selectedClassroomId,
+                        selectedGrade,
+                      )),
                       initialValue: selectedClassroomId,
                       decoration: const InputDecoration(
                         labelText: 'Classroom Stream (Optional)',
@@ -1268,8 +1279,9 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                                     .where((c) => c.id == val)
                                     .firstOrNull;
                                 if (cls != null) {
-                                  selectedGrade =
-                                      normalizeGradeLevel(cls.gradeLevel);
+                                  selectedGrade = normalizeGradeLevel(
+                                    cls.gradeLevel,
+                                  );
                                 }
                               }
                             }),
@@ -1408,7 +1420,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
       showActionSnackBar(
         context,
         kind: ActionFeedbackKind.info,
-        message: 'Removed audit record from audits/${log.effectiveAcademicYear}.',
+        message:
+            'Removed audit record from audits/${log.effectiveAcademicYear}.',
       );
     } catch (e) {
       if (!context.mounted) return;
