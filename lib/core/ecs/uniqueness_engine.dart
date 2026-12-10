@@ -60,14 +60,16 @@ String _safeDocPart(String raw) {
 
 String _capKeyId(String raw) {
   if (raw.length <= 120) return raw;
-  // Deterministic 64-bit FNV-1a suffix so long titles still produce unique
-  // valid Firestore document IDs <= 128 chars.
-  var hash = 0xcbf29ce484222325;
-  for (final byte in raw.codeUnits) {
-    hash ^= byte;
-    hash = (hash * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+  // Deterministic dual 31-bit suffix (exact in both Dart VM and JS/Web)
+  // so long titles still produce unique Firestore document IDs <= 128 chars.
+  var h1 = 0x1234567;
+  var h2 = 0x7654321;
+  for (final unit in raw.codeUnits) {
+    h1 = ((h1 * 31) + unit) & 0x7FFFFFFF;
+    h2 = ((h2 * 131) + unit + 17) & 0x7FFFFFFF;
   }
-  final hex = hash.toRadixString(16).padLeft(16, '0');
+  final hex =
+      '${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}';
   return '${raw.substring(0, 100)}_$hex';
 }
 
