@@ -23,6 +23,7 @@ dependencies:
   fullscreen_window: ^1.2.2
   cupertino_icons:
 
+  cupertino_ui: any
 dev_dependencies:
   flutter_test:
     sdk: flutter

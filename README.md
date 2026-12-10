@@ -1,4 +1,4 @@
-# ScholaECS — Flutter Web & Firebase School Platform
+# Schola — Flutter Web & Firebase School Platform
 
 A loosely coupled Entity-Component-System (ECS) school platform with **Admin**, **Teacher**, and **Parent** portals built using Clean Architecture, Riverpod, Flutter Navigator 2.0, Firebase Auth (Email/Password + Google Sign-In), and Cloud Firestore (zero SQL anywhere).
 
