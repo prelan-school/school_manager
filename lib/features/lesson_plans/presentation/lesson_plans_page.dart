@@ -1365,7 +1365,6 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
         UniquenessRegistry.checkLessonPlan(
               currentState,
               plan.copyWith(
-                id: 'dup_probe',
                 title: copyTitle,
                 scheduledDate: targetDate,
               ),
