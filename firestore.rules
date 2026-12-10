@@ -616,5 +616,54 @@ service cloud.firestore {
         );
       }
     }
+
+    function isValidUniqueKeyDoc(data) {
+      return data.keys().hasAll([
+          'entityType', 'entityId', 'scopeKey', 'normalizedValue',
+          'displayValue', 'ownerLabel', 'archived'
+        ])
+        && data.keys().hasOnly([
+          'entityType', 'entityId', 'scopeKey', 'normalizedValue',
+          'displayValue', 'ownerLabel', 'archived', 'updatedAt', 'updatedBy'
+        ])
+        && data.entityType in [
+          'learner', 'subject', 'learning_resource', 'assessment_method',
+          'teacher', 'classroom', 'location', 'schedule_day',
+          'scheme_strand', 'scheme_substrand', 'lesson_plan', 'component_schema'
+        ]
+        && data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128
+        && data.scopeKey is string && data.scopeKey.size() > 0 && data.scopeKey.size() <= 200
+        && data.normalizedValue is string && data.normalizedValue.size() > 0 && data.normalizedValue.size() <= 300
+        && data.displayValue is string && data.displayValue.size() <= 300
+        && data.ownerLabel is string && data.ownerLabel.size() <= 300
+        && data.archived is bool
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64))
+        && (!('updatedBy' in data) || data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() <= 200));
+    }
+
+    function canManageUniqueKeyType(entityType) {
+      return (entityType in [
+        'learning_resource', 'assessment_method',
+        'scheme_strand', 'scheme_substrand', 'lesson_plan'
+      ])
+        ? isStaff()
+        : isAdmin();
+    }
+
+    // Atomic canonical uniqueness lock registry (prevents cross-device duplicate codes/ADM numbers)
+    match /unique_keys/{keyId} {
+      allow get, list: if isValidId(keyId) && signedIn();
+      allow create: if isValidId(keyId)
+        && isValidUniqueKeyDoc(incoming())
+        && canManageUniqueKeyType(incoming().entityType);
+      allow update: if isValidId(keyId)
+        && isValidUniqueKeyDoc(incoming())
+        && canManageUniqueKeyType(existing().entityType)
+        && canManageUniqueKeyType(incoming().entityType)
+        && incoming().entityType == existing().entityType
+        && incoming().entityId == existing().entityId;
+      allow delete: if isValidId(keyId)
+        && canManageUniqueKeyType(existing().entityType);
+    }
   }
 }

@@ -617,6 +617,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               SizedBox(width: 8),
 
               PopupMenuButton(
+                tooltip: 'settings',
+                icon: Icon(Icons.settings_outlined),
+                color: p.isDark ? Colors.black : Colors.white,
                 onSelected: (value) {
                   value.onSelected();
                 },
@@ -662,6 +665,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         ),
                       ),
                     ),
+                    PopupMenuDivider(),
                     PopupMenuItem<_MenuItem>(
                       value: firebaseReady && user != null && !user.isDemoMode
                           ? _MenuItem('Update Password', () {
@@ -688,6 +692,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         ],
                       ),
                     ),
+                    PopupMenuDivider(),
                     PopupMenuItem<_MenuItem>(
                       value: _MenuItem(
                         user != null ? _tr('Sign Out') : 'Sign In',
@@ -1717,6 +1722,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         ).reloadCurrentUser();
                         if (!context.mounted) return;
                         if (refreshed?.emailVerified ?? false) {
+                          ref.read(firebaseAuthSyncWarningProvider.notifier).state =
+                              null;
+                          ref.invalidate(currentUserProvider);
                           showActionSnackBar(
                             context,
                             kind: ActionFeedbackKind.success,
