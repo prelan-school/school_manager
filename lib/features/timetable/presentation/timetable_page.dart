@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../lesson_plans/domain/lesson_plan.dart';
 import '../domain/timetable_slot.dart';
@@ -961,6 +963,9 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                   flex: 1,
                                   child: TextField(
                                     controller: codeCtrl,
+                                    onChanged: (_) => setModalState(() {
+                                      error = null;
+                                    }),
                                     decoration: const InputDecoration(
                                       labelText: 'Code (e.g. Sat) *',
                                     ),
@@ -1050,6 +1055,21 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                 );
                               }).toList(),
                             ),
+                            if (UniquenessRegistry.checkScheduleDay(
+                                  ecs,
+                                  codeCtrl.text,
+                                  ignoreDayId: editingDayId,
+                                ) !=
+                                null) ...[
+                              const SizedBox(height: 8),
+                              UniqueConflictBanner(
+                                conflict: UniquenessRegistry.checkScheduleDay(
+                                  ecs,
+                                  codeCtrl.text,
+                                  ignoreDayId: editingDayId,
+                                )!,
+                              ),
+                            ],
                             if (error != null) ...[
                               const SizedBox(height: 8),
                               Text(
@@ -1067,7 +1087,14 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                               runSpacing: 8,
                               children: [
                                 FilledButton.icon(
-                                  onPressed: () async {
+                                  onPressed: UniquenessRegistry.checkScheduleDay(
+                                            ecs,
+                                            codeCtrl.text,
+                                            ignoreDayId: editingDayId,
+                                          ) !=
+                                          null
+                                      ? null
+                                      : () async {
                                     final code = codeCtrl.text.trim();
                                     final label = labelCtrl.text.trim();
                                     if (code.isEmpty || label.isEmpty) {

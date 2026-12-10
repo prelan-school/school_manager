@@ -4,9 +4,11 @@ import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/analytics_charts.dart';
 import '../../../core/widgets/archive_confirm_dialog.dart';
+import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../learners/domain/learner.dart';
 import '../../learners/domain/learner_longitudinal_system.dart';
 
@@ -52,6 +54,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
     final zoneCtrl = TextEditingController(text: existing?.zone ?? '');
     final notesCtrl = TextEditingController(text: existing?.notes ?? '');
     String? error;
+    UniqueConflict? serverConflict;
     var isSubmitting = false;
 
     await showDialog<void>(
@@ -59,6 +62,12 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final dp = ctx.schola;
+          final liveConflict = UniquenessRegistry.checkLocation(
+            ref.read(schoolEcsProvider),
+            nameCtrl.text,
+            ignoreLocationId: existing?.id,
+          );
+          final activeConflict = serverConflict ?? liveConflict;
           return AlertDialog(
             title: Text(
               existing == null ? 'Add Catchment / Bus Zone' : 'Edit Zone',
@@ -70,6 +79,10 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                 children: [
                   TextField(
                     controller: nameCtrl,
+                    onChanged: (_) => setModalState(() {
+                      serverConflict = null;
+                      error = null;
+                    }),
                     decoration: const InputDecoration(
                       labelText: 'Location Name * (e.g. Lavington)',
                     ),
@@ -89,6 +102,44 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                       labelText: 'Pickup / Drop-off Notes',
                     ),
                   ),
+                  if (activeConflict != null) ...[
+                    const SizedBox(height: 10),
+                    UniqueConflictBanner(
+                      conflict: activeConflict,
+                      busy: isSubmitting,
+                      restoreLabel: 'Restore Archived Zone',
+                      onRestoreArchived: activeConflict.isArchived
+                          ? () async {
+                              setModalState(() => isSubmitting = true);
+                              final restoreErr = await ref
+                                  .read(schoolEcsProvider.notifier)
+                                  .restoreLocation(
+                                    activeConflict.conflictingEntityId,
+                                  );
+                              if (restoreErr != null) {
+                                if (dialogCtx.mounted) {
+                                  setModalState(() {
+                                    isSubmitting = false;
+                                    serverConflict = restoreErr;
+                                  });
+                                }
+                                return;
+                              }
+                              if (dialogCtx.mounted) {
+                                Navigator.of(dialogCtx).pop();
+                              }
+                              if (mounted) {
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.success,
+                                  message:
+                                      'Restored ${activeConflict.ownerLabel} from archive.',
+                                );
+                              }
+                            }
+                          : null,
+                    ),
+                  ],
                   if (error != null) ...[
                     const SizedBox(height: 10),
                     Container(
@@ -123,7 +174,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: isSubmitting
+                onPressed: isSubmitting || liveConflict != null
                     ? null
                     : () async {
                         if (nameCtrl.text.trim().isEmpty) {
@@ -134,6 +185,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                         }
                         setModalState(() {
                           error = null;
+                          serverConflict = null;
                           isSubmitting = true;
                         });
                         final err = await ref

@@ -1717,6 +1717,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         ).reloadCurrentUser();
                         if (!context.mounted) return;
                         if (refreshed?.emailVerified ?? false) {
+                          ref.read(firebaseAuthSyncWarningProvider.notifier).state =
+                              null;
+                          ref.invalidate(currentUserProvider);
                           showActionSnackBar(
                             context,
                             kind: ActionFeedbackKind.success,

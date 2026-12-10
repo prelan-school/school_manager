@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../app/app_theme.dart';
+import '../ecs/csv_imports.dart';
 import '../platform/web_io.dart';
 import '../utils/csv_parse.dart';
 import 'action_feedback.dart';
@@ -29,6 +30,7 @@ class SpreadsheetPreviewSummary {
     required this.validCount,
     required this.errors,
     this.warnings = const [],
+    this.conflicts = const [],
     this.metrics = const [],
     this.sampleLines = const [],
   });
@@ -36,6 +38,7 @@ class SpreadsheetPreviewSummary {
   final int validCount;
   final List<String> errors;
   final List<String> warnings;
+  final List<ImportConflictItem> conflicts;
   final List<SpreadsheetMetric> metrics;
   final List<String> sampleLines;
 }
@@ -222,13 +225,31 @@ Future<void> showSpreadsheetImportDialog({
   String? prefilledTemplateCsv,
   String? prefilledTemplateFileName,
   String? normalizationNote,
-  required SpreadsheetPreviewSummary Function(String rawText) onPreview,
-  required Future<CsvImportOutcome> Function(String rawText) onImport,
+  bool supportsConflictResolution = false,
+  SpreadsheetPreviewSummary Function(String rawText)? onPreview,
+  Future<CsvImportOutcome> Function(String rawText)? onImport,
+  SpreadsheetPreviewSummary Function(
+    String rawText,
+    ImportConflictMode conflictMode,
+  )? onPreviewWithMode,
+  Future<CsvImportOutcome> Function(
+    String rawText,
+    ImportConflictMode conflictMode,
+  )? onImportWithMode,
 }) {
+  assert(
+    onPreview != null || onPreviewWithMode != null,
+    'Provide either onPreview or onPreviewWithMode',
+  );
+  assert(
+    onImport != null || onImportWithMode != null,
+    'Provide either onImport or onImportWithMode',
+  );
   final controller = TextEditingController();
   CsvImportOutcome? outcome;
   var busy = false;
   var showColumns = false;
+  var conflictMode = ImportConflictMode.skip;
 
   return showDialog<void>(
     context: context,
@@ -244,7 +265,11 @@ Future<void> showSpreadsheetImportDialog({
           ';' => 'Semicolon-separated (CSV)',
           _ => 'Comma-separated (CSV)',
         };
-        final preview = hasInput ? onPreview(rawText) : null;
+        final preview = hasInput
+            ? (onPreviewWithMode != null
+                ? onPreviewWithMode(rawText, conflictMode)
+                : onPreview!(rawText))
+            : null;
 
         (Color, Color, Color) metricColors(SpreadsheetMetricTone tone) {
           switch (tone) {
@@ -550,6 +575,123 @@ Future<void> showSpreadsheetImportDialog({
                               }).toList(),
                             ),
                           ],
+                          if (supportsConflictResolution &&
+                              preview.conflicts.any((c) => c.isOverwritable)) ...[
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Existing Record Handling',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                SegmentedButton<ImportConflictMode>(
+                                  showSelectedIcon: false,
+                                  segments: const [
+                                    ButtonSegment(
+                                      value: ImportConflictMode.skip,
+                                      label: Text('Skip Conflicts'),
+                                    ),
+                                    ButtonSegment(
+                                      value: ImportConflictMode.update,
+                                      label: Text('Update Existing'),
+                                    ),
+                                  ],
+                                  selected: {conflictMode},
+                                  onSelectionChanged: busy
+                                      ? null
+                                      : (sel) => setModalState(() {
+                                            conflictMode = sel.first;
+                                            outcome = null;
+                                          }),
+                                ),
+                              ],
+                            ),
+                          ],
+                          if (preview.conflicts.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: p.surface,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: p.border),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Conflict & Duplicate Check (${preview.conflicts.length})',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  for (final c in preview.conflicts.take(5))
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: Container(
+                                        padding: const EdgeInsets.only(left: 8),
+                                        decoration: BoxDecoration(
+                                          border: Border(
+                                            left: BorderSide(
+                                              width: 2.5,
+                                              color: c.kind ==
+                                                      ImportConflictKind
+                                                          .existingActive
+                                                  ? p.warning
+                                                  : p.danger,
+                                            ),
+                                          ),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Row ${c.rowNumber} · ${c.identifier} · ${c.kind == ImportConflictKind.existingArchived ? 'Archived Record' : (c.kind == ImportConflictKind.duplicateInFile ? 'Duplicate in File' : (conflictMode == ImportConflictMode.update ? 'Will Update Existing' : 'Will Skip Conflict'))}',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: c.kind ==
+                                                        ImportConflictKind
+                                                            .existingActive
+                                                    ? p.warning
+                                                    : p.danger,
+                                              ),
+                                            ),
+                                            Text(
+                                              'Incoming: ${c.incomingLabel} | Existing: ${c.existingLabel}',
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: p.textSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  if (preview.conflicts.length > 5)
+                                    Text(
+                                      '...and ${preview.conflicts.length - 5} more conflict(s).',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: p.textSecondary,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
                           if (preview.sampleLines.isNotEmpty) ...[
                             const SizedBox(height: 8),
                             Text(
@@ -682,7 +824,12 @@ Future<void> showSpreadsheetImportDialog({
                       setModalState(() => busy = true);
                       CsvImportOutcome result;
                       try {
-                        result = await onImport(controller.text);
+                        result = onImportWithMode != null
+                            ? await onImportWithMode(
+                                controller.text,
+                                conflictMode,
+                              )
+                            : await onImport!(controller.text);
                       } catch (e) {
                         result = CsvImportOutcome(0, ['Import failed: $e']);
                       }

@@ -4,11 +4,13 @@ import '../../../app/app_theme.dart';
 import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/analytics_charts.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
+import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../school_diary/presentation/diary_dialogs.dart';
 import '../../timetable/domain/timetable_slot.dart';
@@ -97,17 +99,20 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       prefilledTemplateFileName: 'lesson-plans-from-scheme.csv',
       normalizationNote:
           'learning_resources and assessment_methods accept comma-separated reusable codes (e.g. "LR-FRC, LR-PVG" and "OBS, ORL, WRT"). Blank instructional fields inherit automatically from the linked Scheme Substrand.',
-      onPreview: (rawText) {
+      supportsConflictResolution: true,
+      onPreviewWithMode: (rawText, mode) {
         final ecs = ref.read(schoolEcsProvider);
         final plan = planLessonPlanImport(
           ecs,
           rawText,
           defaultTeacherId: defaultTeacherId,
+          conflictMode: mode,
         );
         return SpreadsheetPreviewSummary(
           validCount: plan.plans.length,
           errors: plan.errors,
           warnings: plan.warnings,
+          conflicts: plan.conflicts,
           metrics: [
             SpreadsheetMetric(
               label: 'New Lessons',
@@ -119,6 +124,12 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
               value: '${plan.updatedPlansCount}',
               tone: SpreadsheetMetricTone.primary,
             ),
+            if (plan.skippedConflictsCount > 0)
+              SpreadsheetMetric(
+                label: 'Skipped Conflicts',
+                value: '${plan.skippedConflictsCount}',
+                tone: SpreadsheetMetricTone.warning,
+              ),
             SpreadsheetMetric(
               label: 'Auto-Inherited Fields',
               value: '${plan.inheritedFieldsCount}',
@@ -131,28 +142,34 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           ],
         );
       },
-      onImport: (rawText) async {
+      onImportWithMode: (rawText, mode) async {
         final ecs = ref.read(schoolEcsProvider);
         final plan = planLessonPlanImport(
           ecs,
           rawText,
           defaultTeacherId: defaultTeacherId,
+          conflictMode: mode,
         );
         if (plan.plans.isEmpty) {
           return CsvImportOutcome(0, plan.errors);
         }
-        final saved = await ref
-            .read(schoolEcsProvider.notifier)
-            .importLessonPlansBatch(plan.plans);
-        if (mounted) {
-          showActionSnackBar(
-            context,
-            kind: ActionFeedbackKind.success,
-            message:
-                'Imported $saved lesson plans (${plan.inheritedFieldsCount} fields inherited from Schemes).',
-          );
+        try {
+          final saved = await ref
+              .read(schoolEcsProvider.notifier)
+              .importLessonPlansBatch(plan.plans);
+          if (mounted) {
+            showActionSnackBar(
+              context,
+              kind: ActionFeedbackKind.success,
+              message: plan.skippedConflictsCount > 0
+                  ? 'Imported $saved lesson plans (${plan.skippedConflictsCount} existing plan(s) skipped).'
+                  : 'Imported $saved lesson plans (${plan.inheritedFieldsCount} fields inherited from Schemes).',
+            );
+          }
+          return CsvImportOutcome(saved, plan.errors);
+        } on DuplicateRecordException catch (dup) {
+          return CsvImportOutcome(0, [dup.conflict.message, ...plan.errors]);
         }
-        return CsvImportOutcome(saved, plan.errors);
       },
     );
   }
@@ -215,6 +232,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       text: existing?.assessmentActivity ?? '',
     );
     String? error;
+    UniqueConflict? serverConflict;
     var isSubmitting = false;
 
     await showDialog<void>(
@@ -259,6 +277,39 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                   !yearSlots.any((s) => s.id == slotId)) {
                 slotId = '';
               }
+
+              final candidateSub = availableSubstrands
+                  .where((s) => s.id == substrandId)
+                  .firstOrNull;
+              final previewDate = dateCtrl.text.trim().isEmpty
+                  ? '${liveEcs.activeAcademicYear}-11-26'
+                  : dateCtrl.text.trim();
+              final previewYear = RegExp(r'^\d{4}').hasMatch(previewDate)
+                  ? previewDate.substring(0, 4)
+                  : (existing?.effectiveAcademicYear ??
+                      liveEcs.activeAcademicYear);
+              final liveConflict = (candidateSub == null ||
+                      titleCtrl.text.trim().isEmpty)
+                  ? null
+                  : UniquenessRegistry.checkLessonPlan(
+                      liveEcs,
+                      LessonPlanEntity(
+                        id: existing?.id ?? 'preview_lp',
+                        teacherId: teacherId,
+                        classroomId: classroomId,
+                        subjectId: candidateSub.subjectId,
+                        strandId: candidateSub.strandId,
+                        substrandId: candidateSub.id,
+                        title: titleCtrl.text.trim(),
+                        scheduledDate: previewDate,
+                        lessonsDelivered: 0,
+                        status: status,
+                        reflectionNote: '',
+                        academicYear: previewYear,
+                      ),
+                      ignorePlanId: existing?.id,
+                    );
+              final activeConflict = serverConflict ?? liveConflict;
 
               return AlertDialog(
                 title: Text(
@@ -479,6 +530,10 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: titleCtrl,
+                      onChanged: (_) => setModalState(() {
+                        serverConflict = null;
+                        error = null;
+                      }),
                       decoration: const InputDecoration(
                         labelText: 'Lesson Focus Title *',
                       ),
@@ -594,6 +649,10 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: dateCtrl,
+                      onChanged: (_) => setModalState(() {
+                        serverConflict = null;
+                        error = null;
+                      }),
                       decoration: const InputDecoration(
                         labelText: 'Scheduled Date (YYYY-MM-DD)',
                       ),
@@ -698,6 +757,10 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                         const SizedBox(height: 8),
                       ],
                     ),
+                    if (activeConflict != null) ...[
+                      const SizedBox(height: 10),
+                      UniqueConflictBanner(conflict: activeConflict),
+                    ],
                     if (error != null) ...[
                       const SizedBox(height: 10),
                       Container(
@@ -728,7 +791,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: isSubmitting
+                onPressed: isSubmitting || liveConflict != null
                     ? null
                     : () async {
                         final cleanTitle = titleCtrl.text.trim();
@@ -748,6 +811,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                         setModalState(() {
                           isSubmitting = true;
                           error = null;
+                          serverConflict = null;
                         });
                         final sub = yearSubstrands.firstWhere((s) => s.id == substrandId);
                         final payload = LessonPlanEntity(
@@ -778,10 +842,17 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           academicYear:
                               existing?.effectiveAcademicYear ?? ecs.activeAcademicYear,
                         ).inheritMissingFromSubstrand(sub);
-                        if (existing == null) {
-                          await ref.read(schoolEcsProvider.notifier).addLessonPlan(payload);
-                        } else {
-                          await ref.read(schoolEcsProvider.notifier).updateLessonPlan(payload);
+                        final conflict = existing == null
+                            ? await ref.read(schoolEcsProvider.notifier).addLessonPlan(payload)
+                            : await ref.read(schoolEcsProvider.notifier).updateLessonPlan(payload);
+                        if (conflict != null) {
+                          if (dialogCtx.mounted) {
+                            setModalState(() {
+                              isSubmitting = false;
+                              serverConflict = conflict;
+                            });
+                          }
+                          return;
                         }
                         if (dialogCtx.mounted) {
                           Navigator.of(dialogCtx).pop();
@@ -1287,6 +1358,22 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
   }
 
   Future<void> _duplicateLessonPlan(LessonPlanEntity plan) async {
+    final currentState = ref.read(schoolEcsProvider);
+    final targetDate = DateTime.now().toIso8601String().substring(0, 10);
+    var copyTitle = 'Copy of ${plan.title}';
+    for (var n = 2;
+        UniquenessRegistry.checkLessonPlan(
+              currentState,
+              plan.copyWith(
+                id: 'dup_probe',
+                title: copyTitle,
+                scheduledDate: targetDate,
+              ),
+            ) !=
+            null;
+        n++) {
+      copyTitle = 'Copy $n of ${plan.title}';
+    }
     final duplicate = LessonPlanEntity(
       id: 'lp_${DateTime.now().millisecondsSinceEpoch}',
       teacherId: plan.teacherId,
@@ -1294,8 +1381,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       subjectId: plan.subjectId,
       strandId: plan.strandId,
       substrandId: plan.substrandId,
-      title: 'Copy of ${plan.title}',
-      scheduledDate: DateTime.now().toIso8601String().substring(0, 10),
+      title: copyTitle,
+      scheduledDate: targetDate,
       lessonsDelivered: 0,
       status: LessonStatus.planned,
       reflectionNote: plan.reflectionNote,
@@ -1309,14 +1396,23 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       assessmentActivity: plan.assessmentActivity,
       academicYear: plan.effectiveAcademicYear,
     );
-    await ref.read(schoolEcsProvider.notifier).addLessonPlan(duplicate);
+    final conflict =
+        await ref.read(schoolEcsProvider.notifier).addLessonPlan(duplicate);
     if (!mounted) {
+      return;
+    }
+    if (conflict != null) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message: conflict.message,
+      );
       return;
     }
     showActionSnackBar(
       context,
       kind: ActionFeedbackKind.success,
-      message: 'Duplicated lesson "${plan.title}".',
+      message: 'Duplicated lesson "$copyTitle".',
     );
   }
 
