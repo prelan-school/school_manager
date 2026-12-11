@@ -140,20 +140,20 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           const LinearProgressIndicator(minHeight: 3),
           const SizedBox(height: 10),
         ],
-        // 1. Dashboard Hero Banner
+        // 1. Dashboard Welcome Header
         Container(
-          padding: EdgeInsets.all(width >= 640 ? 26 : 18),
+          padding: EdgeInsets.all(width >= 640 ? 24 : 18),
           decoration: BoxDecoration(
-            color: p.heroBg,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: p.heroBorder),
+            color: p.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: p.border),
             boxShadow: p.isDark
                 ? null
-                : [
+                : const [
                     BoxShadow(
-                      color: const Color(0xFF1E3A8A).withValues(alpha: 0.12),
-                      blurRadius: 20,
-                      offset: const Offset(0, 6),
+                      color: Color(0x060F172A),
+                      blurRadius: 16,
+                      offset: Offset(0, 4),
                     ),
                   ],
           ),
@@ -168,35 +168,49 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          isParent
-                              ? 'Family & Guardian Portal'
-                              : (isAdmin
-                                    ? 'School Administration'
-                                    : 'Teacher Workspace'),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF93C5FD),
-                          ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.isDark
+                            ? const Color(0xFF1E1E22)
+                            : const Color(0xFFF1F3F5),
+                        borderRadius: BorderRadius.circular(9999),
+                        border: Border.all(
+                          color: p.isDark
+                              ? const Color(0xFF2E2E34)
+                              : const Color(0xFFE2E8F0),
                         ),
-                      ],
+                      ),
+                      child: Text(
+                        (isParent
+                                ? 'Family & Guardian Portal'
+                                : (isAdmin
+                                      ? 'School Administration'
+                                      : 'Teacher Workspace'))
+                            .toUpperCase(),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.6,
+                          color: p.isDark
+                              ? const Color(0xFFFAFAFA)
+                              : const Color(0xFF0F172A),
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Text(
                       isParent
                           ? 'Family Calendar & Child Updates'
                           : 'Today at School',
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.4,
-                        color: Colors.white,
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.8,
+                        color: p.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -206,9 +220,9 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                           : (isTeacher
                                 ? 'Your scheduled periods, registers to complete, and lesson plans ready to teach.'
                                 : 'Unresolved school tasks, daily attendance health, upcoming events, and curriculum pacing.'),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13.5,
-                        color: Color(0xFFCBD5E1),
+                        color: p.textSecondary,
                       ),
                     ),
                   ],
@@ -216,8 +230,9 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
               ),
               if (isAdmin || isTeacher)
                 Wrap(
-                  spacing: 8,
+                  spacing: 10,
                   runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     OutlinedButton.icon(
                       onPressed: isBusy
@@ -228,14 +243,6 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                             ),
                       icon: const Icon(Icons.download_outlined, size: 16),
                       label: const Text('Data Templates'),
-                      // style: OutlinedButton.styleFrom(
-                      //   foregroundColor: Colors.white,
-                      //   side: const BorderSide(color: Color(0x59FFFFFF)),
-                      //   padding: const EdgeInsets.symmetric(
-                      //     horizontal: 14,
-                      //     vertical: 11,
-                      //   ),
-                      // ),
                     ),
                     FilledButton.icon(
                       onPressed: isBusy
@@ -251,14 +258,6 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                       label: Text(
                         isTeacher ? 'Add Class Event' : 'Add Event / Holiday',
                       ),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: const Color(0xFF0F172A),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 11,
-                        ),
-                      ),
                     ),
                   ],
                 ),
@@ -272,14 +271,6 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   },
                   icon: const Icon(Icons.school_outlined, size: 16),
                   label: Text("Open ${linkedChildren.first.name}'s Details"),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: const Color(0xFF0F172A),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 11,
-                    ),
-                  ),
                 ),
             ],
           ),
@@ -1340,6 +1331,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                                             backgroundColor: const Color(
                                               0xFF047857,
                                             ),
+                                            foregroundColor: Colors.white,
                                           ),
                                           child: Text(
                                             isBusy
@@ -1400,16 +1392,16 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   '${linkedChildren.length} ${linkedChildren.length == 1 ? 'Child' : 'Children'}',
               subtitle: linkedChildren.map((c) => c.name).join(', '),
               icon: Icons.people_outline,
-              accentColor: p.primary,
-              softBgColor: p.primarySoftBg,
+              cardColor: p.isDark ? null : const Color(0xFF1D4ED8),
+              textColor: p.isDark ? null : Colors.white,
             ),
             ScholaKpiCard(
               label: 'School Events',
               value: '$totalEvents Dates',
               subtitle: 'School & class calendar',
               icon: Icons.calendar_month_outlined,
-              accentColor: p.indigo,
-              softBgColor: p.indigoSoftBg,
+              cardColor: p.isDark ? null : const Color(0xFFFEF08A),
+              textColor: p.isDark ? null : const Color(0xFF0F172A),
             ),
             ScholaKpiCard(
               label: 'Homework Diary',
@@ -1420,10 +1412,6 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   ? 'Tap Sign Off above'
                   : 'All homework signed',
               icon: Icons.menu_book_outlined,
-              accentColor: pendingSignOffs > 0 ? p.warning : p.success,
-              softBgColor: pendingSignOffs > 0
-                  ? p.warningSoftBg
-                  : p.successSoftBg,
               onTap: linkedChildren.isNotEmpty
                   ? () => PortalNavigator.go(
                       context,
@@ -1437,40 +1425,39 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
               subtitle:
                   '$childPresent of ${childAttendanceRecs.length} roll calls',
               icon: Icons.fact_check_outlined,
-              accentColor: p.success,
-              softBgColor: p.successSoftBg,
             ),
           ]
         : [
             ScholaKpiCard(
               label: 'Total Learners',
               value: '$totalLearners Enrolled',
+              subtitle: 'Active student registry',
               icon: Icons.people_outline,
-              accentColor: p.primary,
-              softBgColor: p.primarySoftBg,
+              cardColor: p.isDark ? null : const Color(0xFF1D4ED8),
+              textColor: p.isDark ? null : Colors.white,
               onTap: () => PortalNavigator.go(context, '/learners'),
             ),
             ScholaKpiCard(
               label: 'Active Classrooms',
               value: '$totalClassrooms Streams',
+              subtitle: 'Homerooms & grade levels',
               icon: Icons.class_outlined,
-              accentColor: p.success,
-              softBgColor: p.successSoftBg,
+              cardColor: p.isDark ? null : const Color(0xFFFEF08A),
+              textColor: p.isDark ? null : const Color(0xFF0F172A),
               onTap: () => PortalNavigator.go(context, '/classrooms'),
             ),
             ScholaKpiCard(
-              label: 'Faculty',
+              label: 'Faculty Staff',
               value: '$totalTeachers Teachers',
+              subtitle: 'Educators & department leads',
               icon: Icons.school_outlined,
-              accentColor: p.warning,
-              softBgColor: p.warningSoftBg,
+              onTap: () => PortalNavigator.go(context, '/classrooms'),
             ),
             ScholaKpiCard(
               label: 'Calendar Dates',
               value: '$totalEvents Events',
+              subtitle: 'Active term dates & holidays',
               icon: Icons.event_note_outlined,
-              accentColor: p.indigo,
-              softBgColor: p.indigoSoftBg,
             ),
           ];
 
@@ -1530,7 +1517,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
             subtitle: 'Weekly schedules & room conflicts',
             icon: Icons.schedule_outlined,
             accent: const Color(0xFF0891B2),
-            bg: p.isDark ? const Color(0xFF083344) : const Color(0xFFECFEFF),
+            bg: p.isDark ? p.surfaceMuted : const Color(0xFFECFEFF),
             route: '/timetable',
           ),
         ],
@@ -1551,7 +1538,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
             subtitle: 'Scheduled lesson notes & delivery',
             icon: Icons.edit_calendar_outlined,
             accent: const Color(0xFFDB2777),
-            bg: p.isDark ? const Color(0xFF500724) : const Color(0xFFFDF2F8),
+            bg: p.isDark ? p.surfaceMuted : const Color(0xFFFDF2F8),
             route: '/lessons',
           ),
           (
@@ -1581,7 +1568,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
               subtitle: 'Guardian households, zones & engagement',
               icon: Icons.family_restroom_outlined,
               accent: const Color(0xFF0284C7),
-              bg: p.isDark ? const Color(0xFF0C4A6E) : const Color(0xFFF0F9FF),
+              bg: p.isDark ? p.surfaceMuted : const Color(0xFFF0F9FF),
               route: '/parents',
             ),
             (
@@ -1589,7 +1576,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
               subtitle: 'Homeroom teachers, streams & analytics',
               icon: Icons.class_outlined,
               accent: const Color(0xFF0D9488),
-              bg: p.isDark ? const Color(0xFF134E4A) : const Color(0xFFF0FDFA),
+              bg: p.isDark ? p.surfaceMuted : const Color(0xFFF0FDFA),
               route: '/classrooms',
             ),
             (

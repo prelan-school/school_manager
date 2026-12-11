@@ -184,6 +184,7 @@ Future<String?> showProtectedArchiveDialog({
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFFB45309),
+                foregroundColor: Colors.white,
               ),
               onPressed: canArchive
                   ? () => Navigator.of(dialogCtx).pop(reasonCtrl.text.trim())
