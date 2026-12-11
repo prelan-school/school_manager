@@ -140,13 +140,22 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           const LinearProgressIndicator(minHeight: 3),
           const SizedBox(height: 10),
         ],
-        // 1. Dark Slate Hero (matches Web HomeDashboardModule hero)
+        // 1. Dashboard Hero Banner
         Container(
-          padding: EdgeInsets.all(width >= 640 ? 24 : 18),
+          padding: EdgeInsets.all(width >= 640 ? 26 : 18),
           decoration: BoxDecoration(
             color: p.heroBg,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(color: p.heroBorder),
+            boxShadow: p.isDark
+                ? null
+                : [
+                    BoxShadow(
+                      color: const Color(0xFF1E3A8A).withValues(alpha: 0.12),
+                      blurRadius: 20,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
           ),
           child: Wrap(
             alignment: WrapAlignment.spaceBetween,
