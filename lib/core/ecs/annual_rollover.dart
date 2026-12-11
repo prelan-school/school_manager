@@ -255,11 +255,10 @@ class AnnualRolloverPlanner {
     if (targetGradeClassrooms.length == 1) return targetGradeClassrooms.first;
 
     final srcStream = extractStreamName(sourceClassroom);
-    final srcKey = UniquenessRegistry.canonicalLabelKey(srcStream);
+    final srcKey = canonicalLabelKey(srcStream);
     for (final candidate in targetGradeClassrooms) {
       final candStream = extractStreamName(candidate);
-      if (UniquenessRegistry.canonicalLabelKey(candStream) == srcKey &&
-          srcKey.isNotEmpty) {
+      if (canonicalLabelKey(candStream) == srcKey && srcKey.isNotEmpty) {
         return candidate;
       }
     }
@@ -361,7 +360,7 @@ class AnnualRolloverPlanner {
       }
 
       final sourceGradeClasses = classroomsForGrade(currentGrade.label);
-      var targetGradeClasses = classroomsForGrade(nextGrade.label);
+      final targetGradeClasses = classroomsForGrade(nextGrade.label);
       var targetClass = _matchTargetClassroom(
         sourceClassroom: currentClass,
         sourceGradeClassrooms: sourceGradeClasses,
