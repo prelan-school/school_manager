@@ -652,7 +652,8 @@ service cloud.firestore {
 
     // Atomic canonical uniqueness lock registry (prevents cross-device duplicate codes/ADM numbers)
     match /unique_keys/{keyId} {
-      allow get, list: if isValidId(keyId) && signedIn();
+      allow get: if isValidId(keyId) && signedIn();
+      allow list: if signedIn();
       allow create: if isValidId(keyId)
         && isValidUniqueKeyDoc(incoming())
         && canManageUniqueKeyType(incoming().entityType);
@@ -661,7 +662,7 @@ service cloud.firestore {
         && canManageUniqueKeyType(existing().entityType)
         && canManageUniqueKeyType(incoming().entityType)
         && incoming().entityType == existing().entityType
-        && incoming().entityId == existing().entityId;
+        && (incoming().entityId == existing().entityId || isAdmin());
       allow delete: if isValidId(keyId)
         && canManageUniqueKeyType(existing().entityType);
     }
