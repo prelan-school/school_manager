@@ -784,7 +784,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                     ),
                                   ),
                                   content: Text(
-                                    'You can log back',
+                                    'You can Sign in anytime',
                                     style: TextStyle(
                                       fontWeight: FontWeight.w700,
                                     ),
