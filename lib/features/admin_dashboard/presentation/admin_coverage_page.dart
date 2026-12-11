@@ -9,6 +9,7 @@ import '../../../core/ecs/school_entity.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/admin_ai_briefing_card.dart';
 import '../../../core/widgets/analytics_charts.dart';
+import '../../../core/widgets/collision_confirm_dialogs.dart';
 import '../../lesson_plans/domain/lesson_plan.dart';
 import '../domain/syllabus_coverage_system.dart';
 
@@ -28,6 +29,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
   String _auditQuery = '';
   String _substrandQuery = '';
   bool _isMigrating = false;
+  int _homeroomDropdownRev = 0;
 
   @override
   void initState() {
@@ -281,6 +283,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                             child: DropdownButtonFormField<String>(
                               key: ValueKey((
                                 'cov_teacher_${c.classroom.id}',
+                                _homeroomDropdownRev,
                                 c.classroom.classTeacherId,
                               )),
                               initialValue:
@@ -305,27 +308,48 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                                   )
                                   .toList(),
                               onChanged: (nextTeacherId) async {
-                                if (nextTeacherId != null) {
-                                  await notifier.assignClassTeacher(
-                                    classroomId: c.classroom.id,
-                                    teacherId: nextTeacherId,
-                                  );
-                                  if (!context.mounted) {
-                                    return;
-                                  }
-                                  final tName =
-                                      ecs.teachers
-                                          .where((t) => t.id == nextTeacherId)
-                                          .firstOrNull
-                                          ?.name ??
-                                      'Teacher';
-                                  showActionSnackBar(
-                                    context,
-                                    kind: ActionFeedbackKind.success,
-                                    message:
-                                        'Assigned $tName as Class Teacher for ${c.classroom.name}.',
-                                  );
+                                if (nextTeacherId == null ||
+                                    nextTeacherId ==
+                                        c.classroom.classTeacherId) {
+                                  return;
                                 }
+                                final decision =
+                                    await confirmHomeroomReassignment(
+                                  context: context,
+                                  ecs: ref.read(schoolEcsProvider),
+                                  targetClassroomId: c.classroom.id,
+                                  nextTeacherId: nextTeacherId,
+                                );
+                                if (!decision.confirmed) {
+                                  if (mounted) {
+                                    setState(() => _homeroomDropdownRev++);
+                                  }
+                                  return;
+                                }
+                                if (!context.mounted) {
+                                  return;
+                                }
+                                await notifier.assignClassTeacher(
+                                  classroomId: c.classroom.id,
+                                  teacherId: nextTeacherId,
+                                  reassignFromOtherClassrooms:
+                                      decision.reassignFromOtherClassrooms,
+                                );
+                                if (!context.mounted) {
+                                  return;
+                                }
+                                final tName =
+                                    ecs.teachers
+                                        .where((t) => t.id == nextTeacherId)
+                                        .firstOrNull
+                                        ?.name ??
+                                    'Teacher';
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.success,
+                                  message:
+                                      'Assigned $tName as Class Teacher for ${c.classroom.name}.',
+                                );
                               },
                             ),
                           ),

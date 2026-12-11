@@ -5,6 +5,7 @@ import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/collision_confirm_dialogs.dart';
 import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../lesson_plans/domain/lesson_plan.dart';
@@ -56,6 +57,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
     final isAdmin = role == PortalRole.admin;
     final canEditStatus = isAdmin || role == PortalRole.teacher;
 
+    var bindDropdownRev = 0;
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) => Consumer(
@@ -191,78 +193,123 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                     ],
                     if (isAdmin) ...[
                       const Divider(height: 24),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey(('dd_56', plan?.id ?? '')),
-                        initialValue: plan?.id ?? '',
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Bind / Swap Registered Lesson',
-                        ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: '',
-                            child: Text(
-                              'Unbound (Keep Slot Open)',
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                      StatefulBuilder(
+                        builder: (ddCtx, setDdState) =>
+                            DropdownButtonFormField<String>(
+                          key: ValueKey(
+                            ('dd_56', bindDropdownRev, plan?.id ?? ''),
                           ),
-                          ...candidatePlans.map((lp) {
-                            final lpSubj = ecs.subjects
-                                .where((s) => s.id == lp.subjectId)
-                                .firstOrNull;
-                            return DropdownMenuItem(
-                              value: lp.id,
+                          initialValue: plan?.id ?? '',
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Bind / Swap Registered Lesson',
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: '',
                               child: Text(
-                                '${lp.title} (${lpSubj?.code ?? ''})',
+                                'Unbound (Keep Slot Open)',
                                 overflow: TextOverflow.ellipsis,
                               ),
-                            );
-                          }),
-                        ],
-                        onChanged: (nextPlanId) async {
-                          if (nextPlanId == null) {
-                            return;
-                          }
-                          final notifier =
-                              modalRef.read(schoolEcsProvider.notifier);
-                          if (nextPlanId.isEmpty) {
-                            if (plan != null) {
-                              await notifier.assignLessonToTimetableSlot(
-                                lessonPlanId: plan.id,
-                                timetableSlotId: null,
+                            ),
+                            ...candidatePlans.map((lp) {
+                              final lpSubj = ecs.subjects
+                                  .where((s) => s.id == lp.subjectId)
+                                  .firstOrNull;
+                              return DropdownMenuItem(
+                                value: lp.id,
+                                child: Text(
+                                  '${lp.title} (${lpSubj?.code ?? ''})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               );
-                              if (mounted) {
+                            }),
+                          ],
+                          onChanged: (nextPlanId) async {
+                            if (nextPlanId == null) {
+                              return;
+                            }
+                            final notifier =
+                                modalRef.read(schoolEcsProvider.notifier);
+                            if (nextPlanId.isEmpty) {
+                              if (plan != null) {
+                                await notifier.assignLessonToTimetableSlot(
+                                  lessonPlanId: plan.id,
+                                  timetableSlotId: null,
+                                );
+                                if (mounted) {
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.info,
+                                    message: 'Unbound "${plan.title}" from slot.',
+                                  );
+                                }
+                              }
+                            } else {
+                              final pickedPlan = ecs.lessonPlans
+                                  .where((lp) => lp.id == nextPlanId)
+                                  .firstOrNull;
+                              var resolveConflicts = false;
+                              if (pickedPlan != null) {
+                                final yearSlots = ecs.timetableSlotsForYear(
+                                  liveSlot.effectiveAcademicYear,
+                                );
+                                final conflicts =
+                                    TimetableConflictValidator.detectConflicts(
+                                  existingSlots: yearSlots,
+                                  candidate: liveSlot.copyWith(
+                                    subjectId: pickedPlan.subjectId,
+                                    teacherId: pickedPlan.teacherId,
+                                  ),
+                                  ignoreSlotId: liveSlot.id,
+                                  classrooms: ecs.classrooms,
+                                  teachers: ecs.teachers,
+                                  subjects: ecs.subjects,
+                                );
+                                if (conflicts.isNotEmpty) {
+                                  final confirmed =
+                                      await showTimetableCollisionConfirmDialog(
+                                    context: dialogCtx,
+                                    conflicts: conflicts,
+                                    actionSummary:
+                                        'Bind "${pickedPlan.title}" to ${liveSlot.day} Period ${liveSlot.period}',
+                                  );
+                                  if (!confirmed) {
+                                    if (ddCtx.mounted) {
+                                      setDdState(() => bindDropdownRev++);
+                                    }
+                                    return;
+                                  }
+                                  resolveConflicts = true;
+                                }
+                              }
+                              final err =
+                                  await notifier.assignLessonToTimetableSlot(
+                                lessonPlanId: nextPlanId,
+                                timetableSlotId: liveSlot.id,
+                                syncSlotSubjectAndTeacher: true,
+                                resolveConflicts: resolveConflicts,
+                              );
+                              if (!mounted) {
+                                return;
+                              }
+                              if (err != null) {
                                 showActionSnackBar(
                                   context,
-                                  kind: ActionFeedbackKind.info,
-                                  message: 'Unbound "${plan.title}" from slot.',
+                                  kind: ActionFeedbackKind.error,
+                                  message: err,
+                                );
+                              } else {
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.success,
+                                  message:
+                                      'Bound lesson plan to ${liveSlot.day} P${liveSlot.period}.',
                                 );
                               }
                             }
-                          } else {
-                            final err = await notifier.assignLessonToTimetableSlot(
-                              lessonPlanId: nextPlanId,
-                              timetableSlotId: liveSlot.id,
-                              syncSlotSubjectAndTeacher: true,
-                            );
-                            if (!mounted) {
-                              return;
-                            }
-                            if (err != null) {
-                              showActionSnackBar(
-                                context,
-                                kind: ActionFeedbackKind.error,
-                                message: err,
-                              );
-                            } else {
-                              showActionSnackBar(
-                                context,
-                                kind: ActionFeedbackKind.success,
-                                message: 'Bound lesson plan to ${liveSlot.day} P${liveSlot.period}.',
-                              );
-                            }
-                          }
-                        },
+                          },
+                        ),
                       ),
                     ],
                   ],
@@ -371,12 +418,36 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final dp = ctx.schola;
+          final liveEcs = ref.read(schoolEcsProvider);
           final currentMapped = notifier.scheduleDaysForClassroom(classroomId);
           final selectableDays =
-              currentMapped.isNotEmpty ? currentMapped : ecs.scheduleDays;
+              currentMapped.isNotEmpty ? currentMapped : liveEcs.scheduleDays;
           final dayValue = selectableDays.any((d) => d.code == day)
               ? day
               : (selectableDays.isNotEmpty ? selectableDays.first.code : day);
+          final targetYear =
+              existing?.effectiveAcademicYear ?? liveEcs.activeAcademicYear;
+          final candidateSlot = TimetableSlotEntity(
+            id: existing?.id ?? 'probe_slot',
+            classroomId: classroomId,
+            subjectId: subjectId,
+            teacherId: teacherId,
+            day: dayValue,
+            period: period,
+            timeRange: timeCtrl.text.trim(),
+            room: roomCtrl.text.trim(),
+            lessonPlanId:
+                selectedLessonId.isEmpty ? null : selectedLessonId,
+            academicYear: targetYear,
+          );
+          final liveConflicts = TimetableConflictValidator.detectConflicts(
+            existingSlots: liveEcs.timetableSlotsForYear(targetYear),
+            candidate: candidateSlot,
+            ignoreSlotId: existing?.id,
+            classrooms: liveEcs.classrooms,
+            teachers: liveEcs.teachers,
+            subjects: liveEcs.subjects,
+          );
 
           return AlertDialog(
             title: Text(
@@ -603,6 +674,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           flex: 2,
                           child: TextField(
                             controller: timeCtrl,
+                            onChanged: (_) => setModalState(() => error = null),
                             decoration: const InputDecoration(
                               labelText: 'Time Range (HH:MM - HH:MM) *',
                             ),
@@ -613,6 +685,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           flex: 1,
                           child: TextField(
                             controller: roomCtrl,
+                            onChanged: (_) => setModalState(() => error = null),
                             decoration: const InputDecoration(labelText: 'Room *'),
                           ),
                         ),
@@ -639,7 +712,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
                               onPressed: () {
-                                timeCtrl.text = preset;
+                                setModalState(() {
+                                  timeCtrl.text = preset;
+                                  error = null;
+                                });
                               },
                               child: Text(
                                 preset,
@@ -652,6 +728,13 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           )
                           .toList(),
                     ),
+                    if (liveConflicts.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      TimetableCollisionBanner(
+                        conflicts: liveConflicts,
+                        allowOverride: true,
+                      ),
+                    ],
                     if (error != null) ...[
                       const SizedBox(height: 10),
                       Container(
@@ -711,10 +794,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           });
                           return;
                         }
-                        setModalState(() {
-                          isSubmitting = true;
-                          error = null;
-                        });
+                        final currentEcs = ref.read(schoolEcsProvider);
                         final slot = TimetableSlotEntity(
                           id: existing?.id ?? 'tt_${DateTime.now().millisecondsSinceEpoch}',
                           classroomId: classroomId,
@@ -727,18 +807,54 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           lessonPlanId:
                               selectedLessonId.isEmpty ? null : selectedLessonId,
                           academicYear:
-                              existing?.effectiveAcademicYear ?? ecs.activeAcademicYear,
+                              existing?.effectiveAcademicYear ?? currentEcs.activeAcademicYear,
                         );
+                        final conflicts = TimetableConflictValidator.detectConflicts(
+                          existingSlots: currentEcs.timetableSlotsForYear(
+                            slot.effectiveAcademicYear,
+                          ),
+                          candidate: slot,
+                          ignoreSlotId: existing?.id,
+                          classrooms: currentEcs.classrooms,
+                          teachers: currentEcs.teachers,
+                          subjects: currentEcs.subjects,
+                        );
+                        var resolveConflicts = false;
+                        if (conflicts.isNotEmpty) {
+                          final clsName = currentEcs.classrooms
+                                  .where((c) => c.id == classroomId)
+                                  .firstOrNull
+                                  ?.name ??
+                              classroomId;
+                          final confirmed =
+                              await showTimetableCollisionConfirmDialog(
+                            context: dialogCtx,
+                            conflicts: conflicts,
+                            actionSummary:
+                                '${existing == null ? "Schedule" : "Update"} $clsName · $dayValue Period $period',
+                          );
+                          if (!confirmed || !dialogCtx.mounted) {
+                            return;
+                          }
+                          resolveConflicts = true;
+                        }
+                        setModalState(() {
+                          isSubmitting = true;
+                          error = null;
+                        });
                         final conflictError = await notifier.upsertTimetableSlot(
                           slot,
                           ignoreSlotId: existing?.id,
                           syncLessonBinding: true,
+                          resolveConflicts: resolveConflicts,
                         );
                         if (conflictError != null) {
-                          setModalState(() {
-                            isSubmitting = false;
-                            error = conflictError;
-                          });
+                          if (dialogCtx.mounted) {
+                            setModalState(() {
+                              isSubmitting = false;
+                              error = conflictError;
+                            });
+                          }
                           return;
                         }
                         if (dialogCtx.mounted) {
@@ -757,7 +873,9 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                 child: Text(
                   isSubmitting
                       ? 'Saving...'
-                      : (existing == null ? 'Save Slot' : 'Update Slot'),
+                      : (liveConflicts.isNotEmpty
+                          ? 'Confirm Reassign...'
+                          : (existing == null ? 'Save Slot' : 'Update Slot')),
                 ),
               ),
             ],
@@ -1191,11 +1309,19 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final dp = ctx.schola;
+          final liveEcs = ref.read(schoolEcsProvider);
           final streamText = streamCtrl.text.trim();
           final previewLabel = formatClassroomStreamName(
             selectedGrade,
             streamText.isEmpty ? 'Stream' : streamText,
           );
+          final streamConflict = streamText.isEmpty
+              ? null
+              : UniquenessRegistry.checkClassroom(
+                  liveEcs,
+                  gradeLevel: selectedGrade,
+                  streamOrName: streamText,
+                );
           return AlertDialog(
             title: const Text('New Class Stream & Day Mapping'),
             content: ConstrainedBox(
@@ -1225,7 +1351,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           .toList(),
                       onChanged: (val) {
                         if (val != null) {
-                          setModalState(() => selectedGrade = val);
+                          setModalState(() {
+                            selectedGrade = val;
+                            error = null;
+                          });
                         }
                       },
                     ),
@@ -1235,7 +1364,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                         Expanded(
                           child: TextField(
                             controller: streamCtrl,
-                            onChanged: (_) => setModalState(() {}),
+                            onChanged: (_) => setModalState(() => error = null),
                             decoration: const InputDecoration(
                               labelText: 'Stream Label * (e.g. Lions, R)',
                             ),
@@ -1260,6 +1389,41 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                         color: dp.textMuted,
                       ),
                     ),
+                    if (streamConflict != null) ...[
+                      const SizedBox(height: 10),
+                      UniqueConflictBanner(
+                        conflict: streamConflict,
+                        restoreLabel: 'Restore Archived Stream',
+                        onRestoreArchived: streamConflict.isArchived
+                            ? () async {
+                                final restoreConflict =
+                                    await notifier.restoreClassroom(
+                                  streamConflict.conflictingEntityId,
+                                );
+                                if (!dialogCtx.mounted) return;
+                                if (restoreConflict != null) {
+                                  setModalState(
+                                    () => error = restoreConflict.message,
+                                  );
+                                  return;
+                                }
+                                setState(
+                                  () => _classroomId =
+                                      streamConflict.conflictingEntityId,
+                                );
+                                Navigator.of(dialogCtx).pop();
+                                if (mounted) {
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.success,
+                                    message:
+                                        'Restored "${streamConflict.ownerLabel}" from archive.',
+                                  );
+                                }
+                              }
+                            : null,
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String?>(
                       key: ValueKey(('dd_63', classTeacherId)),
@@ -1332,44 +1496,70 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: () async {
-                  final stream = streamCtrl.text.trim();
-                  final room = roomCtrl.text.trim();
-                  if (stream.isEmpty || room.isEmpty) {
-                    setModalState(() {
-                      error =
-                          'Enter a stream label (e.g. Lions, R) and home room.';
-                    });
-                    return;
-                  }
-                  final newClass = ClassroomEntity(
-                    id: 'cls_${DateTime.now().millisecondsSinceEpoch}',
-                    name: formatClassroomStreamName(selectedGrade, stream),
-                    gradeLevel: selectedGrade,
-                    streamName: stream,
-                    roomCode: room,
-                    classTeacherId: classTeacherId,
-                  );
-                  final err = await notifier.upsertClassroom(
-                    newClass,
-                    mapDayIds: selectedDayIds.toList(),
-                  );
-                  if (err != null) {
-                    setModalState(() => error = err);
-                    return;
-                  }
-                  if (mounted) {
-                    setState(() => _classroomId = newClass.id);
-                    showActionSnackBar(
-                      context,
-                      kind: ActionFeedbackKind.success,
-                      message: 'Created stream "${newClass.name}".',
-                    );
-                  }
-                  if (dialogCtx.mounted) {
-                    Navigator.of(dialogCtx).pop();
-                  }
-                },
+                onPressed: streamConflict != null
+                    ? null
+                    : () async {
+                        final stream = streamCtrl.text.trim();
+                        final room = roomCtrl.text.trim();
+                        if (stream.isEmpty || room.isEmpty) {
+                          setModalState(() {
+                            error =
+                                'Enter a stream label (e.g. Lions, R) and home room.';
+                          });
+                          return;
+                        }
+                        final newClass = ClassroomEntity(
+                          id: 'cls_${DateTime.now().millisecondsSinceEpoch}',
+                          name: formatClassroomStreamName(selectedGrade, stream),
+                          gradeLevel: selectedGrade,
+                          streamName: stream,
+                          roomCode: room,
+                          classTeacherId: classTeacherId,
+                        );
+                        var reassignFromOther = false;
+                        if (classTeacherId != null) {
+                          final decision = await confirmHomeroomReassignment(
+                            context: dialogCtx,
+                            ecs: ref.read(schoolEcsProvider),
+                            targetClassroomId: newClass.id,
+                            nextTeacherId: classTeacherId,
+                            targetClassroomName: newClass.name,
+                          );
+                          if (!decision.confirmed || !dialogCtx.mounted) {
+                            return;
+                          }
+                          reassignFromOther =
+                              decision.reassignFromOtherClassrooms;
+                        }
+                        final err = await notifier.upsertClassroom(
+                          newClass,
+                          mapDayIds: selectedDayIds.toList(),
+                        );
+                        if (err != null) {
+                          if (dialogCtx.mounted) {
+                            setModalState(() => error = err);
+                          }
+                          return;
+                        }
+                        if (classTeacherId != null && reassignFromOther) {
+                          await notifier.assignClassTeacher(
+                            classroomId: newClass.id,
+                            teacherId: classTeacherId,
+                            reassignFromOtherClassrooms: true,
+                          );
+                        }
+                        if (mounted) {
+                          setState(() => _classroomId = newClass.id);
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.success,
+                            message: 'Created stream "${newClass.name}".',
+                          );
+                        }
+                        if (dialogCtx.mounted) {
+                          Navigator.of(dialogCtx).pop();
+                        }
+                      },
                 child: const Text('Create Stream'),
               ),
             ],

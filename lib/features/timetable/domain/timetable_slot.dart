@@ -1,4 +1,5 @@
 import '../../../core/ecs/academic_year.dart';
+import '../../../core/ecs/school_entity.dart';
 
 class TimetableSlotEntity {
   const TimetableSlotEntity({
@@ -93,6 +94,20 @@ class TimetableSlotEntity {
       };
 }
 
+enum TimetableConflictType { classroom, teacher, room }
+
+class TimetableConflictDetail {
+  const TimetableConflictDetail({
+    required this.type,
+    required this.conflictingSlot,
+    required this.message,
+  });
+
+  final TimetableConflictType type;
+  final TimetableSlotEntity conflictingSlot;
+  final String message;
+}
+
 class TimetableConflictValidator {
   const TimetableConflictValidator._();
 
@@ -123,13 +138,21 @@ class TimetableConflictValidator {
     return parsedA.start < parsedB.end && parsedB.start < parsedA.end;
   }
 
-  static String? detectConflict({
+  static List<TimetableConflictDetail> detectConflicts({
     required List<TimetableSlotEntity> existingSlots,
     required TimetableSlotEntity candidate,
     String? ignoreSlotId,
+    List<ClassroomEntity> classrooms = const [],
+    List<TeacherEntity> teachers = const [],
+    List<SubjectEntity> subjects = const [],
   }) {
     final normalizedRoom = candidate.room.trim().toLowerCase();
     final normalizedDay = candidate.day.trim().toLowerCase();
+    final classById = {for (final c in classrooms) c.id: c.name};
+    final teacherById = {for (final t in teachers) t.id: t.name};
+    final subjectById = {for (final s in subjects) s.id: '${s.code}: ${s.name}'};
+
+    final conflicts = <TimetableConflictDetail>[];
     for (final slot in existingSlots) {
       if (ignoreSlotId != null && slot.id == ignoreSlotId) {
         continue;
@@ -144,17 +167,60 @@ class TimetableConflictValidator {
         continue;
       }
 
+      final clsLabel = classById[slot.classroomId] ?? slot.classroomId;
+      final teacherLabel = teacherById[slot.teacherId] ?? slot.teacherId;
+      final subjectLabel = subjectById[slot.subjectId] ?? slot.subjectId;
+      final slotWhen = '${slot.day} Period ${slot.period} (${slot.timeRange})';
+
       if (slot.classroomId == candidate.classroomId) {
-        return 'Classroom already has a period scheduled on ${candidate.day} (${candidate.timeRange}).';
-      }
-      if (slot.teacherId == candidate.teacherId) {
-        return 'Teacher is already booked on ${candidate.day} (${candidate.timeRange}).';
-      }
-      if (normalizedRoom.isNotEmpty &&
+        conflicts.add(
+          TimetableConflictDetail(
+            type: TimetableConflictType.classroom,
+            conflictingSlot: slot,
+            message:
+                'Class collision: $clsLabel already has $subjectLabel with $teacherLabel on $slotWhen in Room ${slot.room}.',
+          ),
+        );
+      } else if (slot.teacherId == candidate.teacherId) {
+        conflicts.add(
+          TimetableConflictDetail(
+            type: TimetableConflictType.teacher,
+            conflictingSlot: slot,
+            message:
+                'Teacher collision: $teacherLabel is already scheduled in $clsLabel ($subjectLabel) on $slotWhen in Room ${slot.room}.',
+          ),
+        );
+      } else if (normalizedRoom.isNotEmpty &&
           slot.room.trim().toLowerCase() == normalizedRoom) {
-        return 'Room "${candidate.room.trim()}" is already occupied on ${candidate.day} (${candidate.timeRange}).';
+        conflicts.add(
+          TimetableConflictDetail(
+            type: TimetableConflictType.room,
+            conflictingSlot: slot,
+            message:
+                'Room collision: Room "${slot.room.trim()}" is already occupied by $clsLabel ($subjectLabel with $teacherLabel) on $slotWhen.',
+          ),
+        );
       }
     }
-    return null;
+    return conflicts;
+  }
+
+  static String? detectConflict({
+    required List<TimetableSlotEntity> existingSlots,
+    required TimetableSlotEntity candidate,
+    String? ignoreSlotId,
+    List<ClassroomEntity> classrooms = const [],
+    List<TeacherEntity> teachers = const [],
+    List<SubjectEntity> subjects = const [],
+  }) {
+    final conflicts = detectConflicts(
+      existingSlots: existingSlots,
+      candidate: candidate,
+      ignoreSlotId: ignoreSlotId,
+      classrooms: classrooms,
+      teachers: teachers,
+      subjects: subjects,
+    );
+    return conflicts.isEmpty ? null : conflicts.first.message;
   }
 }

@@ -4429,6 +4429,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     required String lessonPlanId,
     String? timetableSlotId,
     bool syncSlotSubjectAndTeacher = false,
+    bool resolveConflicts = false,
   }) async {
     final plan = state.lessonPlans.where((lp) => lp.id == lessonPlanId).firstOrNull;
     if (plan == null) {
@@ -4489,25 +4490,54 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
 
     var baseSlots = state.timetableSlots;
+    var basePlans = state.lessonPlans;
+    final removedSlots = <TimetableSlotEntity>[];
+    final detachedPlanIds = <String>{};
+
     if (syncSlotSubjectAndTeacher) {
       final candidate = targetSlot.copyWith(
         subjectId: plan.subjectId,
         teacherId: plan.teacherId,
       );
-      final conflict = TimetableConflictValidator.detectConflict(
-        existingSlots: state.timetableSlots,
+      final yearSlots = state.timetableSlots
+          .where(
+            (s) => s.effectiveAcademicYear == targetSlot.effectiveAcademicYear,
+          )
+          .toList();
+      final conflicts = TimetableConflictValidator.detectConflicts(
+        existingSlots: yearSlots,
         candidate: candidate,
         ignoreSlotId: targetSlot.id,
+        classrooms: state.classrooms,
+        teachers: state.teachers,
+        subjects: state.subjects,
       );
-      if (conflict != null) {
-        return conflict;
+      if (conflicts.isNotEmpty && !resolveConflicts) {
+        return conflicts.map((c) => c.message).join('\n');
+      }
+      if (conflicts.isNotEmpty && resolveConflicts) {
+        final removedIds = conflicts.map((c) => c.conflictingSlot.id).toSet();
+        removedSlots.addAll(
+          baseSlots.where((s) => removedIds.contains(s.id)),
+        );
+        baseSlots =
+            baseSlots.where((s) => !removedIds.contains(s.id)).toList();
+        basePlans = basePlans.map((lp) {
+          if (lp.id != plan.id &&
+              lp.timetableSlotId != null &&
+              removedIds.contains(lp.timetableSlotId)) {
+            detachedPlanIds.add(lp.id);
+            return lp.copyWith(clearTimetableSlot: true);
+          }
+          return lp;
+        }).toList();
       }
       baseSlots = baseSlots
           .map((s) => s.id == targetSlot.id ? candidate : s)
           .toList();
     }
 
-    final updatedPlans = state.lessonPlans
+    final updatedPlans = basePlans
         .map((lp) => lp.id == plan.id
             ? lp.copyWith(
                 classroomId: targetSlot.classroomId,
@@ -4527,9 +4557,21 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       timetableSlots: synced.timetableSlots,
     );
 
+    final allPlanIdsToSave = <String>{...detachedPlanIds, ...synced.changedPlanIds};
     await _writeFirestore((db) {
       final batch = db.batch();
-      for (final pid in synced.changedPlanIds) {
+      for (final rem in removedSlots) {
+        final yr = rem.effectiveAcademicYear;
+        batch.delete(
+          db
+              .collection('timetable_by_year')
+              .doc(yr)
+              .collection('entries')
+              .doc(rem.id),
+        );
+        batch.delete(db.collection('timetable_slots').doc(rem.id));
+      }
+      for (final pid in allPlanIdsToSave) {
         final item = synced.lessonPlans.firstWhere((e) => e.id == pid);
         final yr = item.effectiveAcademicYear;
         _touchYearDoc(batch, db, 'lessons_by_year', yr);
@@ -4557,6 +4599,19 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       }
       return batch.commit();
     });
+    if (removedSlots.isNotEmpty) {
+      await _recordAudit(
+        action: 'reassigned',
+        entityType: 'timetable_slot',
+        entityId: targetSlot.id,
+        targetLabel: '${targetSlot.day} Period ${targetSlot.period}',
+        detail:
+            'Resolved ${removedSlots.length} colliding slot(s) while binding lesson "${plan.title}"',
+        academicYear: targetSlot.effectiveAcademicYear,
+        classroomId: targetSlot.classroomId,
+        teacherId: plan.teacherId,
+      );
+    }
     return null;
   }
 
@@ -5164,39 +5219,64 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
   Future<void> assignClassTeacher({
     required String classroomId,
-    required String teacherId,
+    required String? teacherId,
+    bool reassignFromOtherClassrooms = false,
   }) async {
     final now = _nowIso();
     ClassroomEntity? updated;
+    final clearedClassroomIds = <String>[];
     state = state.copyWith(
       classrooms: state.classrooms.map((c) {
-        if (c.id != classroomId) {
-          return c;
+        if (c.id == classroomId) {
+          updated = c.copyWith(
+            classTeacherId: teacherId,
+            clearClassTeacher: teacherId == null,
+            updatedBy: _actorName,
+            updatedAt: now,
+          );
+          return updated!;
         }
-        updated = c.copyWith(
-          classTeacherId: teacherId,
-          updatedBy: _actorName,
-          updatedAt: now,
-        );
-        return updated!;
+        if (reassignFromOtherClassrooms &&
+            teacherId != null &&
+            c.classTeacherId == teacherId) {
+          clearedClassroomIds.add(c.id);
+          return c.copyWith(
+            clearClassTeacher: true,
+            updatedBy: _actorName,
+            updatedAt: now,
+          );
+        }
+        return c;
       }).toList(),
     );
     if (updated != null) {
-      await _writeFirestore(
-        (db) => db.collection('classrooms').doc(classroomId).update({
+      await _writeFirestore((db) {
+        final batch = db.batch();
+        batch.update(db.collection('classrooms').doc(classroomId), {
           'classTeacherId': teacherId,
           'updatedBy': _actorName,
           'updatedAt': now,
-        }),
-      );
-      final teacher =
-          state.teachers.where((t) => t.id == teacherId).firstOrNull;
+        });
+        for (final otherId in clearedClassroomIds) {
+          batch.update(db.collection('classrooms').doc(otherId), {
+            'classTeacherId': null,
+            'updatedBy': _actorName,
+            'updatedAt': now,
+          });
+        }
+        return batch.commit();
+      });
+      final teacher = teacherId == null
+          ? null
+          : state.teachers.where((t) => t.id == teacherId).firstOrNull;
       await _recordAudit(
-        action: 'assigned',
+        action: clearedClassroomIds.isEmpty ? 'assigned' : 'reassigned',
         entityType: 'classroom',
         entityId: classroomId,
         targetLabel: updated!.name,
-        detail: 'Assigned ${teacher?.name ?? teacherId} as Class Teacher',
+        detail: clearedClassroomIds.isEmpty
+            ? 'Assigned ${teacher?.name ?? teacherId ?? 'Unassigned'} as Class Teacher'
+            : 'Reassigned ${teacher?.name ?? teacherId} as Class Teacher (cleared from ${clearedClassroomIds.length} previous stream)',
         classroomId: classroomId,
         teacherId: teacherId,
       );
@@ -5205,10 +5285,13 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
   /// Validates against classroom/teacher/room double-booking before saving,
   /// and keeps linked registered lesson <-> slot bindings synchronized.
+  /// When [resolveConflicts] is true (explicit admin confirmation), colliding
+  /// slots are removed atomically in the same batch so no double-booking exists.
   Future<String?> upsertTimetableSlot(
     TimetableSlotEntity slot, {
     String? ignoreSlotId,
     bool syncLessonBinding = false,
+    bool resolveConflicts = false,
   }) async {
     if (slot.day.trim().isEmpty ||
         slot.room.trim().isEmpty ||
@@ -5223,33 +5306,88 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final yearSlots = state.timetableSlots
         .where((s) => s.effectiveAcademicYear == targetYear)
         .toList();
-    final conflict = TimetableConflictValidator.detectConflict(
+    final conflicts = TimetableConflictValidator.detectConflicts(
       existingSlots: yearSlots,
       candidate: enriched,
       ignoreSlotId: ignoreSlotId,
+      classrooms: state.classrooms,
+      teachers: state.teachers,
+      subjects: state.subjects,
     );
-    if (conflict != null) {
-      return conflict;
+    if (conflicts.isNotEmpty && !resolveConflicts) {
+      return conflicts.map((c) => c.message).join('\n');
     }
+
+    final removedSlotIds = resolveConflicts
+        ? conflicts.map((c) => c.conflictingSlot.id).toSet()
+        : <String>{};
+    final removedSlots = removedSlotIds.isEmpty
+        ? const <TimetableSlotEntity>[]
+        : state.timetableSlots
+            .where((s) => removedSlotIds.contains(s.id))
+            .toList();
 
     final existing =
         state.timetableSlots.where((s) => s.id == enriched.id).firstOrNull;
     final oldYear = existing?.effectiveAcademicYear;
-    final exists = existing != null;
-    final baseSlots = exists
-        ? state.timetableSlots
+    final filteredSlots = state.timetableSlots
+        .where((s) => !removedSlotIds.contains(s.id))
+        .toList();
+    final existsInFiltered = filteredSlots.any((s) => s.id == enriched.id);
+    final baseSlots = existsInFiltered
+        ? filteredSlots
             .map((s) => s.id == enriched.id ? enriched : s)
             .toList()
-        : [...state.timetableSlots, enriched];
+        : [...filteredSlots, enriched];
 
     final planId = (enriched.lessonPlanId?.trim().isNotEmpty ?? false)
         ? enriched.lessonPlanId!.trim()
         : null;
 
+    final detachedPlanIds = <String>{};
+    final cleanedPlans = removedSlotIds.isEmpty
+        ? state.lessonPlans
+        : state.lessonPlans.map((lp) {
+            if (lp.id != planId &&
+                lp.timetableSlotId != null &&
+                removedSlotIds.contains(lp.timetableSlotId)) {
+              detachedPlanIds.add(lp.id);
+              return lp.copyWith(clearTimetableSlot: true);
+            }
+            return lp;
+          }).toList();
+
     if (!syncLessonBinding && planId == null) {
-      state = state.copyWith(timetableSlots: baseSlots);
+      state = state.copyWith(
+        timetableSlots: baseSlots,
+        lessonPlans: cleanedPlans,
+      );
       await _writeFirestore((db) {
         final batch = db.batch();
+        for (final rem in removedSlots) {
+          final yr = rem.effectiveAcademicYear;
+          batch.delete(
+            db
+                .collection('timetable_by_year')
+                .doc(yr)
+                .collection('entries')
+                .doc(rem.id),
+          );
+          batch.delete(db.collection('timetable_slots').doc(rem.id));
+        }
+        for (final pid in detachedPlanIds) {
+          final item = cleanedPlans.firstWhere((e) => e.id == pid);
+          final yr = item.effectiveAcademicYear;
+          _touchYearDoc(batch, db, 'lessons_by_year', yr);
+          batch.set(
+            db
+                .collection('lessons_by_year')
+                .doc(yr)
+                .collection('entries')
+                .doc(pid),
+            item.toMap(),
+          );
+        }
         _touchYearDoc(batch, db, 'timetable_by_year', targetYear);
         batch.set(
           db
@@ -5270,11 +5408,24 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         }
         return batch.commit();
       });
+      if (removedSlots.isNotEmpty) {
+        await _recordAudit(
+          action: 'reassigned',
+          entityType: 'timetable_slot',
+          entityId: enriched.id,
+          targetLabel: '${enriched.day} Period ${enriched.period}',
+          detail:
+              'Confirmed override replaced ${removedSlots.length} colliding slot(s)',
+          academicYear: targetYear,
+          classroomId: enriched.classroomId,
+          teacherId: enriched.teacherId,
+        );
+      }
       return null;
     }
 
     final preUpdatedPlans = planId != null
-        ? state.lessonPlans
+        ? cleanedPlans
             .map((lp) => lp.id == planId
                 ? lp.copyWith(
                     classroomId: enriched.classroomId,
@@ -5282,7 +5433,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
                   )
                 : lp)
             .toList()
-        : state.lessonPlans;
+        : cleanedPlans;
 
     final synced = _syncLessonSlotBinding(
       plans: preUpdatedPlans,
@@ -5295,17 +5446,24 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       lessonPlans: synced.lessonPlans,
     );
 
+    final allPlanIdsToSave = <String>{...detachedPlanIds, ...synced.changedPlanIds};
+    final allSlotIdsToSave = <String>{
+      enriched.id,
+      ...synced.changedSlotIds.where((id) => !removedSlotIds.contains(id)),
+    };
     await _writeFirestore((db) {
       final batch = db.batch();
-      _touchYearDoc(batch, db, 'timetable_by_year', targetYear);
-      batch.set(
-        db
-            .collection('timetable_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc(enriched.id),
-        synced.timetableSlots.firstWhere((e) => e.id == enriched.id).toMap(),
-      );
+      for (final rem in removedSlots) {
+        final yr = rem.effectiveAcademicYear;
+        batch.delete(
+          db
+              .collection('timetable_by_year')
+              .doc(yr)
+              .collection('entries')
+              .doc(rem.id),
+        );
+        batch.delete(db.collection('timetable_slots').doc(rem.id));
+      }
       if (oldYear != null && oldYear != targetYear) {
         batch.delete(
           db
@@ -5315,7 +5473,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
               .doc(enriched.id),
         );
       }
-      for (final pid in synced.changedPlanIds) {
+      for (final pid in allPlanIdsToSave) {
         final item = synced.lessonPlans.firstWhere((e) => e.id == pid);
         final yr = item.effectiveAcademicYear;
         _touchYearDoc(batch, db, 'lessons_by_year', yr);
@@ -5328,7 +5486,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           item.toMap(),
         );
       }
-      for (final sid in synced.changedSlotIds) {
+      for (final sid in allSlotIdsToSave) {
         final item = synced.timetableSlots.firstWhere((e) => e.id == sid);
         final yr = item.effectiveAcademicYear;
         _touchYearDoc(batch, db, 'timetable_by_year', yr);
@@ -5343,6 +5501,19 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       }
       return batch.commit();
     });
+    if (removedSlots.isNotEmpty) {
+      await _recordAudit(
+        action: 'reassigned',
+        entityType: 'timetable_slot',
+        entityId: enriched.id,
+        targetLabel: '${enriched.day} Period ${enriched.period}',
+        detail:
+            'Confirmed override replaced ${removedSlots.length} colliding slot(s)',
+        academicYear: targetYear,
+        classroomId: enriched.classroomId,
+        teacherId: enriched.teacherId,
+      );
+    }
     return null;
   }
 

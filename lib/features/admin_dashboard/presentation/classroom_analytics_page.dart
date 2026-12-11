@@ -7,6 +7,7 @@ import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/analytics_charts.dart';
+import '../../../core/widgets/collision_confirm_dialogs.dart';
 import '../../learners/domain/learner.dart';
 import '../../learners/domain/learner_longitudinal_system.dart';
 
@@ -23,6 +24,7 @@ class ClassroomAnalyticsPage extends ConsumerStatefulWidget {
 class _ClassroomAnalyticsPageState
     extends ConsumerState<ClassroomAnalyticsPage> {
   String? _selectedId;
+  int _homeroomDropdownRev = 0;
 
   @override
   void initState() {
@@ -201,6 +203,7 @@ class _ClassroomAnalyticsPageState
                     child: DropdownButtonFormField<String>(
                       key: ValueKey((
                         'dd_3',
+                        _homeroomDropdownRev,
                         ecs.teachers.any(
                               (t) => t.id == selected.classroom.classTeacherId,
                             )
@@ -226,27 +229,46 @@ class _ClassroomAnalyticsPageState
                           )
                           .toList(),
                       onChanged: (tid) async {
-                        if (tid != null) {
-                          await notifier.assignClassTeacher(
-                            classroomId: selected.classroom.id,
-                            teacherId: tid,
-                          );
-                          if (!context.mounted) {
-                            return;
-                          }
-                          final tName =
-                              ecs.teachers
-                                  .where((t) => t.id == tid)
-                                  .firstOrNull
-                                  ?.name ??
-                              'Teacher';
-                          showActionSnackBar(
-                            context,
-                            kind: ActionFeedbackKind.success,
-                            message:
-                                'Assigned $tName as Class Teacher for ${selected.classroom.name}.',
-                          );
+                        if (tid == null ||
+                            tid == selected.classroom.classTeacherId) {
+                          return;
                         }
+                        final decision = await confirmHomeroomReassignment(
+                          context: context,
+                          ecs: ref.read(schoolEcsProvider),
+                          targetClassroomId: selected.classroom.id,
+                          nextTeacherId: tid,
+                        );
+                        if (!decision.confirmed) {
+                          if (mounted) {
+                            setState(() => _homeroomDropdownRev++);
+                          }
+                          return;
+                        }
+                        if (!context.mounted) {
+                          return;
+                        }
+                        await notifier.assignClassTeacher(
+                          classroomId: selected.classroom.id,
+                          teacherId: tid,
+                          reassignFromOtherClassrooms:
+                              decision.reassignFromOtherClassrooms,
+                        );
+                        if (!context.mounted) {
+                          return;
+                        }
+                        final tName =
+                            ecs.teachers
+                                .where((t) => t.id == tid)
+                                .firstOrNull
+                                ?.name ??
+                            'Teacher';
+                        showActionSnackBar(
+                          context,
+                          kind: ActionFeedbackKind.success,
+                          message:
+                              'Assigned $tName as Class Teacher for ${selected.classroom.name}.',
+                        );
                       },
                     ),
                   ),
