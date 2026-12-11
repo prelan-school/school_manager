@@ -616,13 +616,16 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               ),
               const SizedBox(width: 8),
               Tooltip(
-                message: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+                message: isDark
+                    ? 'Switch to Light Mode'
+                    : 'Switch to Dark Mode',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(9999),
                   onTap: () {
                     final nextDark = !isDark;
-                    ref.read(themeModeProvider.notifier).state =
-                        nextDark ? ThemeMode.dark : ThemeMode.light;
+                    ref.read(themeModeProvider.notifier).state = nextDark
+                        ? ThemeMode.dark
+                        : ThemeMode.light;
                   },
                   child: Container(
                     width: 38,
@@ -634,7 +637,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       border: Border.all(color: p.border),
                     ),
                     child: Icon(
-                      isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+                      isDark
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
                       size: 18,
                       color: isDark ? const Color(0xFFFBBF24) : p.textSecondary,
                     ),
@@ -779,7 +784,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                     ),
                                   ),
                                   content: Text(
-                                    'You can log in back with you email and password',
+                                    'You can log back',
                                     style: TextStyle(
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -1037,9 +1042,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         // Brand Header
         Container(
           height: 68,
-          padding: EdgeInsets.symmetric(
-            horizontal: collapsed ? 14 : 18,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: collapsed ? 14 : 18),
           decoration: BoxDecoration(
             color: p.surface,
             border: Border(bottom: BorderSide(color: p.border)),
@@ -1103,7 +1106,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               color: p.primarySoftBg,
                               borderRadius: BorderRadius.circular(5),
                               border: Border.all(
-                                color: p.primarySoftBorder.withValues(alpha: 0.5),
+                                color: p.primarySoftBorder.withValues(
+                                  alpha: 0.5,
+                                ),
                               ),
                             ),
                             child: Text(
@@ -1277,9 +1282,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               Icon(
                                 item.icon,
                                 size: isChild ? 16 : 18,
-                                color: selected
-                                    ? activeFg
-                                    : p.textSecondary,
+                                color: selected ? activeFg : p.textSecondary,
                               ),
                               if (!collapsed) ...[
                                 const SizedBox(width: 11),
@@ -1311,7 +1314,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                           style: TextStyle(
                                             fontSize: 10.5,
                                             color: selected
-                                                ? activeFg.withValues(alpha: 0.75)
+                                                ? activeFg.withValues(
+                                                    alpha: 0.75,
+                                                  )
                                                 : p.textMuted,
                                           ),
                                         ),
@@ -1334,7 +1339,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                       padding: const EdgeInsets.all(4),
                                       decoration: BoxDecoration(
                                         color: selected
-                                            ? Colors.white.withValues(alpha: 0.15)
+                                            ? Colors.white.withValues(
+                                                alpha: 0.15,
+                                              )
                                             : p.surfaceMuted,
                                         borderRadius: BorderRadius.circular(6),
                                       ),
@@ -1826,7 +1833,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         ).reloadCurrentUser();
                         if (!context.mounted) return;
                         if (refreshed?.emailVerified ?? false) {
-                          ref.read(firebaseAuthSyncWarningProvider.notifier).state =
+                          ref
+                                  .read(
+                                    firebaseAuthSyncWarningProvider.notifier,
+                                  )
+                                  .state =
                               null;
                           ref.invalidate(currentUserProvider);
                           showActionSnackBar(
