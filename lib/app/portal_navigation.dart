@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import '../core/ecs/school_entity.dart';
+import 'app_theme.dart';
 
 /// One destination in the portal. [hint] is plain-language help shown as a
 /// tooltip (sidebar) and as the subtitle in the "More" sheet (mobile).
@@ -182,26 +183,27 @@ class PortalSideNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.schola;
     final groups = navGroupsForRole(role);
     return Container(
       width: 232,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(right: BorderSide(color: Color(0xFFE2E8F0))),
+      decoration: BoxDecoration(
+        color: p.surface,
+        border: Border(right: BorderSide(color: p.border)),
       ),
       child: ListView(
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
         children: [
           for (final g in groups) ...[
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
+              padding: const EdgeInsets.fromLTRB(10, 14, 10, 6),
               child: Text(
                 g.title.toUpperCase(),
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                  color: Color(0xFF94A3B8),
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.1,
+                  color: p.textMuted,
                 ),
               ),
             ),
@@ -225,34 +227,39 @@ class _SideNavTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? const Color(0xFF1D4ED8) : const Color(0xFF475569);
+    final p = context.schola;
+    final isDark = p.isDark;
+    final activeBg = isDark ? Colors.white : const Color(0xFF09090B);
+    final activeFg = isDark ? const Color(0xFF09090B) : Colors.white;
+    final iconColor = selected ? activeFg : p.textSecondary;
+    final textColor = selected ? activeFg : p.textPrimary;
+
     return Tooltip(
       message: item.hint,
       waitDuration: const Duration(milliseconds: 700),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 1),
+        padding: const EdgeInsets.symmetric(vertical: 2),
         child: Material(
-          color: selected ? const Color(0xFFEFF6FF) : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          color: selected ? activeBg : Colors.transparent,
+          borderRadius: BorderRadius.circular(9999),
           child: InkWell(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(9999),
+            hoverColor: selected ? null : p.surfaceMuted,
             onTap: () => context.go(item.path),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               child: Row(
                 children: [
-                  Icon(item.icon, size: 20, color: color),
-                  const SizedBox(width: 12),
+                  Icon(item.icon, size: 18, color: iconColor),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       item.label,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: selected
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: color,
+                        fontSize: 13,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                        color: textColor,
                       ),
                     ),
                   ),
@@ -272,11 +279,13 @@ Future<void> showMoreSheet(
   required PortalRole role,
   required String currentPath,
 }) {
+  final p = context.schola;
   final groups = navGroupsForRole(role);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
+    backgroundColor: p.surface,
     builder: (sheetContext) => SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -291,21 +300,34 @@ Future<void> showMoreSheet(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 2),
                 child: Text(
                   g.title.toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
-                    color: Color(0xFF94A3B8),
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.0,
+                    color: p.textMuted,
                   ),
                 ),
               ),
               for (final item in g.items)
                 ListTile(
-                  leading: Icon(item.icon),
-                  title: Text(item.label),
+                  leading: Icon(
+                    item.icon,
+                    color: isNavItemSelected(item, currentPath)
+                        ? p.primary
+                        : p.textSecondary,
+                  ),
+                  title: Text(
+                    item.label,
+                    style: TextStyle(
+                      fontWeight: isNavItemSelected(item, currentPath)
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      color: p.textPrimary,
+                    ),
+                  ),
                   subtitle: Text(
                     item.hint,
-                    style: const TextStyle(fontSize: 12),
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
                   ),
                   selected: isNavItemSelected(item, currentPath),
                   onTap: () {
