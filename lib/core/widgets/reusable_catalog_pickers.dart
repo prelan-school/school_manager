@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/app_theme.dart';
 import '../ecs/ecs_providers.dart';
 import '../ecs/school_entity.dart';
+import '../ecs/uniqueness_engine.dart';
 import 'action_feedback.dart';
+import 'unique_conflict_banner.dart';
 
 const List<String> learningResourceCategories = [
   'Print & Text',
@@ -447,6 +449,7 @@ Future<String?> showLearningResourceFormDialog(
       ? existing.category
       : learningResourceCategories.first;
   String? error;
+  UniqueConflict? serverConflict;
   var isSubmitting = false;
 
   return showDialog<String>(
@@ -454,6 +457,13 @@ Future<String?> showLearningResourceFormDialog(
     builder: (dialogCtx) => StatefulBuilder(
       builder: (ctx, setModalState) {
         final p = ctx.schola;
+        final normalizedPreview = normalizeCatalogCode(codeCtrl.text);
+        final liveConflict = UniquenessRegistry.checkLearningResource(
+          ref.read(schoolEcsProvider),
+          normalizedPreview,
+          ignoreId: existing?.id,
+        );
+        final activeConflict = serverConflict ?? liveConflict;
         return AlertDialog(
           title: Text(
             existing == null
@@ -469,6 +479,10 @@ Future<String?> showLearningResourceFormDialog(
                 children: [
                   TextField(
                     controller: codeCtrl,
+                    onChanged: (_) => setModalState(() {
+                      serverConflict = null;
+                      error = null;
+                    }),
                     decoration: const InputDecoration(
                       labelText: 'Short Code * (e.g. LR-GEO)',
                       helperText:
@@ -512,6 +526,10 @@ Future<String?> showLearningResourceFormDialog(
                       labelText: 'Usage Notes (optional)',
                     ),
                   ),
+                  if (activeConflict != null) ...[
+                    const SizedBox(height: 10),
+                    UniqueConflictBanner(conflict: activeConflict),
+                  ],
                   if (error != null) ...[
                     const SizedBox(height: 10),
                     Container(
@@ -542,7 +560,7 @@ Future<String?> showLearningResourceFormDialog(
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: isSubmitting
+              onPressed: isSubmitting || liveConflict != null
                   ? null
                   : () async {
                       final normalizedCode = normalizeCatalogCode(codeCtrl.text);
@@ -553,23 +571,20 @@ Future<String?> showLearningResourceFormDialog(
                         });
                         return;
                       }
-                      final catalog =
-                          ref.read(schoolEcsProvider).learningResources;
-                      final duplicate = catalog.any(
-                        (r) =>
-                            r.id != existing?.id &&
-                            r.code.toLowerCase() == normalizedCode.toLowerCase(),
+                      final conflictNow =
+                          UniquenessRegistry.checkLearningResource(
+                        ref.read(schoolEcsProvider),
+                        normalizedCode,
+                        ignoreId: existing?.id,
                       );
-                      if (duplicate) {
-                        setModalState(() {
-                          error =
-                              'Code "$normalizedCode" is already registered.';
-                        });
+                      if (conflictNow != null) {
+                        setModalState(() => serverConflict = conflictNow);
                         return;
                       }
                       setModalState(() {
                         isSubmitting = true;
                         error = null;
+                        serverConflict = null;
                       });
                       final item = LearningResourceEntity(
                         id: existing?.id ??
@@ -579,9 +594,18 @@ Future<String?> showLearningResourceFormDialog(
                         category: category,
                         description: descCtrl.text.trim(),
                       );
-                      await ref
+                      final savedConflict = await ref
                           .read(schoolEcsProvider.notifier)
                           .upsertLearningResource(item);
+                      if (savedConflict != null) {
+                        if (dialogCtx.mounted) {
+                          setModalState(() {
+                            isSubmitting = false;
+                            serverConflict = savedConflict;
+                          });
+                        }
+                        return;
+                      }
                       if (dialogCtx.mounted) {
                         Navigator.of(dialogCtx).pop(item.code);
                       }
@@ -617,6 +641,7 @@ Future<String?> showAssessmentMethodFormDialog(
   final nameCtrl = TextEditingController(text: existing?.name ?? '');
   final descCtrl = TextEditingController(text: existing?.description ?? '');
   String? error;
+  UniqueConflict? serverConflict;
   var isSubmitting = false;
 
   return showDialog<String>(
@@ -624,6 +649,13 @@ Future<String?> showAssessmentMethodFormDialog(
     builder: (dialogCtx) => StatefulBuilder(
       builder: (ctx, setModalState) {
         final p = ctx.schola;
+        final normalizedPreview = normalizeCatalogCode(codeCtrl.text);
+        final liveConflict = UniquenessRegistry.checkAssessmentMethod(
+          ref.read(schoolEcsProvider),
+          normalizedPreview,
+          ignoreId: existing?.id,
+        );
+        final activeConflict = serverConflict ?? liveConflict;
         return AlertDialog(
           title: Text(
             existing == null
@@ -639,6 +671,10 @@ Future<String?> showAssessmentMethodFormDialog(
                 children: [
                   TextField(
                     controller: codeCtrl,
+                    onChanged: (_) => setModalState(() {
+                      serverConflict = null;
+                      error = null;
+                    }),
                     decoration: const InputDecoration(
                       labelText: 'Short Code * (e.g. DEB, QUIZ, JRN)',
                       helperText:
@@ -660,6 +696,10 @@ Future<String?> showAssessmentMethodFormDialog(
                       labelText: 'Evidence Description (optional)',
                     ),
                   ),
+                  if (activeConflict != null) ...[
+                    const SizedBox(height: 10),
+                    UniqueConflictBanner(conflict: activeConflict),
+                  ],
                   if (error != null) ...[
                     const SizedBox(height: 10),
                     Container(
@@ -690,7 +730,7 @@ Future<String?> showAssessmentMethodFormDialog(
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: isSubmitting
+              onPressed: isSubmitting || liveConflict != null
                   ? null
                   : () async {
                       final normalizedCode = normalizeCatalogCode(codeCtrl.text);
@@ -701,23 +741,20 @@ Future<String?> showAssessmentMethodFormDialog(
                         });
                         return;
                       }
-                      final catalog =
-                          ref.read(schoolEcsProvider).assessmentMethods;
-                      final duplicate = catalog.any(
-                        (m) =>
-                            m.id != existing?.id &&
-                            m.code.toLowerCase() == normalizedCode.toLowerCase(),
+                      final conflictNow =
+                          UniquenessRegistry.checkAssessmentMethod(
+                        ref.read(schoolEcsProvider),
+                        normalizedCode,
+                        ignoreId: existing?.id,
                       );
-                      if (duplicate) {
-                        setModalState(() {
-                          error =
-                              'Code "$normalizedCode" is already registered.';
-                        });
+                      if (conflictNow != null) {
+                        setModalState(() => serverConflict = conflictNow);
                         return;
                       }
                       setModalState(() {
                         isSubmitting = true;
                         error = null;
+                        serverConflict = null;
                       });
                       final item = AssessmentMethodEntity(
                         id: existing?.id ??
@@ -726,9 +763,18 @@ Future<String?> showAssessmentMethodFormDialog(
                         name: name,
                         description: descCtrl.text.trim(),
                       );
-                      await ref
+                      final savedConflict = await ref
                           .read(schoolEcsProvider.notifier)
                           .upsertAssessmentMethod(item);
+                      if (savedConflict != null) {
+                        if (dialogCtx.mounted) {
+                          setModalState(() {
+                            isSubmitting = false;
+                            serverConflict = savedConflict;
+                          });
+                        }
+                        return;
+                      }
                       if (dialogCtx.mounted) {
                         Navigator.of(dialogCtx).pop(item.code);
                       }

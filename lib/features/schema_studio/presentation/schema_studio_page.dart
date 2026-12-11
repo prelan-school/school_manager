@@ -8,7 +8,9 @@ import '../../../core/utils/auth_errors.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../auth/domain/auth_user.dart';
 
@@ -98,8 +100,12 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                 errors.add('${t.email}: registered, but the setup email failed (${res.linkError}). Use the reset-link button on their row.');
               }
             }
-            await notifier.upsertTeacher(t);
-            imported++;
+            final conflict = await notifier.upsertTeacher(t);
+            if (conflict != null) {
+              errors.add('${t.email}: ${conflict.message}');
+            } else {
+              imported++;
+            }
           } catch (e) {
             errors.add('${t.email}: $e');
           }
@@ -494,12 +500,25 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     );
     final descCtrl = TextEditingController(text: existing?.description ?? '');
     String? error;
+    UniqueConflict? serverConflict;
+    var isSaving = false;
 
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final p = ctx.schola;
+          final ecs = ref.read(schoolEcsProvider);
+          final candidateKey = slugifyFieldKey(labelCtrl.text);
+          final liveConflict = candidateKey.isEmpty
+              ? null
+              : UniquenessRegistry.checkDynamicField(
+                  ecs,
+                  targetEntityType: target,
+                  key: candidateKey,
+                  ignoreFieldId: existing?.id,
+                );
+          final activeConflict = serverConflict ?? liveConflict;
           return AlertDialog(
             title: Text(
               existing == null ? 'Register Custom Field' : 'Edit Custom Field',
@@ -533,6 +552,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                         if (v != null) {
                           setModalState(() {
                             target = v;
+                            serverConflict = null;
+                            error = null;
                           });
                         }
                       },
@@ -543,7 +564,48 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                       decoration: const InputDecoration(
                         labelText: 'Field Label *',
                       ),
+                      onChanged: (_) {
+                        setModalState(() {
+                          serverConflict = null;
+                          error = null;
+                        });
+                      },
                     ),
+                    if (activeConflict != null) ...[
+                      const SizedBox(height: 10),
+                      UniqueConflictBanner(
+                        conflict: activeConflict,
+                        busy: isSaving,
+                        restoreLabel: 'Restore Archived Field',
+                        onRestoreArchived: activeConflict.isArchived
+                            ? () async {
+                                setModalState(() => isSaving = true);
+                                final restoreConflict = await ref
+                                    .read(schoolEcsProvider.notifier)
+                                    .restoreDynamicField(
+                                      activeConflict.conflictingEntityId,
+                                    );
+                                if (!dialogCtx.mounted) return;
+                                if (restoreConflict != null) {
+                                  setModalState(() {
+                                    isSaving = false;
+                                    serverConflict = restoreConflict;
+                                  });
+                                  return;
+                                }
+                                Navigator.of(dialogCtx).pop();
+                                if (mounted) {
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.success,
+                                    message:
+                                        'Restored custom field "${activeConflict.ownerLabel}".',
+                                  );
+                                }
+                              }
+                            : null,
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     DropdownButtonFormField<DynamicFieldType>(
                       key: ValueKey(('dd_40', type)),
@@ -641,92 +703,106 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.of(dialogCtx).pop(),
+                onPressed: isSaving ? null : () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: () async {
-                  final key = slugifyFieldKey(labelCtrl.text);
-                  if (key.isEmpty) {
-                    setModalState(() => error = 'Enter a valid field label.');
-                    return;
-                  }
-                  final parsedOptions = type == DynamicFieldType.select
-                      ? optionsCtrl.text
-                          .split(',')
-                          .map((o) => o.trim())
-                          .where((o) => o.isNotEmpty)
-                          .toList()
-                      : const <String>[];
-                  if (type == DynamicFieldType.select &&
-                      parsedOptions.isEmpty) {
-                    setModalState(
-                      () =>
-                          error = 'Select fields require at least one option.',
-                    );
-                    return;
-                  }
+                onPressed: (isSaving || activeConflict != null)
+                    ? null
+                    : () async {
+                        final key = slugifyFieldKey(labelCtrl.text);
+                        if (key.isEmpty) {
+                          setModalState(
+                            () => error = 'Enter a valid field label.',
+                          );
+                          return;
+                        }
+                        final parsedOptions = type == DynamicFieldType.select
+                            ? optionsCtrl.text
+                                .split(',')
+                                .map((o) => o.trim())
+                                .where((o) => o.isNotEmpty)
+                                .toList()
+                            : const <String>[];
+                        if (type == DynamicFieldType.select &&
+                            parsedOptions.isEmpty) {
+                          setModalState(
+                            () => error =
+                                'Select fields require at least one option.',
+                          );
+                          return;
+                        }
 
-                  final ecs = ref.read(schoolEcsProvider);
-                  final duplicate = ecs.dynamicFields.any(
-                    (f) =>
-                        f.id != existing?.id &&
-                        f.targetEntityType == target &&
-                        f.key == key,
-                  );
-                  if (duplicate) {
-                    setModalState(
-                      () => error =
-                          'Field "$key" already exists on ${_entityTypeLabel(target)}.',
-                    );
-                    return;
-                  }
+                        final currentEcs = ref.read(schoolEcsProvider);
+                        final check = UniquenessRegistry.checkDynamicField(
+                          currentEcs,
+                          targetEntityType: target,
+                          key: key,
+                          ignoreFieldId: existing?.id,
+                        );
+                        if (check != null) {
+                          setModalState(() => serverConflict = check);
+                          return;
+                        }
 
-                  final def = DynamicFieldDefinition(
-                    id: existing?.id ??
-                        'fld_${DateTime.now().millisecondsSinceEpoch}',
-                    targetEntityType: target,
-                    key: key,
-                    label: labelCtrl.text.trim(),
-                    fieldType: type,
-                    options: parsedOptions,
-                    required: requiredField,
-                    visibleTo: [
-                      PortalRole.admin,
-                      if (teacherVisible) PortalRole.teacher,
-                      if (parentVisible) PortalRole.parent,
-                    ],
-                    editableBy: [
-                      PortalRole.admin,
-                      if (teacherEditable) PortalRole.teacher,
-                      if (parentEditable) PortalRole.parent,
-                    ],
-                    description: descCtrl.text.trim().isEmpty
-                        ? 'Custom field'
-                        : descCtrl.text.trim(),
-                    archived: existing?.archived ?? false,
-                  );
+                        setModalState(() {
+                          isSaving = true;
+                          error = null;
+                        });
 
-                  final notifier = ref.read(schoolEcsProvider.notifier);
-                  if (existing == null) {
-                    await notifier.registerDynamicField(def);
-                  } else {
-                    await notifier.updateDynamicField(def);
-                  }
-                  if (dialogCtx.mounted) {
-                    Navigator.of(dialogCtx).pop();
-                  }
-                  if (mounted) {
-                    showActionSnackBar(
-                      context,
-                      kind: ActionFeedbackKind.success,
-                      message: existing == null
-                          ? 'Registered custom field "${def.label}".'
-                          : 'Updated custom field "${def.label}".',
-                    );
-                  }
-                },
-                child: Text(existing == null ? 'Register' : 'Save Changes'),
+                        final def = DynamicFieldDefinition(
+                          id: existing?.id ??
+                              'fld_${DateTime.now().millisecondsSinceEpoch}',
+                          targetEntityType: target,
+                          key: key,
+                          label: labelCtrl.text.trim(),
+                          fieldType: type,
+                          options: parsedOptions,
+                          required: requiredField,
+                          visibleTo: [
+                            PortalRole.admin,
+                            if (teacherVisible) PortalRole.teacher,
+                            if (parentVisible) PortalRole.parent,
+                          ],
+                          editableBy: [
+                            PortalRole.admin,
+                            if (teacherEditable) PortalRole.teacher,
+                            if (parentEditable) PortalRole.parent,
+                          ],
+                          description: descCtrl.text.trim().isEmpty
+                              ? 'Custom field'
+                              : descCtrl.text.trim(),
+                          archived: existing?.archived ?? false,
+                        );
+
+                        final notifier = ref.read(schoolEcsProvider.notifier);
+                        final conflict = existing == null
+                            ? await notifier.registerDynamicField(def)
+                            : await notifier.updateDynamicField(def);
+                        if (!dialogCtx.mounted) return;
+                        if (conflict != null) {
+                          setModalState(() {
+                            isSaving = false;
+                            serverConflict = conflict;
+                          });
+                          return;
+                        }
+                        Navigator.of(dialogCtx).pop();
+                        if (mounted) {
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.success,
+                            message: existing == null
+                                ? 'Registered custom field "${def.label}".'
+                                : 'Updated custom field "${def.label}".',
+                          );
+                        }
+                      },
+                child: Text(
+                  isSaving
+                      ? 'Saving...'
+                      : (existing == null ? 'Register' : 'Save Changes'),
+                ),
               ),
             ],
           );
@@ -1004,15 +1080,23 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                                       color: p.success,
                                     ),
                                     onPressed: () async {
-                                      await notifier.restoreDynamicField(f.id);
-                                      if (mounted) {
+                                      final conflict = await notifier
+                                          .restoreDynamicField(f.id);
+                                      if (!mounted) return;
+                                      if (conflict != null) {
                                         showActionSnackBar(
                                           context,
-                                          kind: ActionFeedbackKind.success,
-                                          message:
-                                              'Restored custom field "${f.label}".',
+                                          kind: ActionFeedbackKind.warning,
+                                          message: conflict.message,
                                         );
+                                        return;
                                       }
+                                      showActionSnackBar(
+                                        context,
+                                        kind: ActionFeedbackKind.success,
+                                        message:
+                                            'Restored custom field "${f.label}".',
+                                      );
                                     },
                                   )
                                 else

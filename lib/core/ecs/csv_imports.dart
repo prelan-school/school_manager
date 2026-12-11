@@ -1,3 +1,5 @@
+import 'package:schola_ecs/core/ecs/archived_record.dart';
+
 import '../../features/assessment_books/domain/assessment_entry.dart';
 import '../../features/learners/domain/learner.dart';
 import '../../features/lesson_plans/domain/lesson_plan.dart';
@@ -6,14 +8,40 @@ import '../utils/csv_parse.dart';
 import 'academic_year.dart';
 import 'ecs_seed_data.dart';
 import 'school_entity.dart';
+import 'uniqueness_engine.dart';
 
 const int maxImportRows = 1000;
+
+enum ImportConflictMode { skip, update }
+
+enum ImportConflictKind { existingActive, existingArchived, duplicateInFile }
+
+class ImportConflictItem {
+  const ImportConflictItem({
+    required this.rowNumber,
+    required this.kind,
+    required this.identifier,
+    required this.incomingLabel,
+    required this.existingLabel,
+    required this.message,
+  });
+
+  final int rowNumber;
+  final ImportConflictKind kind;
+  final String identifier;
+  final String incomingLabel;
+  final String existingLabel;
+  final String message;
+
+  bool get isOverwritable => kind == ImportConflictKind.existingActive;
+}
 
 const String assessmentCsvTemplate =
     'admission_no,substrand_code,date,score,mastery,type,comment\r\n'
     'ADM-2025-014,1.1,2026-11-24,88,,formative,Solid understanding of equivalent fractions and decimals\r\n';
 
-const String staffCsvTemplate = 'name,email,subjects\r\n'
+const String staffCsvTemplate =
+    'name,email,subjects\r\n'
     'Jane Wanjiru,jane.wanjiru@school.edu,MATH;SCI\r\n';
 
 const String learnerCsvTemplate =
@@ -33,14 +61,20 @@ class LearnerImportPlan {
   const LearnerImportPlan({
     required this.learners,
     required this.errors,
+    this.warnings = const [],
+    this.conflicts = const [],
     this.newCount = 0,
     this.updatedCount = 0,
+    this.skippedConflictsCount = 0,
   });
 
   final List<LearnerEntity> learners;
   final List<String> errors;
+  final List<String> warnings;
+  final List<ImportConflictItem> conflicts;
   final int newCount;
   final int updatedCount;
+  final int skippedConflictsCount;
 }
 
 class AssessmentImportPlan {
@@ -60,9 +94,10 @@ class StaffImportRow {
 }
 
 class StaffImportPlan {
-  const StaffImportPlan(this.rows, this.errors);
+  const StaffImportPlan(this.rows, this.errors, {this.conflicts = const []});
   final List<StaffImportRow> rows;
   final List<String> errors;
+  final List<ImportConflictItem> conflicts;
 }
 
 class SchemeImportPlan {
@@ -71,10 +106,12 @@ class SchemeImportPlan {
     required this.substrands,
     required this.errors,
     this.warnings = const [],
+    this.conflicts = const [],
     this.newStrandsCount = 0,
     this.updatedStrandsCount = 0,
     this.newSubstrandsCount = 0,
     this.updatedSubstrandsCount = 0,
+    this.skippedConflictsCount = 0,
     this.expandedRowsCount = 0,
     this.targetAcademicYear = '2026',
     this.resolvedTargets = const [],
@@ -84,10 +121,12 @@ class SchemeImportPlan {
   final List<SchemeSubstrandEntity> substrands;
   final List<String> errors;
   final List<String> warnings;
+  final List<ImportConflictItem> conflicts;
   final int newStrandsCount;
   final int updatedStrandsCount;
   final int newSubstrandsCount;
   final int updatedSubstrandsCount;
+  final int skippedConflictsCount;
   final int expandedRowsCount;
   final String targetAcademicYear;
   final List<String> resolvedTargets;
@@ -100,16 +139,20 @@ class LessonPlanImportPlan {
     required this.plans,
     required this.errors,
     this.warnings = const [],
+    this.conflicts = const [],
     this.newPlansCount = 0,
     this.updatedPlansCount = 0,
+    this.skippedConflictsCount = 0,
     this.inheritedFieldsCount = 0,
   });
 
   final List<LessonPlanEntity> plans;
   final List<String> errors;
   final List<String> warnings;
+  final List<ImportConflictItem> conflicts;
   final int newPlansCount;
   final int updatedPlansCount;
+  final int skippedConflictsCount;
   final int inheritedFieldsCount;
 }
 
@@ -122,7 +165,13 @@ AssessmentImportPlan planAssessmentImport(
   DateTime? now,
 }) {
   final parsed = toRecords(parseCsv(csvText), const {
-    'admission': ['admissionno', 'admission', 'adm', 'admno', 'admissionnumber'],
+    'admission': [
+      'admissionno',
+      'admission',
+      'adm',
+      'admno',
+      'admissionnumber',
+    ],
     'substrand': ['substrandcode', 'substrand', 'code'],
     'date': ['date'],
     'score': ['score', 'scorepercent', 'percent'],
@@ -133,20 +182,23 @@ AssessmentImportPlan planAssessmentImport(
   const required = ['admission', 'substrand', 'date', 'score'];
   final missing = parsed.missing.where(required.contains).toList();
   if (missing.isNotEmpty) {
-    return AssessmentImportPlan(
-        const [], ['Missing required column(s): ${missing.join(', ')}.']);
+    return AssessmentImportPlan(const [], [
+      'Missing required column(s): ${missing.join(', ')}.',
+    ]);
   }
   if (parsed.records.isEmpty) {
-    return const AssessmentImportPlan([], ['No data rows found below the header.']);
+    return const AssessmentImportPlan([], [
+      'No data rows found below the header.',
+    ]);
   }
   if (parsed.records.length > maxImportRows) {
     return AssessmentImportPlan(const [], [
-      'Too many rows (${parsed.records.length}). Import at most $maxImportRows at a time.'
+      'Too many rows (${parsed.records.length}). Import at most $maxImportRows at a time.',
     ]);
   }
 
   final learners = {
-    for (final l in state.learners) l.admissionNo.trim().toLowerCase(): l
+    for (final l in state.learners) l.admissionNo.trim().toLowerCase(): l,
   };
   final classGradeById = {
     for (final c in state.classrooms) c.id: normalizeGradeLevel(c.gradeLevel),
@@ -161,7 +213,9 @@ AssessmentImportPlan planAssessmentImport(
     final line = parsed.rowNumbers[i];
     final learner = learners[rec['admission']!.toLowerCase()];
     if (learner == null) {
-      errors.add('Row $line: no learner with admission no "${rec['admission']}".');
+      errors.add(
+        'Row $line: no learner with admission no "${rec['admission']}".',
+      );
       continue;
     }
     final dateStr = rec['date']!;
@@ -176,8 +230,9 @@ AssessmentImportPlan planAssessmentImport(
       );
     }
     final yearSubstrands = state.substrandsForYear(dateYear);
-    final activeSubstrands =
-        yearSubstrands.isNotEmpty ? yearSubstrands : state.activeYearSubstrands;
+    final activeSubstrands = yearSubstrands.isNotEmpty
+        ? yearSubstrands
+        : state.activeYearSubstrands;
     final subLookup = {
       for (final s in activeSubstrands) s.code.trim().toLowerCase(): s,
     };
@@ -203,29 +258,30 @@ AssessmentImportPlan planAssessmentImport(
       }
       masteryKey = parsedKey;
     }
-    final mastery =
-        MasteryLevel.values.firstWhere((m) => m.name == masteryKey);
+    final mastery = MasteryLevel.values.firstWhere((m) => m.name == masteryKey);
     final type = (rec['type'] ?? '').toLowerCase() == 'summative'
         ? AssessmentType.summative
         : AssessmentType.formative;
     final comment = rec['comment'] ?? '';
 
-    entries.add(AssessmentEntryEntity(
-      id: 'asm_${stamp}_${i}_${learner.id.hashCode.abs() % 9973}',
-      learnerId: learner.id,
-      subjectId: sub.subjectId,
-      strandId: sub.strandId,
-      substrandId: sub.id,
-      teacherId: teacherId,
-      date: dateStr,
-      mastery: mastery,
-      scorePercent: score,
-      performanceComment: comment.isEmpty ? 'Imported score' : comment,
-      assessmentType: type,
-      academicYear: dateYear,
-      classroomId: learner.classroomId,
-      gradeLevel: classGradeById[learner.classroomId],
-    ));
+    entries.add(
+      AssessmentEntryEntity(
+        id: 'asm_${stamp}_${i}_${learner.id.hashCode.abs() % 9973}',
+        learnerId: learner.id,
+        subjectId: sub.subjectId,
+        strandId: sub.strandId,
+        substrandId: sub.id,
+        teacherId: teacherId,
+        date: dateStr,
+        mastery: mastery,
+        scorePercent: score,
+        performanceComment: comment.isEmpty ? 'Imported score' : comment,
+        assessmentType: type,
+        academicYear: dateYear,
+        classroomId: learner.classroomId,
+        gradeLevel: classGradeById[learner.classroomId],
+      ),
+    );
   }
   return AssessmentImportPlan(entries, errors, warnings: warnings);
 }
@@ -314,7 +370,8 @@ List<ClassroomEntity> _matchStreamCandidates(
   bool isGradeExpansion,
   String canonicalGrade,
   String? error,
-}) _resolveTargetClassrooms(
+})
+_resolveTargetClassrooms(
   SchoolEcsState state,
   String rawValue, {
   String? rawGrade,
@@ -330,14 +387,16 @@ List<ClassroomEntity> _matchStreamCandidates(
     );
   }
 
-  final explicitGrade =
-      cleanGrade.isNotEmpty ? normalizeGradeLevel(cleanGrade) : '';
+  final explicitGrade = cleanGrade.isNotEmpty
+      ? normalizeGradeLevel(cleanGrade)
+      : '';
   if (cleanGrade.isNotEmpty && !isValidStaticGradeLevel(explicitGrade)) {
     return (
       classrooms: const [],
       isGradeExpansion: false,
       canonicalGrade: '',
-      error: 'unknown grade "$cleanGrade". Use formats like 1, grade_1, Grade 1, PP1, or Creche.',
+      error:
+          'unknown grade "$cleanGrade". Use formats like 1, grade_1, Grade 1, PP1, or Creche.',
     );
   }
 
@@ -505,18 +564,20 @@ StaffImportPlan planStaffImport(
     'email': ['email', 'emailaddress'],
     'subjects': ['subjects', 'subject'],
   });
-  final missing =
-      parsed.missing.where((m) => m == 'name' || m == 'email').toList();
+  final missing = parsed.missing
+      .where((m) => m == 'name' || m == 'email')
+      .toList();
   if (missing.isNotEmpty) {
-    return StaffImportPlan(
-        const [], ['Missing required column(s): ${missing.join(', ')}.']);
+    return StaffImportPlan(const [], [
+      'Missing required column(s): ${missing.join(', ')}.',
+    ]);
   }
   if (parsed.records.isEmpty) {
     return const StaffImportPlan([], ['No data rows found below the header.']);
   }
   if (parsed.records.length > maxImportRows) {
     return StaffImportPlan(const [], [
-      'Too many rows (${parsed.records.length}). Import at most $maxImportRows at a time.'
+      'Too many rows (${parsed.records.length}). Import at most $maxImportRows at a time.',
     ]);
   }
 
@@ -526,13 +587,24 @@ StaffImportPlan planStaffImport(
     subjectLookup[s.code.toLowerCase()] = s.id;
     subjectLookup[s.name.toLowerCase()] = s.id;
   }
-  final seen = <String>{
-    ...existingEmails.map((e) => e.trim().toLowerCase()),
-    ...state.teachers.map((t) => t.email.trim().toLowerCase()),
+  final archivedByEmail = <String, ArchivedRecord<TeacherEntity>>{
+    for (final a in state.archivedTeachers)
+      a.entity.email.trim().toLowerCase(): a,
   };
-  final usedIds = state.teachers.map((t) => t.id).toSet();
+  final existingTeacherByEmail = <String, TeacherEntity>{
+    for (final t in state.teachers) t.email.trim().toLowerCase(): t,
+  };
+  final seen = <String, int>{
+    for (final e in existingEmails) e.trim().toLowerCase(): 0,
+    for (final t in state.teachers) t.email.trim().toLowerCase(): 0,
+  };
+  final usedIds = {
+    ...state.teachers.map((t) => t.id),
+    ...state.archivedTeachers.map((a) => a.id),
+  };
   final rows = <StaffImportRow>[];
   final errors = <String>[];
+  final conflicts = <ImportConflictItem>[];
   final emailRe = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 
   for (var i = 0; i < parsed.records.length; i++) {
@@ -548,16 +620,54 @@ StaffImportPlan planStaffImport(
       errors.add('Row $line: "${rec['email']}" is not a valid email.');
       continue;
     }
-    if (seen.contains(email)) {
-      errors.add('Row $line: $email already exists.');
+    final archived = archivedByEmail[email];
+    if (archived != null) {
+      final msg =
+          'Row $line: $email is reserved by archived teacher ${archived.entity.name}. Restore from archive instead.';
+      errors.add(msg);
+      conflicts.add(
+        ImportConflictItem(
+          rowNumber: line,
+          kind: ImportConflictKind.existingArchived,
+          identifier: email,
+          incomingLabel: name,
+          existingLabel: '${archived.entity.name} [Archived]',
+          message: msg,
+        ),
+      );
+      continue;
+    }
+    if (seen.containsKey(email)) {
+      final firstRow = seen[email] ?? 0;
+      final activeMatch = existingTeacherByEmail[email];
+      final isFileDup = firstRow > 0;
+      final msg = isFileDup
+          ? 'Row $line: duplicate email "$email" in this CSV (first seen on row $firstRow).'
+          : 'Row $line: $email already exists.';
+      errors.add(msg);
+      conflicts.add(
+        ImportConflictItem(
+          rowNumber: line,
+          kind: isFileDup
+              ? ImportConflictKind.duplicateInFile
+              : ImportConflictKind.existingActive,
+          identifier: email,
+          incomingLabel: name,
+          existingLabel: isFileDup
+              ? 'Row $firstRow in spreadsheet'
+              : (activeMatch?.name ?? 'Existing account ($email)'),
+          message: msg,
+        ),
+      );
       continue;
     }
     final subjectIds = <String>{};
     var bad = false;
-    for (final token in (rec['subjects'] ?? '')
-        .split(';')
-        .map((t) => t.trim())
-        .where((t) => t.isNotEmpty)) {
+    for (final token
+        in (rec['subjects'] ?? '')
+            .split(';')
+            .map((t) => t.trim())
+            .where((t) => t.isNotEmpty)) {
       final id = subjectLookup[token.toLowerCase()];
       if (id == null) {
         errors.add('Row $line: unknown subject "$token".');
@@ -573,15 +683,19 @@ StaffImportPlan planStaffImport(
       id = 'tch_${_slug(name)}_$n';
     }
     usedIds.add(id);
-    seen.add(email);
-    rows.add(StaffImportRow(TeacherEntity(
-      id: id,
-      name: name,
-      email: email,
-      subjectIds: subjectIds.toList(),
-    )));
+    seen[email] = line;
+    rows.add(
+      StaffImportRow(
+        TeacherEntity(
+          id: id,
+          name: name,
+          email: email,
+          subjectIds: subjectIds.toList(),
+        ),
+      ),
+    );
   }
-  return StaffImportPlan(rows, errors);
+  return StaffImportPlan(rows, errors, conflicts: conflicts);
 }
 
 /// Validates and plans a Schemes of Work spreadsheet import (Excel CSV/TSV or pasted range).
@@ -591,6 +705,7 @@ SchemeImportPlan planSchemeImport(
   SchoolEcsState state,
   String rawText, {
   required String defaultTeacherId,
+  ImportConflictMode conflictMode = ImportConflictMode.skip,
 }) {
   final targetYear = normalizeAcademicYear(state.activeAcademicYear);
   final parsed = toRecords(parseCsv(rawText), const {
@@ -601,7 +716,12 @@ SchemeImportPlan planSchemeImport(
     'week': ['week', 'weeks', 'weeklabel', 'weekno'],
     'strandCode': ['strandcode', 'strandno', 'strandnumber'],
     'strandTitle': ['strandtitle', 'strand', 'strandname'],
-    'substrandCode': ['substrandcode', 'substrandno', 'substrandnumber', 'code'],
+    'substrandCode': [
+      'substrandcode',
+      'substrandno',
+      'substrandnumber',
+      'code',
+    ],
     'substrandTitle': ['substrandtitle', 'substrand', 'substrandname'],
     'learningOutcome': [
       'learningoutcome',
@@ -611,7 +731,12 @@ SchemeImportPlan planSchemeImport(
       'outcome',
       'slo',
     ],
-    'targetLessons': ['targetlessons', 'lessons', 'lessonsallocated', 'periods'],
+    'targetLessons': [
+      'targetlessons',
+      'lessons',
+      'lessonsallocated',
+      'periods',
+    ],
     'indicators': ['indicators', 'specificindicators', 'performanceindicators'],
     'keyInquiryQuestions': [
       'keyinquiryquestions',
@@ -680,7 +805,7 @@ SchemeImportPlan planSchemeImport(
       strands: const [],
       substrands: const [],
       errors: [
-        'Too many rows (${parsed.records.length}). Import at most $maxImportRows at a time.'
+        'Too many rows (${parsed.records.length}). Import at most $maxImportRows at a time.',
       ],
       targetAcademicYear: targetYear,
     );
@@ -691,22 +816,26 @@ SchemeImportPlan planSchemeImport(
   final activeSubstrands = state.substrandsForYear(targetYear);
   final existingStrandByKey = <String, SchemeStrandEntity>{
     for (final s in activeStrands)
-      '${s.classroomId}|${s.subjectId}|${s.code.trim().toLowerCase()}': s,
+      '${s.classroomId}|${s.subjectId}|${canonicalCompactKey(s.code)}': s,
   };
   final existingSubByKey = <String, SchemeSubstrandEntity>{
     for (final sub in activeSubstrands)
-      '${sub.strandId}|${sub.code.trim().toLowerCase()}': sub,
+      '${sub.strandId}|${canonicalCompactKey(sub.code)}': sub,
   };
 
   final stagedStrands = <String, SchemeStrandEntity>{};
   final stagedSubstrands = <String, SchemeSubstrandEntity>{};
+  final firstSubRowByKey = <String, int>{};
+  final countedStrandUpdates = <String>{};
   final errors = <String>[];
   final warnings = <String>[];
+  final conflicts = <ImportConflictItem>[];
   final resolvedTargets = <String>{};
   var newStrands = 0;
   var updatedStrands = 0;
   var newSubstrands = 0;
   var updatedSubstrands = 0;
+  var skippedConflicts = 0;
   var expandedRows = 0;
 
   for (var i = 0; i < parsed.records.length; i++) {
@@ -724,7 +853,8 @@ SchemeImportPlan planSchemeImport(
     }
 
     final subjRaw = (rec['subject'] ?? '').trim();
-    final subject = subjectLookup[subjRaw.toLowerCase()] ??
+    final subject =
+        subjectLookup[subjRaw.toLowerCase()] ??
         subjectLookup[normalizeHeader(subjRaw)];
     if (subject == null) {
       errors.add('Row $line: unknown subject "$subjRaw".');
@@ -741,8 +871,20 @@ SchemeImportPlan planSchemeImport(
       errors.add('Row $line: strand_code and strand_title are required.');
       continue;
     }
+    if (canonicalCompactKey(strandCode).isEmpty) {
+      errors.add(
+        'Row $line: strand_code "$strandCode" has no alphanumeric code.',
+      );
+      continue;
+    }
     if (subCode.isEmpty || subTitle.isEmpty) {
       errors.add('Row $line: substrand_code and substrand_title are required.');
+      continue;
+    }
+    if (canonicalCompactKey(subCode).isEmpty) {
+      errors.add(
+        'Row $line: substrand_code "$subCode" has no alphanumeric code.',
+      );
       continue;
     }
     if (outcome.isEmpty) {
@@ -764,8 +906,9 @@ SchemeImportPlan planSchemeImport(
     }
 
     final termRaw = (rec['term'] ?? '').trim();
-    final normalizedTerm =
-        termRaw.isEmpty ? 'Term 1' : tryNormalizeTermLabel(termRaw);
+    final normalizedTerm = termRaw.isEmpty
+        ? 'Term 1'
+        : tryNormalizeTermLabel(termRaw);
     if (normalizedTerm == null) {
       errors.add(
         'Row $line: unknown term "$termRaw". Use Term 1, Term 2, or Term 3 (or 1, 2, 3).',
@@ -811,26 +954,83 @@ SchemeImportPlan planSchemeImport(
       );
     }
 
+    final strandCodeNorm = canonicalCompactKey(strandCode);
+    final subCodeNorm = canonicalCompactKey(subCode);
+
     for (final classroom in classRes.classrooms) {
       final canonicalGrade = normalizeGradeLevel(classroom.gradeLevel);
       resolvedTargets.add(classroom.name);
 
-      final strandKey =
-          '${classroom.id}|${subject.id}|${strandCode.toLowerCase()}';
+      final strandKey = '${classroom.id}|${subject.id}|$strandCodeNorm';
+      final existingStrand = existingStrandByKey[strandKey];
+      final targetStrandId =
+          stagedStrands[strandKey]?.id ??
+          existingStrand?.id ??
+          'str_${targetYear}_${_slug(classroom.id)}_${_slug(subject.code)}_${_slug(strandCode)}';
+
+      final subKey = '$targetStrandId|$subCodeNorm';
+      if (firstSubRowByKey.containsKey(subKey)) {
+        final firstRow = firstSubRowByKey[subKey]!;
+        final msg =
+            'Row $line: duplicate substrand "$subCode" for ${classroom.name} · ${subject.code} in this file (first seen on row $firstRow).';
+        errors.add(msg);
+        conflicts.add(
+          ImportConflictItem(
+            rowNumber: line,
+            kind: ImportConflictKind.duplicateInFile,
+            identifier: '$subCode (${classroom.name})',
+            incomingLabel: '$subCode: $subTitle',
+            existingLabel: 'Row $firstRow in spreadsheet',
+            message: msg,
+          ),
+        );
+        continue;
+      }
+      firstSubRowByKey[subKey] = line;
+
+      final existingSub = existingSubByKey[subKey];
+      if (existingSub != null) {
+        conflicts.add(
+          ImportConflictItem(
+            rowNumber: line,
+            kind: ImportConflictKind.existingActive,
+            identifier: '$subCode · ${classroom.name}',
+            incomingLabel: '$subCode: $subTitle ($targetLessons lessons)',
+            existingLabel:
+                '${existingSub.code}: ${existingSub.title} (${existingSub.targetLessons} lessons)',
+            message:
+                'Row $line: substrand "$subCode" already exists in ${classroom.name} · ${subject.code} ($targetYear).',
+          ),
+        );
+        if (conflictMode == ImportConflictMode.skip) {
+          skippedConflicts++;
+          continue;
+        }
+        updatedSubstrands++;
+      } else {
+        newSubstrands++;
+      }
+
       var strand = stagedStrands[strandKey];
       if (strand == null) {
-        final existingStrand = existingStrandByKey[strandKey];
         if (existingStrand != null) {
-          strand = existingStrand.copyWith(
-            title: strandTitle,
-            term: normalizedTerm,
-            academicYear: targetYear,
-            gradeLevel: canonicalGrade,
-          );
-          updatedStrands++;
+          if (conflictMode == ImportConflictMode.update) {
+            strand = existingStrand.copyWith(
+              title: strandTitle,
+              term: normalizedTerm,
+              academicYear: targetYear,
+              gradeLevel: canonicalGrade,
+            );
+            stagedStrands[strandKey] = strand;
+            if (countedStrandUpdates.add(strandKey)) {
+              updatedStrands++;
+            }
+          } else {
+            strand = existingStrand;
+          }
         } else {
           strand = SchemeStrandEntity(
-            id: 'str_${targetYear}_${_slug(classroom.id)}_${_slug(subject.code)}_${_slug(strandCode)}',
+            id: targetStrandId,
             classroomId: classroom.id,
             subjectId: subject.id,
             code: strandCode,
@@ -840,25 +1040,14 @@ SchemeImportPlan planSchemeImport(
             academicYear: targetYear,
             gradeLevel: canonicalGrade,
           );
+          stagedStrands[strandKey] = strand;
           newStrands++;
         }
-        stagedStrands[strandKey] = strand;
-      }
-
-      final subKey = '${strand.id}|${subCode.toLowerCase()}';
-      final existingSub = existingSubByKey[subKey];
-      if (stagedSubstrands.containsKey(subKey)) {
-        warnings.add(
-          'Row $line: duplicate substrand "$subCode" for ${classroom.name} in same import batch — keeping latest row.',
-        );
-      } else if (existingSub != null) {
-        updatedSubstrands++;
-      } else {
-        newSubstrands++;
       }
 
       stagedSubstrands[subKey] = SchemeSubstrandEntity(
-        id: existingSub?.id ??
+        id:
+            existingSub?.id ??
             'sub_${targetYear}_${_slug(classroom.id)}_${_slug(subject.code)}_${_slug(subCode)}',
         strandId: strand.id,
         subjectId: subject.id,
@@ -870,8 +1059,9 @@ SchemeImportPlan planSchemeImport(
         gradeLevel: canonicalGrade,
         weekLabel: normalizedWeek,
         indicators: splitMultiValueCell(rec['indicators'] ?? ''),
-        keyInquiryQuestions:
-            splitMultiValueCell(rec['keyInquiryQuestions'] ?? ''),
+        keyInquiryQuestions: splitMultiValueCell(
+          rec['keyInquiryQuestions'] ?? '',
+        ),
         learningExperiences: (rec['learningExperiences'] ?? '').trim(),
         learningResources: resCanonical.canonical,
         assessmentMethods: methodCanonical.canonical,
@@ -889,10 +1079,12 @@ SchemeImportPlan planSchemeImport(
     substrands: stagedSubstrands.values.toList(),
     errors: errors,
     warnings: warnings,
+    conflicts: conflicts,
     newStrandsCount: newStrands,
     updatedStrandsCount: updatedStrands,
     newSubstrandsCount: newSubstrands,
     updatedSubstrandsCount: updatedSubstrands,
+    skippedConflictsCount: skippedConflicts,
     expandedRowsCount: expandedRows,
     targetAcademicYear: targetYear,
     resolvedTargets: resolvedTargets.toList(),
@@ -928,6 +1120,7 @@ LessonPlanImportPlan planLessonPlanImport(
   SchoolEcsState state,
   String rawText, {
   required String defaultTeacherId,
+  ImportConflictMode conflictMode = ImportConflictMode.skip,
   DateTime? now,
 }) {
   final parsed = toRecords(parseCsv(rawText), const {
@@ -949,14 +1142,23 @@ LessonPlanImportPlan planLessonPlanImport(
     ],
     'keyInquiryQuestions': ['keyinquiryquestions', 'inquiryquestions', 'kiq'],
     'learningExperiences': ['learningexperiences', 'activities'],
-    'learningResources': ['learningresources', 'resources', 'materials', 'tlrs'],
+    'learningResources': [
+      'learningresources',
+      'resources',
+      'materials',
+      'tlrs',
+    ],
     'assessmentMethods': [
       'assessmentmethods',
       'assessmentmethod',
       'methodcodes',
       'assessmenttools',
     ],
-    'assessmentActivity': ['assessmentactivity', 'assessment', 'assessmenttask'],
+    'assessmentActivity': [
+      'assessmentactivity',
+      'assessment',
+      'assessmenttask',
+    ],
     'reflectionNote': ['reflectionnote', 'reflection', 'notes', 'remarks'],
   });
 
@@ -984,7 +1186,7 @@ LessonPlanImportPlan planLessonPlanImport(
     return LessonPlanImportPlan(
       plans: const [],
       errors: [
-        'Too many rows (${parsed.records.length}). Import at most $maxImportRows at a time.'
+        'Too many rows (${parsed.records.length}). Import at most $maxImportRows at a time.',
       ],
     );
   }
@@ -1001,8 +1203,11 @@ LessonPlanImportPlan planLessonPlanImport(
   final plans = <LessonPlanEntity>[];
   final errors = <String>[];
   final warnings = <String>[];
+  final conflicts = <ImportConflictItem>[];
+  final seenPlanRowByKey = <String, int>{};
   var newCount = 0;
   var updatedCount = 0;
+  var skippedConflicts = 0;
   var inheritedFieldsCount = 0;
 
   for (var i = 0; i < parsed.records.length; i++) {
@@ -1017,7 +1222,8 @@ LessonPlanImportPlan planLessonPlanImport(
     final classroom = classRes.classroom!;
 
     final subjRaw = (rec['subject'] ?? '').trim();
-    final subject = subjectLookup[subjRaw.toLowerCase()] ??
+    final subject =
+        subjectLookup[subjRaw.toLowerCase()] ??
         subjectLookup[normalizeHeader(subjRaw)];
     if (subject == null) {
       errors.add('Row $line: unknown subject "$subjRaw".');
@@ -1039,14 +1245,16 @@ LessonPlanImportPlan planLessonPlanImport(
     final yearStrands = state.strandsForYear(dateYear);
     final yearSubstrands = state.substrandsForYear(dateYear);
     final yearPlans = state.lessonPlansForYear(dateYear);
-    final effectiveStrands =
-        yearStrands.isNotEmpty ? yearStrands : state.activeYearStrands;
-    final effectiveSubstrands =
-        yearSubstrands.isNotEmpty ? yearSubstrands : state.activeYearSubstrands;
+    final effectiveStrands = yearStrands.isNotEmpty
+        ? yearStrands
+        : state.activeYearStrands;
+    final effectiveSubstrands = yearSubstrands.isNotEmpty
+        ? yearSubstrands
+        : state.activeYearSubstrands;
     final strandById = {for (final st in effectiveStrands) st.id: st};
     final existingPlanByKey = <String, LessonPlanEntity>{
       for (final lp in yearPlans)
-        '${lp.classroomId}|${lp.substrandId}|${lp.scheduledDate}|${lp.title.trim().toLowerCase()}':
+        '${lp.classroomId}|${lp.substrandId}|${lp.scheduledDate}|${canonicalLabelKey(lp.title)}':
             lp,
     };
 
@@ -1055,21 +1263,23 @@ LessonPlanImportPlan planLessonPlanImport(
       errors.add('Row $line: substrand_code is required.');
       continue;
     }
+    final subCodeNorm = canonicalCompactKey(subCode);
 
     // Match substrand scoped to (classroom + subject) first, fallback to grade/subject-wide.
     final classScopedSub = effectiveSubstrands.where((sub) {
       if (sub.subjectId != subject.id) return false;
-      if (sub.code.trim().toLowerCase() != subCode.toLowerCase()) return false;
+      if (canonicalCompactKey(sub.code) != subCodeNorm) return false;
       final parentStrand = strandById[sub.strandId];
       return parentStrand?.classroomId == classroom.id;
     }).firstOrNull;
 
-    final fallbackSub = classScopedSub ??
+    final fallbackSub =
+        classScopedSub ??
         effectiveSubstrands
             .where(
               (sub) =>
                   sub.subjectId == subject.id &&
-                  sub.code.trim().toLowerCase() == subCode.toLowerCase(),
+                  canonicalCompactKey(sub.code) == subCodeNorm,
             )
             .firstOrNull;
 
@@ -1086,7 +1296,8 @@ LessonPlanImportPlan planLessonPlanImport(
     }
 
     final title = (rec['title'] ?? '').trim();
-    if (title.isEmpty) {
+    final titleNorm = canonicalLabelKey(title);
+    if (title.isEmpty || titleNorm.isEmpty) {
       errors.add('Row $line: lesson_title is required.');
       continue;
     }
@@ -1104,7 +1315,9 @@ LessonPlanImportPlan planLessonPlanImport(
     if (rawPeriods.isNotEmpty) {
       final parsedPeriods = int.tryParse(rawPeriods);
       if (parsedPeriods == null || parsedPeriods <= 0) {
-        errors.add('Row $line: periods "$rawPeriods" must be a positive integer.');
+        errors.add(
+          'Row $line: periods "$rawPeriods" must be a positive integer.',
+        );
         continue;
       }
       periods = parsedPeriods;
@@ -1136,10 +1349,44 @@ LessonPlanImportPlan planLessonPlanImport(
       teacherId = matchedTeacher.id;
     }
 
-    final key =
-        '${classroom.id}|${fallbackSub.id}|$date|${title.toLowerCase()}';
+    final key = '${classroom.id}|${fallbackSub.id}|$date|$titleNorm';
+    if (seenPlanRowByKey.containsKey(key)) {
+      final firstRow = seenPlanRowByKey[key]!;
+      final msg =
+          'Row $line: duplicate lesson "$title" on $date for ${classroom.name} in this spreadsheet (first seen on row $firstRow).';
+      errors.add(msg);
+      conflicts.add(
+        ImportConflictItem(
+          rowNumber: line,
+          kind: ImportConflictKind.duplicateInFile,
+          identifier: '$date · ${classroom.name}',
+          incomingLabel: title,
+          existingLabel: 'Row $firstRow in spreadsheet',
+          message: msg,
+        ),
+      );
+      continue;
+    }
+    seenPlanRowByKey[key] = line;
+
     final existing = existingPlanByKey[key];
     if (existing != null) {
+      conflicts.add(
+        ImportConflictItem(
+          rowNumber: line,
+          kind: ImportConflictKind.existingActive,
+          identifier: '$date · ${classroom.name}',
+          incomingLabel: '$title ($periods periods · ${status.label})',
+          existingLabel:
+              '${existing.title} (${existing.periodsAllocated} periods · ${existing.status.label})',
+          message:
+              'Row $line: "$title" on $date already exists for ${classroom.name}.',
+        ),
+      );
+      if (conflictMode == ImportConflictMode.skip) {
+        skippedConflicts++;
+        continue;
+      }
       updatedCount++;
     } else {
       newCount++;
@@ -1223,8 +1470,10 @@ LessonPlanImportPlan planLessonPlanImport(
     plans: plans,
     errors: errors,
     warnings: warnings,
+    conflicts: conflicts,
     newPlansCount: newCount,
     updatedPlansCount: updatedCount,
+    skippedConflictsCount: skippedConflicts,
     inheritedFieldsCount: inheritedFieldsCount,
   );
 }
@@ -1235,6 +1484,7 @@ LearnerImportPlan planLearnerImport(
   SchoolEcsState state,
   String rawText, {
   String? fallbackClassroomId,
+  ImportConflictMode conflictMode = ImportConflictMode.skip,
   DateTime? now,
 }) {
   final parsed = toRecords(parseCsv(rawText), const {
@@ -1272,25 +1522,37 @@ LearnerImportPlan planLearnerImport(
     return LearnerImportPlan(
       learners: const [],
       errors: [
-        'Too many rows (${parsed.records.length}). Import at most $maxImportRows at a time.'
+        'Too many rows (${parsed.records.length}). Import at most $maxImportRows at a time.',
       ],
     );
   }
 
-  final fallbackClass = (fallbackClassroomId != null &&
+  final fallbackClass =
+      (fallbackClassroomId != null &&
           state.classrooms.any((c) => c.id == fallbackClassroomId))
       ? state.classrooms.firstWhere((c) => c.id == fallbackClassroomId)
       : state.classrooms.firstOrNull;
+  final classNameById = {for (final c in state.classrooms) c.id: c.name};
   final existingByAdm = <String, LearnerEntity>{
-    for (final l in state.learners) l.admissionNo.trim().toLowerCase(): l,
+    for (final l in state.learners) canonicalCompactKey(l.admissionNo): l,
+  };
+  final archivedByAdm = <String, ArchivedRecord<LearnerEntity>>{
+    for (final a in state.archivedLearners)
+      canonicalCompactKey(a.entity.admissionNo): a,
   };
   final stamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
-  final defaultDate = (now ?? DateTime.now()).toIso8601String().substring(0, 10);
-  final seenAdm = <String>{};
+  final defaultDate = (now ?? DateTime.now()).toIso8601String().substring(
+    0,
+    10,
+  );
+  final seenAdmRow = <String, int>{};
   final learners = <LearnerEntity>[];
   final errors = <String>[];
+  final warnings = <String>[];
+  final conflicts = <ImportConflictItem>[];
   var newCount = 0;
   var updatedCount = 0;
+  var skippedConflicts = 0;
 
   for (var i = 0; i < parsed.records.length; i++) {
     final rec = parsed.records[i];
@@ -1301,9 +1563,46 @@ LearnerImportPlan planLearnerImport(
       errors.add('Row $line: admission_no and name are required.');
       continue;
     }
-    final admKey = adm.toLowerCase();
-    if (seenAdm.contains(admKey)) {
-      errors.add('Row $line: duplicate admission_no "$adm" in batch.');
+    final admKey = canonicalCompactKey(adm);
+    if (admKey.isEmpty) {
+      errors.add('Row $line: admission_no "$adm" has no letters or digits.');
+      continue;
+    }
+    if (seenAdmRow.containsKey(admKey)) {
+      final firstRow = seenAdmRow[admKey]!;
+      final msg =
+          'Row $line: duplicate admission_no "$adm" inside spreadsheet (matches row $firstRow).';
+      errors.add(msg);
+      conflicts.add(
+        ImportConflictItem(
+          rowNumber: line,
+          kind: ImportConflictKind.duplicateInFile,
+          identifier: adm,
+          incomingLabel: name,
+          existingLabel: 'Row $firstRow in spreadsheet',
+          message: msg,
+        ),
+      );
+      continue;
+    }
+
+    final archived = archivedByAdm[admKey];
+    if (archived != null) {
+      final msg =
+          'Row $line: admission_no "$adm" is reserved by archived learner ${archived.entity.name} (${archived.entity.admissionNo}). Restore from archive instead.';
+      errors.add(msg);
+      conflicts.add(
+        ImportConflictItem(
+          rowNumber: line,
+          kind: ImportConflictKind.existingArchived,
+          identifier: adm,
+          incomingLabel: name,
+          existingLabel:
+              '${archived.entity.name} (${archived.entity.admissionNo}) [Archived]',
+          message: msg,
+        ),
+      );
+      seenAdmRow[admKey] = line;
       continue;
     }
 
@@ -1312,7 +1611,9 @@ LearnerImportPlan planLearnerImport(
     if (rawClass.isEmpty) {
       resolvedClass = fallbackClass;
       if (resolvedClass == null) {
-        errors.add('Row $line: classroom is required because no default classroom exists.');
+        errors.add(
+          'Row $line: classroom is required because no default classroom exists.',
+        );
         continue;
       }
     } else {
@@ -1330,13 +1631,31 @@ LearnerImportPlan planLearnerImport(
       continue;
     }
 
+    seenAdmRow[admKey] = line;
     final existing = existingByAdm[admKey];
     if (existing != null) {
+      final existingClass =
+          classNameById[existing.classroomId] ?? existing.classroomId;
+      conflicts.add(
+        ImportConflictItem(
+          rowNumber: line,
+          kind: ImportConflictKind.existingActive,
+          identifier: adm,
+          incomingLabel: '$name (${resolvedClass!.name})',
+          existingLabel:
+              '${existing.name} (${existing.admissionNo} · $existingClass)',
+          message:
+              'Row $line: admission_no "$adm" already belongs to ${existing.name}.',
+        ),
+      );
+      if (conflictMode == ImportConflictMode.skip) {
+        skippedConflicts++;
+        continue;
+      }
       updatedCount++;
     } else {
       newCount++;
     }
-    seenAdm.add(admKey);
 
     final rawParent = (rec['parentName'] ?? '').trim();
     final rawEmail = (rec['parentEmail'] ?? '').trim();
@@ -1374,8 +1693,11 @@ LearnerImportPlan planLearnerImport(
   return LearnerImportPlan(
     learners: learners,
     errors: errors,
+    warnings: warnings,
+    conflicts: conflicts,
     newCount: newCount,
     updatedCount: updatedCount,
+    skippedConflictsCount: skippedConflicts,
   );
 }
 
@@ -1402,9 +1724,8 @@ String buildSchemeEntryTemplateCsv(
     classrooms = sortedClasses.take(1).toList();
   }
 
-  final subjects = (subjectId != null &&
-          subjectId.isNotEmpty &&
-          subjectId != 'ALL')
+  final subjects =
+      (subjectId != null && subjectId.isNotEmpty && subjectId != 'ALL')
       ? state.subjects.where((s) => s.id == subjectId).toList()
       : state.subjects.take(2).toList();
 
@@ -1443,27 +1764,29 @@ String buildSchemeEntryTemplateCsv(
   final targetClass = classrooms.first;
   final useGradeTarget =
       (classroomId == null || classroomId.isEmpty || classroomId == 'ALL') &&
-          gradeLevel != null &&
-          gradeLevel.isNotEmpty &&
-          gradeLevel != 'ALL';
+      gradeLevel != null &&
+      gradeLevel.isNotEmpty &&
+      gradeLevel != 'ALL';
   final targetCell = useGradeTarget
       ? normalizeGradeLevel(targetClass.gradeLevel)
       : targetClass.name;
   final defaultTerm = normalizeTermLabel(state.activeYearEntity.activeTerm);
   final activeStrands = state.activeYearStrands;
 
-  final sampleResources = (state.learningResources.isNotEmpty
-          ? state.learningResources
-          : defaultLearningResources)
-      .take(3)
-      .map((r) => r.code)
-      .join(', ');
-  final sampleMethods = (state.assessmentMethods.isNotEmpty
-          ? state.assessmentMethods
-          : defaultAssessmentMethods)
-      .take(3)
-      .map((m) => m.code)
-      .join(', ');
+  final sampleResources =
+      (state.learningResources.isNotEmpty
+              ? state.learningResources
+              : defaultLearningResources)
+          .take(3)
+          .map((r) => r.code)
+          .join(', ');
+  final sampleMethods =
+      (state.assessmentMethods.isNotEmpty
+              ? state.assessmentMethods
+              : defaultAssessmentMethods)
+          .take(3)
+          .map((m) => m.code)
+          .join(', ');
 
   for (var i = 0; i < subjects.length; i++) {
     final subj = subjects[i];
@@ -1517,9 +1840,8 @@ String buildLessonPlanEntryTemplateCsv(
   String? subjectId,
   DateTime? date,
 }) {
-  final effectiveClass = (classroomId != null &&
-          classroomId.isNotEmpty &&
-          classroomId != 'ALL')
+  final effectiveClass =
+      (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
       ? state.classrooms.where((c) => c.id == classroomId).firstOrNull
       : sortClassroomsByGrade(state.classrooms).firstOrNull;
   if (effectiveClass == null) {
@@ -1530,24 +1852,28 @@ String buildLessonPlanEntryTemplateCsv(
   final yearSubstrands = state.activeYearSubstrands;
   final strandById = {for (final st in yearStrands) st.id: st};
   final subjectById = {for (final s in state.subjects) s.id: s};
-  final matchedSubstrands = yearSubstrands.where((sub) {
-    final st = strandById[sub.strandId];
-    if (st == null || st.classroomId != effectiveClass.id) return false;
-    if (subjectId != null &&
-        subjectId.isNotEmpty &&
-        subjectId != 'ALL' &&
-        sub.subjectId != subjectId) {
-      return false;
-    }
-    return true;
-  }).take(15).toList();
+  final matchedSubstrands = yearSubstrands
+      .where((sub) {
+        final st = strandById[sub.strandId];
+        if (st == null || st.classroomId != effectiveClass.id) return false;
+        if (subjectId != null &&
+            subjectId.isNotEmpty &&
+            subjectId != 'ALL' &&
+            sub.subjectId != subjectId) {
+          return false;
+        }
+        return true;
+      })
+      .take(15)
+      .toList();
 
   if (matchedSubstrands.isEmpty) {
     return lessonPlanCsvTemplate;
   }
 
   final isoDate = _effectiveTemplateDate(state, date: date);
-  final defaultTeacher = state.teachers
+  final defaultTeacher =
+      state.teachers
           .where((t) => t.id == effectiveClass.classTeacherId)
           .firstOrNull ??
       state.teachers.firstOrNull;
@@ -1610,9 +1936,8 @@ String buildAssessmentEntryTemplateCsv(
   String? substrandId,
   DateTime? date,
 }) {
-  final effectiveClass = (classroomId != null &&
-          classroomId.isNotEmpty &&
-          classroomId != 'ALL')
+  final effectiveClass =
+      (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
       ? state.classrooms.where((c) => c.id == classroomId).firstOrNull
       : sortClassroomsByGrade(state.classrooms).firstOrNull;
   if (effectiveClass == null) {
@@ -1622,7 +1947,8 @@ String buildAssessmentEntryTemplateCsv(
   final classLearners = state.learners
       .where(
         (l) =>
-            l.classroomId == effectiveClass.id && l.enrollmentStatus != 'Alumni',
+            l.classroomId == effectiveClass.id &&
+            l.enrollmentStatus != 'Alumni',
       )
       .toList();
   final yearStrands = state.activeYearStrands;
@@ -1631,9 +1957,10 @@ String buildAssessmentEntryTemplateCsv(
   final targetSub = (substrandId != null && substrandId.isNotEmpty)
       ? yearSubstrands.where((s) => s.id == substrandId).firstOrNull
       : yearSubstrands.where((sub) {
-          final st = strandById[sub.strandId];
-          return st?.classroomId == effectiveClass.id;
-        }).firstOrNull ?? yearSubstrands.firstOrNull;
+              final st = strandById[sub.strandId];
+              return st?.classroomId == effectiveClass.id;
+            }).firstOrNull ??
+            yearSubstrands.firstOrNull;
 
   if (classLearners.isEmpty || targetSub == null) {
     return assessmentCsvTemplate;
@@ -1641,8 +1968,9 @@ String buildAssessmentEntryTemplateCsv(
 
   final isoDate = _effectiveTemplateDate(state, date: date);
   final existingByLearner = {
-    for (final a
-        in state.activeYearAssessments.where((a) => a.substrandId == targetSub.id))
+    for (final a in state.activeYearAssessments.where(
+      (a) => a.substrandId == targetSub.id,
+    ))
       a.learnerId: a,
   };
 
@@ -1679,9 +2007,8 @@ String buildLearnerEntryTemplateCsv(
   String? classroomId,
   DateTime? date,
 }) {
-  final cls = (classroomId != null &&
-          classroomId.isNotEmpty &&
-          classroomId != 'ALL')
+  final cls =
+      (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
       ? state.classrooms.where((c) => c.id == classroomId).firstOrNull
       : sortClassroomsByGrade(state.classrooms).firstOrNull;
   if (cls == null) {
@@ -1734,4 +2061,3 @@ String buildStaffEntryTemplateCsv(SchoolEcsState state) {
     ['Jane Wanjiru', 'jane.wanjiru@school.edu', subjectSample],
   ]);
 }
-
