@@ -324,11 +324,12 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         drawer: showPersistentSidebar
             ? null
             : Drawer(
-                width: 300,
+                width: 310,
                 backgroundColor: p.surface,
-                shape: RoundedRectangleBorder(
+                elevation: 16,
+                shape: const RoundedRectangleBorder(
                   borderRadius: BorderRadius.horizontal(
-                    right: Radius.circular(18),
+                    right: Radius.circular(24),
                   ),
                 ),
                 child: SafeArea(
@@ -461,16 +462,16 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        width: 28,
-                        height: 28,
+                        width: 32,
+                        height: 32,
                         decoration: BoxDecoration(
-                          color: Color(0xFF1D4ED8),
-                          borderRadius: BorderRadius.circular(8),
+                          color: p.primary,
+                          borderRadius: BorderRadius.circular(9),
                         ),
-                        child: Icon(
+                        child: const Icon(
                           Icons.school_outlined,
                           color: Colors.white,
-                          size: 16,
+                          size: 18,
                         ),
                       ),
                       SizedBox(width: 8),
@@ -558,37 +559,37 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 role: role,
                 isSm: isSm,
               ),
-              SizedBox(width: 8),
+              const SizedBox(width: 8),
               Tooltip(
                 message: 'Quick Jump (Ctrl+K)',
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(9999),
                   onTap: () => _showQuickJumpDialog(context),
                   child: Container(
-                    height: 36,
-                    padding: EdgeInsets.symmetric(horizontal: isSm ? 12 : 9),
+                    height: 38,
+                    padding: EdgeInsets.symmetric(horizontal: isSm ? 14 : 10),
                     decoration: BoxDecoration(
                       color: p.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: p.inputBorder),
+                      borderRadius: BorderRadius.circular(9999),
+                      border: Border.all(color: p.border),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.search, size: 15, color: p.textMuted),
+                        Icon(Icons.search, size: 16, color: p.textMuted),
                         if (isSm) ...[
-                          SizedBox(width: 7),
+                          const SizedBox(width: 8),
                           Text(
                             'Quick Jump',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w500,
                               color: p.textSecondary,
                             ),
                           ),
-                          SizedBox(width: 10),
+                          const SizedBox(width: 10),
                           Container(
-                            padding: EdgeInsets.symmetric(
+                            padding: const EdgeInsets.symmetric(
                               horizontal: 6,
                               vertical: 2,
                             ),
@@ -601,8 +602,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               'Ctrl K',
                               style: TextStyle(
                                 fontFamily: 'monospace',
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
                                 color: p.textMuted,
                               ),
                             ),
@@ -613,13 +614,62 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   ),
                 ),
               ),
-              SizedBox(width: 8),
-              SizedBox(width: 8),
+              const SizedBox(width: 8),
+              Tooltip(
+                message: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(9999),
+                  onTap: () {
+                    final nextDark = !isDark;
+                    ref.read(themeModeProvider.notifier).state =
+                        nextDark ? ThemeMode.dark : ThemeMode.light;
+                  },
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: p.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(9999),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Icon(
+                      isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+                      size: 18,
+                      color: isDark ? const Color(0xFFFBBF24) : p.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
 
-              PopupMenuButton(
-                tooltip: 'settings',
-                icon: Icon(Icons.settings_outlined),
-                color: p.isDark ? Colors.black : Colors.white,
+              PopupMenuButton<_MenuItem>(
+                tooltip: 'Settings and Account',
+                color: p.surface,
+                elevation: 4,
+                shadowColor: const Color(0x1A0F172A),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: p.border),
+                ),
+                icon: Container(
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: p.primarySoftBg,
+                    borderRadius: BorderRadius.circular(9999),
+                    border: Border.all(color: p.primarySoftBorder),
+                  ),
+                  child: Text(
+                    user != null ? _initialsFor(user.displayName) : 'SC',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: p.primary,
+                    ),
+                  ),
+                ),
                 onSelected: (value) {
                   value.onSelected();
                 },
@@ -811,6 +861,13 @@ class _PortalShellState extends ConsumerState<PortalShell> {
       message: 'Switch Academic Year (${activeYear.label})',
       child: PopupMenuButton<String>(
         tooltip: '',
+        color: p.surface,
+        elevation: 4,
+        shadowColor: const Color(0x1A0F172A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: p.border),
+        ),
         initialValue: ecsState.activeAcademicYear,
         onSelected: (selected) async {
           if (selected == '__manage__') {
@@ -887,39 +944,56 @@ class _PortalShellState extends ConsumerState<PortalShell> {
           ],
         ],
         child: Container(
-          height: 36,
-          padding: EdgeInsets.symmetric(horizontal: isSm ? 10 : 8),
+          height: 38,
+          padding: EdgeInsets.symmetric(horizontal: isSm ? 12 : 9),
           decoration: BoxDecoration(
             color: p.surfaceSubtle,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: p.inputBorder),
+            borderRadius: BorderRadius.circular(9999),
+            border: Border.all(color: p.border),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.calendar_today_outlined, size: 14, color: statusColor),
-              SizedBox(width: 6),
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: statusColor,
+                ),
+              ),
+              const SizedBox(width: 7),
               Text(
                 activeYear.year,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                   color: p.textPrimary,
                 ),
               ),
               if (isSm) ...[
-                SizedBox(width: 5),
-                Text(
-                  activeYear.status.label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: statusColor,
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(9999),
+                  ),
+                  child: Text(
+                    activeYear.status.label,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: statusColor,
+                    ),
                   ),
                 ),
               ],
-              SizedBox(width: 2),
-              Icon(Icons.arrow_drop_down, size: 17, color: p.textSecondary),
+              const SizedBox(width: 3),
+              Icon(Icons.keyboard_arrow_down, size: 16, color: p.textSecondary),
             ],
           ),
         ),
@@ -962,15 +1036,13 @@ class _PortalShellState extends ConsumerState<PortalShell> {
       children: [
         // Brand Header
         Container(
-          padding: EdgeInsets.fromLTRB(
-            collapsed ? 12 : 16,
-            14,
-            collapsed ? 12 : 12,
-            14,
+          height: 68,
+          padding: EdgeInsets.symmetric(
+            horizontal: collapsed ? 14 : 18,
           ),
           decoration: BoxDecoration(
-            color: p.surfaceSubtle,
-            border: Border(bottom: BorderSide(color: p.divider)),
+            color: p.surface,
+            border: Border(bottom: BorderSide(color: p.border)),
           ),
           child: Row(
             mainAxisAlignment: collapsed
@@ -978,7 +1050,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 : MainAxisAlignment.start,
             children: [
               InkWell(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
                 onTap: () {
                   if (inDrawer) Navigator.pop(context);
                   PortalNavigator.go(context, '/');
@@ -987,38 +1059,61 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 34,
-                      height: 34,
+                      width: 38,
+                      height: 38,
                       decoration: BoxDecoration(
-                        color: Color(0xFF1D4ED8),
-                        borderRadius: BorderRadius.circular(9),
+                        color: p.primary,
+                        borderRadius: BorderRadius.circular(11),
+                        boxShadow: [
+                          BoxShadow(
+                            color: p.primary.withValues(alpha: 0.28),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
                       ),
-                      child: Icon(
+                      child: const Icon(
                         Icons.school_outlined,
                         color: Colors.white,
-                        size: 18,
+                        size: 20,
                       ),
                     ),
                     if (!collapsed) ...[
-                      SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
                             'Schola',
                             style: TextStyle(
-                              fontSize: 17,
+                              fontSize: 18,
                               fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
+                              letterSpacing: -0.4,
                               color: p.textPrimary,
                             ),
                           ),
-                          Text(
-                            '${_roleTitle(role)} Workspace',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: p.primary,
+                          const SizedBox(height: 1),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.primarySoftBg,
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: p.primarySoftBorder.withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: Text(
+                              _roleTitle(role).toUpperCase(),
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.5,
+                                color: p.primary,
+                              ),
                             ),
                           ),
                         ],
@@ -1027,7 +1122,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   ],
                 ),
               ),
-              if (!collapsed) Spacer(),
+              if (!collapsed) const Spacer(),
               if (inDrawer)
                 IconButton(
                   tooltip: 'Close Menu',
@@ -1098,27 +1193,27 @@ class _PortalShellState extends ConsumerState<PortalShell> {
           child: ListView(
             padding: EdgeInsets.symmetric(
               horizontal: collapsed ? 10 : 12,
-              vertical: 8,
+              vertical: 10,
             ),
             children: [
               for (final grp in _NavGroup.values)
                 if (items.any((i) => i.group == grp)) ...[
                   if (!collapsed)
                     Padding(
-                      padding: EdgeInsets.fromLTRB(10, 14, 10, 6),
+                      padding: const EdgeInsets.fromLTRB(10, 14, 10, 6),
                       child: Text(
                         grp.label.toUpperCase(),
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
-                          letterSpacing: 0.75,
+                          letterSpacing: 1.1,
                           color: p.textMuted,
                         ),
                       ),
                     )
                   else
                     Padding(
-                      padding: EdgeInsets.symmetric(vertical: 6),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Divider(height: 1, color: p.divider),
                     ),
                   ..._orderedGroupItems(items, grp, collapsed).map((item) {
@@ -1131,15 +1226,21 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     final expanded = hasKids && _isExpanded(item, kids);
                     final childActive = hasKids && kids.any(_isSelected);
 
+                    final activeBg = isDark
+                        ? p.primary
+                        : const Color(0xFF0F172A);
+                    const activeFg = Colors.white;
+
                     final tileContent = Material(
                       color: selected
-                          ? p.primarySoftBg
+                          ? activeBg
                           : (childActive && !collapsed
-                                ? p.surfaceSubtle
+                                ? p.surfaceMuted
                                 : Colors.transparent),
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(12),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(12),
+                        hoverColor: selected ? null : p.surfaceMuted,
                         onTap: () {
                           if (hasKids) {
                             setState(() => _expandedParents.add(item.path));
@@ -1149,17 +1250,23 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         },
                         child: Container(
                           padding: EdgeInsets.fromLTRB(
+                            collapsed ? 0 : 12,
+                            isChild ? 8 : 10,
                             collapsed ? 0 : 10,
-                            isChild ? 7 : 9,
-                            collapsed ? 0 : 8,
-                            isChild ? 7 : 9,
+                            isChild ? 8 : 10,
                           ),
                           decoration: selected
                               ? BoxDecoration(
-                                  borderRadius: BorderRadius.circular(9),
-                                  border: Border.all(
-                                    color: p.primarySoftBorder,
-                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: activeBg.withValues(
+                                        alpha: isDark ? 0.32 : 0.16,
+                                      ),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ],
                                 )
                               : null,
                           child: Row(
@@ -1167,24 +1274,15 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                 ? MainAxisAlignment.center
                                 : MainAxisAlignment.start,
                             children: [
-                              if (selected && !collapsed) ...[
-                                Container(
-                                  width: 3,
-                                  height: isChild ? 16 : 20,
-                                  decoration: BoxDecoration(
-                                    color: p.primary,
-                                    borderRadius: BorderRadius.circular(3),
-                                  ),
-                                ),
-                                SizedBox(width: 8),
-                              ],
                               Icon(
                                 item.icon,
                                 size: isChild ? 16 : 18,
-                                color: selected ? p.primary : p.textSecondary,
+                                color: selected
+                                    ? activeFg
+                                    : p.textSecondary,
                               ),
                               if (!collapsed) ...[
-                                SizedBox(width: 10),
+                                const SizedBox(width: 11),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -1199,7 +1297,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                               ? FontWeight.w700
                                               : FontWeight.w500,
                                           color: selected
-                                              ? p.primary
+                                              ? activeFg
                                               : p.textPrimary,
                                         ),
                                       ),
@@ -1212,7 +1310,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             fontSize: 10.5,
-                                            color: p.textMuted,
+                                            color: selected
+                                                ? activeFg.withValues(alpha: 0.75)
+                                                : p.textMuted,
                                           ),
                                         ),
                                     ],
@@ -1231,9 +1331,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                       }
                                     }),
                                     child: Container(
-                                      padding: EdgeInsets.all(4),
+                                      padding: const EdgeInsets.all(4),
                                       decoration: BoxDecoration(
-                                        color: p.surfaceMuted,
+                                        color: selected
+                                            ? Colors.white.withValues(alpha: 0.15)
+                                            : p.surfaceMuted,
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Icon(
@@ -1241,7 +1343,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                             ? Icons.keyboard_arrow_up
                                             : Icons.keyboard_arrow_down,
                                         size: 16,
-                                        color: p.textSecondary,
+                                        color: selected
+                                            ? activeFg
+                                            : p.textSecondary,
                                       ),
                                     ),
                                   ),
@@ -1254,7 +1358,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
 
                     final wrappedTile = (isChild && !collapsed)
                         ? Padding(
-                            padding: EdgeInsets.only(left: 16),
+                            padding: const EdgeInsets.only(left: 16),
                             child: Container(
                               decoration: BoxDecoration(
                                 border: Border(
@@ -1264,14 +1368,14 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                   ),
                                 ),
                               ),
-                              padding: EdgeInsets.only(left: 8),
+                              padding: const EdgeInsets.only(left: 8),
                               child: tileContent,
                             ),
                           )
                         : tileContent;
 
                     return Padding(
-                      padding: EdgeInsets.only(bottom: 3),
+                      padding: const EdgeInsets.only(bottom: 4),
                       child: collapsed
                           ? Tooltip(
                               message: _tr(item.labelFor(role)),
@@ -1294,33 +1398,33 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Container(
-                  padding: EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: p.surfaceSubtle,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: p.border),
                   ),
                   child: Row(
                     children: [
                       Container(
-                        width: 34,
-                        height: 34,
+                        width: 38,
+                        height: 38,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: p.primarySoftBg,
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: p.primarySoftBorder),
                         ),
                         child: Text(
                           _initialsFor(user.displayName),
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 13,
                             fontWeight: FontWeight.w800,
                             color: p.primary,
                           ),
                         ),
                       ),
-                      SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1330,7 +1434,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w700,
                                 color: p.textPrimary,
                               ),
@@ -1340,7 +1444,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 color: p.textMuted,
                               ),
                             ),
