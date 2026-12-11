@@ -1882,7 +1882,9 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                                       ? FontWeight.w700
                                       : FontWeight.w500,
                                   color: isToday
-                                      ? Colors.white
+                                      ? (p.isDark
+                                          ? const Color(0xFF09090B)
+                                          : Colors.white)
                                       : (isSelected
                                           ? p.primary
                                           : p.textPrimary),
