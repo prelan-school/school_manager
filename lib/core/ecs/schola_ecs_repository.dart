@@ -11,6 +11,7 @@ import '../../features/schemes/domain/scheme_nodes.dart';
 import '../../features/school_diary/domain/diary_entry.dart';
 import '../../features/timetable/domain/timetable_slot.dart';
 import 'academic_year.dart';
+import 'annual_rollover.dart';
 import 'archived_record.dart';
 import 'audit_log.dart';
 import 'ecs_seed_data.dart';
@@ -765,6 +766,442 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       await ensureYearWorkspaceLoaded(year);
     }
     return null;
+  }
+
+  Future<void> ensureAnnualRolloversLoaded({bool forceRefresh = false}) {
+    if (!useFirestore || _currentUser?.role != PortalRole.admin) {
+      return Future.value();
+    }
+    return _loadScope(
+      scope: 'annual_rollovers',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        try {
+          final snap = await db.collection('annual_rollovers').get();
+          if (!mounted) return;
+          final records = snap.docs
+              .map((d) => AnnualRolloverRecord.fromMap(d.id, d.data()))
+              .toList()
+            ..sort((a, b) => b.executedAt.compareTo(a.executedAt));
+          state = state.copyWith(annualRollovers: records);
+        } on FirebaseException catch (err) {
+          if (err.code == 'permission-denied') {
+            return;
+          }
+          rethrow;
+        }
+      },
+    );
+  }
+
+  Future<({AnnualRolloverRecord? record, String? error})> executeAnnualRollover({
+    required String fromYear,
+    required String toYear,
+  }) async {
+    final cleanFrom = fromYear.trim();
+    final cleanTo = toYear.trim();
+    if (!isValidAcademicYearId(cleanFrom) || !isValidAcademicYearId(cleanTo)) {
+      return (
+        record: null,
+        error: 'Enter valid 4-digit academic years (2000 to 2099).',
+      );
+    }
+    final fromNum = int.parse(cleanFrom);
+    final toNum = int.parse(cleanTo);
+    if (toNum <= fromNum) {
+      return (
+        record: null,
+        error:
+            'Target academic year ($cleanTo) must be later than source year ($cleanFrom).',
+      );
+    }
+
+    if (useFirestore) {
+      await Future.wait([
+        ensureCatalogLoaded(forceRefresh: true),
+        ensureLearnersLoaded(forceRefresh: true),
+        ensureAnnualRolloversLoaded(forceRefresh: true),
+      ]);
+    }
+
+    final plan = AnnualRolloverPlanner.buildPlan(
+      state: state,
+      fromYear: cleanFrom,
+      toYear: cleanTo,
+    );
+    if (plan.totalAffected == 0) {
+      return (
+        record: null,
+        error:
+            'No active learners with recognized grade classrooms were found to promote or graduate.',
+      );
+    }
+
+    final now = _nowIso();
+    final previousYearStatuses = <String, String>{
+      for (final y in state.academicYears) y.year: y.status.key,
+    };
+    final createdClassrooms = plan.autoCreatedClassrooms
+        .map((c) => c.copyWith(updatedBy: _actorName, updatedAt: now))
+        .toList();
+
+    final record = AnnualRolloverRecord(
+      id: 'roll_${cleanFrom}_${cleanTo}_${DateTime.now().millisecondsSinceEpoch}',
+      fromYear: cleanFrom,
+      toYear: cleanTo,
+      status: AnnualRolloverStatus.applied,
+      executedAt: now,
+      executedBy: _actorName,
+      executedByUid: _actorId,
+      learnerSnapshots: plan.snapshots,
+      createdClassroomIds: createdClassrooms.map((c) => c.id).toList(),
+      previousYearStatuses: previousYearStatuses,
+      promotedCount: plan.promotedCount,
+      graduatedCount: plan.graduatedCount,
+    );
+
+    final snapByLearnerId = {
+      for (final s in plan.snapshots) s.learnerId: s,
+    };
+    final updatedLearners = state.learners.map((l) {
+      final snap = snapByLearnerId[l.id];
+      if (snap == null) return l;
+      return l.copyWith(
+        classroomId: snap.newClassroomId,
+        enrollmentStatus: snap.newEnrollmentStatus,
+      );
+    }).toList();
+
+    final updatedClassrooms = sortClassroomsByGrade([
+      ...state.classrooms,
+      ...createdClassrooms,
+    ]);
+
+    final existingFrom =
+        state.academicYears.where((y) => y.year == cleanFrom).firstOrNull;
+    final existingTo =
+        state.academicYears.where((y) => y.year == cleanTo).firstOrNull;
+    final updatedYears = <AcademicYearEntity>[];
+    for (final y in state.academicYears) {
+      if (y.year == cleanFrom) {
+        updatedYears.add(
+          y.copyWith(
+            status: AcademicYearStatus.archived,
+            updatedAt: now,
+            updatedBy: _actorName,
+          ),
+        );
+      } else if (y.year == cleanTo) {
+        updatedYears.add(
+          y.copyWith(
+            status: AcademicYearStatus.active,
+            activeTerm: 'Term 1',
+            updatedAt: now,
+            updatedBy: _actorName,
+          ),
+        );
+      } else if (y.status == AcademicYearStatus.active) {
+        updatedYears.add(
+          y.copyWith(
+            status: y.year.compareTo(cleanTo) < 0
+                ? AcademicYearStatus.archived
+                : AcademicYearStatus.planned,
+            updatedAt: now,
+            updatedBy: _actorName,
+          ),
+        );
+      } else {
+        updatedYears.add(y);
+      }
+    }
+    if (existingFrom == null) {
+      updatedYears.add(
+        AcademicYearEntity(
+          year: cleanFrom,
+          label: 'Academic Year $cleanFrom',
+          status: AcademicYearStatus.archived,
+          createdAt: now,
+          updatedAt: now,
+          updatedBy: _actorName,
+        ),
+      );
+    }
+    if (existingTo == null) {
+      updatedYears.add(
+        AcademicYearEntity(
+          year: cleanTo,
+          label: 'Academic Year $cleanTo',
+          status: AcademicYearStatus.active,
+          activeTerm: 'Term 1',
+          createdAt: now,
+          updatedAt: now,
+          updatedBy: _actorName,
+        ),
+      );
+    }
+    final sortedYears = sortAcademicYearsDescending(updatedYears);
+
+    await _writeFirestore((db) async {
+      final ops =
+          <({DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data, bool merge})>[];
+      for (final cls in createdClassrooms) {
+        ops.add((
+          ref: db.collection('classrooms').doc(cls.id),
+          data: cls.toMap(),
+          merge: false,
+        ));
+        final lock = UniquenessRegistry.classroomSpec(cls);
+        if (lock != null) {
+          ops.add((
+            ref: db.collection('unique_keys').doc(lock.keyId),
+            data: lock.toFirestoreMap(updatedAt: now, updatedBy: _actorName),
+            merge: false,
+          ));
+        }
+      }
+      for (final learner in updatedLearners) {
+        if (!snapByLearnerId.containsKey(learner.id)) continue;
+        ops.add((
+          ref: db.collection('learners').doc(learner.id),
+          data: learner.toMap(),
+          merge: true,
+        ));
+      }
+      for (final yr in sortedYears) {
+        ops.add((
+          ref: db.collection('academic_years').doc(yr.year),
+          data: yr.toMap(),
+          merge: true,
+        ));
+      }
+      ops.add((
+        ref: db.collection('annual_rollovers').doc(record.id),
+        data: record.toMap(),
+        merge: false,
+      ));
+
+      const chunkSize = 320;
+      for (var i = 0; i < ops.length; i += chunkSize) {
+        final batch = db.batch();
+        final end = (i + chunkSize) > ops.length ? ops.length : i + chunkSize;
+        for (var j = i; j < end; j++) {
+          final op = ops[j];
+          if (op.merge) {
+            batch.set(op.ref, op.data, SetOptions(merge: true));
+          } else {
+            batch.set(op.ref, op.data);
+          }
+        }
+        await batch.commit();
+      }
+    });
+
+    state = state.copyWith(
+      classrooms: updatedClassrooms,
+      learners: updatedLearners,
+      academicYears: sortedYears,
+      activeAcademicYear: cleanTo,
+      annualRollovers: [record, ...state.annualRollovers],
+    );
+
+    await _recordAudit(
+      action: 'rolled_over',
+      entityType: 'annual_rollover',
+      entityId: record.id,
+      targetLabel: 'Annual School Rollover ($cleanFrom -> $cleanTo)',
+      detail:
+          'Promoted ${plan.promotedCount} learner(s), graduated ${plan.graduatedCount} learner(s), auto-created ${createdClassrooms.length} classroom stream(s)',
+      academicYear: cleanTo,
+    );
+
+    if (useFirestore) {
+      await ensureYearWorkspaceLoaded(cleanTo);
+    }
+
+    return (record: record, error: null);
+  }
+
+  Future<({AnnualRolloverRecord? record, String? error})>
+      rollBackAnnualProceedings({
+    String? rolloverId,
+  }) async {
+    if (useFirestore) {
+      await Future.wait([
+        ensureCatalogLoaded(forceRefresh: true),
+        ensureLearnersLoaded(forceRefresh: true),
+        ensureAnnualRolloversLoaded(forceRefresh: true),
+      ]);
+    }
+
+    final target = rolloverId != null
+        ? state.annualRollovers
+            .where((r) => r.id == rolloverId && r.isApplied)
+            .firstOrNull
+        : state.annualRollovers.where((r) => r.isApplied).firstOrNull;
+    if (target == null) {
+      return (
+        record: null,
+        error: 'No applied annual rollover record was found to roll back.',
+      );
+    }
+
+    final now = _nowIso();
+    final snapByLearnerId = {
+      for (final s in target.learnerSnapshots) s.learnerId: s,
+    };
+
+    final restoredLearners = state.learners.map((l) {
+      final snap = snapByLearnerId[l.id];
+      if (snap == null) return l;
+      return l.copyWith(
+        classroomId: snap.previousClassroomId,
+        enrollmentStatus: snap.previousEnrollmentStatus,
+      );
+    }).toList();
+
+    final occupiedClassroomIds =
+        restoredLearners.map((l) => l.classroomId).toSet();
+    final createdSet = target.createdClassroomIds.toSet();
+    final removedClassrooms = <ClassroomEntity>[];
+    final keptClassrooms = <ClassroomEntity>[];
+    for (final cls in state.classrooms) {
+      if (createdSet.contains(cls.id) && !occupiedClassroomIds.contains(cls.id)) {
+        removedClassrooms.add(cls);
+      } else {
+        keptClassrooms.add(cls);
+      }
+    }
+
+    final restoredYears = <AcademicYearEntity>[];
+    for (final y in state.academicYears) {
+      if (y.year == target.fromYear) {
+        restoredYears.add(
+          y.copyWith(
+            status: AcademicYearStatus.active,
+            updatedAt: now,
+            updatedBy: _actorName,
+          ),
+        );
+      } else if (target.previousYearStatuses.containsKey(y.year)) {
+        final prevStatus = AcademicYearStatus.fromKey(
+          target.previousYearStatuses[y.year],
+        );
+        restoredYears.add(
+          y.copyWith(
+            status: prevStatus,
+            updatedAt: now,
+            updatedBy: _actorName,
+          ),
+        );
+      } else if (y.year == target.toYear) {
+        restoredYears.add(
+          y.copyWith(
+            status: AcademicYearStatus.planned,
+            updatedAt: now,
+            updatedBy: _actorName,
+          ),
+        );
+      } else {
+        restoredYears.add(y);
+      }
+    }
+    final sortedYears = sortAcademicYearsDescending(restoredYears);
+
+    final updatedRecord = target.copyWith(
+      status: AnnualRolloverStatus.rolledBack,
+      rolledBackAt: now,
+      rolledBackBy: _actorName,
+      rolledBackByUid: _actorId,
+    );
+
+    await _writeFirestore((db) async {
+      final writes =
+          <({DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data, bool merge})>[];
+      final deletes = <DocumentReference<Map<String, dynamic>>>[];
+
+      for (final learner in restoredLearners) {
+        if (!snapByLearnerId.containsKey(learner.id)) continue;
+        writes.add((
+          ref: db.collection('learners').doc(learner.id),
+          data: learner.toMap(),
+          merge: true,
+        ));
+      }
+      for (final yr in sortedYears) {
+        writes.add((
+          ref: db.collection('academic_years').doc(yr.year),
+          data: yr.toMap(),
+          merge: true,
+        ));
+      }
+      writes.add((
+        ref: db.collection('annual_rollovers').doc(updatedRecord.id),
+        data: updatedRecord.toMap(),
+        merge: true,
+      ));
+
+      for (final cls in removedClassrooms) {
+        deletes.add(db.collection('classrooms').doc(cls.id));
+        final lock = UniquenessRegistry.classroomSpec(cls);
+        if (lock != null) {
+          deletes.add(db.collection('unique_keys').doc(lock.keyId));
+        }
+      }
+
+      const chunkSize = 320;
+      for (var i = 0; i < writes.length; i += chunkSize) {
+        final batch = db.batch();
+        final end =
+            (i + chunkSize) > writes.length ? writes.length : i + chunkSize;
+        for (var j = i; j < end; j++) {
+          final w = writes[j];
+          if (w.merge) {
+            batch.set(w.ref, w.data, SetOptions(merge: true));
+          } else {
+            batch.set(w.ref, w.data);
+          }
+        }
+        await batch.commit();
+      }
+      for (var i = 0; i < deletes.length; i += chunkSize) {
+        final batch = db.batch();
+        final end =
+            (i + chunkSize) > deletes.length ? deletes.length : i + chunkSize;
+        for (var j = i; j < end; j++) {
+          batch.delete(deletes[j]);
+        }
+        await batch.commit();
+      }
+    });
+
+    final updatedRollovers = state.annualRollovers
+        .map((r) => r.id == updatedRecord.id ? updatedRecord : r)
+        .toList();
+
+    state = state.copyWith(
+      classrooms: sortClassroomsByGrade(keptClassrooms),
+      learners: restoredLearners,
+      academicYears: sortedYears,
+      activeAcademicYear: target.fromYear,
+      annualRollovers: updatedRollovers,
+    );
+
+    await _recordAudit(
+      action: 'rolled_back',
+      entityType: 'annual_rollover',
+      entityId: updatedRecord.id,
+      targetLabel:
+          'Rolled Back Annual Proceedings (${target.fromYear} <- ${target.toYear})',
+      detail:
+          'Restored ${target.learnerSnapshots.length} learner grade assignment(s) and removed ${removedClassrooms.length} auto-created classroom(s)',
+      academicYear: target.fromYear,
+    );
+
+    if (useFirestore) {
+      await ensureYearWorkspaceLoaded(target.fromYear);
+    }
+
+    return (record: updatedRecord, error: null);
   }
 
   List<List<String>> _chunksOf10(Iterable<String> ids) {

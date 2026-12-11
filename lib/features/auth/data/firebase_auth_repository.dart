@@ -246,6 +246,21 @@ class LocalAuthRegistryNotifier extends StateNotifier<List<LocalPortalAccount>> 
     state = next;
     return true;
   }
+
+  String? verifyPassword({
+    required String email,
+    required String password,
+  }) {
+    final normalized = email.trim().toLowerCase();
+    final idx = state.indexWhere((a) => a.user.email.toLowerCase() == normalized);
+    if (idx < 0) {
+      return 'Administrator account was not found in the local directory.';
+    }
+    if (state[idx].password != password) {
+      return 'Incorrect administrator password. Annual action was blocked.';
+    }
+    return null;
+  }
 }
 
 abstract interface class AuthRepository {
@@ -534,6 +549,70 @@ class FirebaseAuthRepository implements AuthRepository {
       );
     } catch (_) {
       // Non-fatal if user doc already updated or offline
+    }
+  }
+
+  bool currentUserHasPasswordProvider() {
+    final user = _auth.currentUser;
+    if (user == null) return false;
+    return user.providerData.any((p) => p.providerId == 'password');
+  }
+
+  Future<String?> verifyCurrentAdminPassword(String password) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      return 'No signed-in administrator session found.';
+    }
+    final email = user.email?.trim() ?? '';
+    if (email.isEmpty) {
+      return 'Administrator account has no email address.';
+    }
+    if (password.isEmpty) {
+      return 'Enter your administrator account password.';
+    }
+    try {
+      final cred = EmailAuthProvider.credential(
+        email: email,
+        password: password,
+      );
+      await user.reauthenticateWithCredential(cred);
+      return null;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'wrong-password' ||
+          e.code == 'invalid-credential' ||
+          e.code == 'invalid-login-credentials') {
+        return 'Incorrect administrator password. Annual action was blocked.';
+      }
+      if (e.code == 'too-many-requests') {
+        return 'Too many failed password attempts. Wait a moment and try again.';
+      }
+      return e.message ?? 'Could not verify administrator password (${e.code}).';
+    } catch (e) {
+      return 'Password verification failed: $e';
+    }
+  }
+
+  Future<String?> reauthenticateWithGoogleForSensitiveAction() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      return 'No signed-in administrator session found.';
+    }
+    try {
+      if (kIsWeb) {
+        final provider = GoogleAuthProvider()
+          ..addScope('email')
+          ..addScope('profile');
+        await user.reauthenticateWithPopup(provider);
+        return null;
+      }
+      return 'Google re-authentication is only supported via Web popup.';
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'popup-closed-by-user' || e.code == 'cancelled-by-user') {
+        return 'Google re-authentication was cancelled.';
+      }
+      return e.message ?? 'Google re-authentication failed (${e.code}).';
+    } catch (e) {
+      return 'Google re-authentication failed: $e';
     }
   }
 

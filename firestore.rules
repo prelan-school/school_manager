@@ -255,7 +255,10 @@ service cloud.firestore {
       allow create, update: if isValidId(docId) && isAdmin();
       allow delete: if isValidId(docId)
         && isAdmin()
-        && existsAfter(/databases/$(database)/documents/archived_classrooms/$(docId));
+        && (
+          existsAfter(/databases/$(database)/documents/archived_classrooms/$(docId))
+          || docId.matches('^cls_rollover_.*')
+        );
     }
 
     match /archived_classrooms/{docId} {
@@ -470,6 +473,34 @@ service cloud.firestore {
       allow get, list: if signedIn();
       allow create, update: if isValidYearId(year) && isAdmin() && isValidAcademicYearDoc(incoming());
       allow delete: if isValidYearId(year) && isAdmin();
+    }
+
+    function isValidAnnualRolloverDoc(data) {
+      return data.keys().hasAll([
+          'fromYear', 'toYear', 'status', 'executedAt', 'executedBy',
+          'learnerSnapshots', 'createdClassroomIds', 'previousYearStatuses',
+          'promotedCount', 'graduatedCount'
+        ])
+        && data.keys().hasOnly([
+          'fromYear', 'toYear', 'status', 'executedAt', 'executedBy', 'executedByUid',
+          'rolledBackAt', 'rolledBackBy', 'rolledBackByUid',
+          'learnerSnapshots', 'createdClassroomIds', 'previousYearStatuses',
+          'promotedCount', 'graduatedCount'
+        ])
+        && isValidYearId(data.fromYear)
+        && isValidYearId(data.toYear)
+        && data.status in ['applied', 'rolled_back']
+        && data.learnerSnapshots is list
+        && data.createdClassroomIds is list
+        && data.previousYearStatuses is map;
+    }
+
+    match /annual_rollovers/{rolloverId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(rolloverId)
+        && isAdmin()
+        && isValidAnnualRolloverDoc(incoming());
+      allow delete: if false;
     }
 
     match /audits/{year} {
