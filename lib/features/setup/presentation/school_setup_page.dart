@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/academic_year.dart';
+import '../../../core/ecs/annual_rollover.dart';
 import '../../../core/ecs/archived_record.dart';
 import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
@@ -10,6 +11,7 @@ import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/platform/web_io.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/annual_rollover_dialog.dart';
 import '../../../core/widgets/archive_confirm_dialog.dart';
 import '../../../core/widgets/collision_confirm_dialogs.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
@@ -46,6 +48,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
       notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
       notifier.ensureArchivesLoaded(forceRefresh: forceRefresh),
+      notifier.ensureAnnualRolloversLoaded(forceRefresh: forceRefresh),
     ]);
   }
 
@@ -1193,6 +1196,16 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                     icon: const Icon(Icons.upload_file_outlined, size: 16),
                     label: const Text('Bulk CSV Import'),
                   ),
+                  OutlinedButton.icon(
+                    onPressed: isBusy
+                        ? null
+                        : () => showAnnualRolloverDialog(
+                            context: context,
+                            ref: ref,
+                          ),
+                    icon: const Icon(Icons.upgrade_outlined, size: 16),
+                    label: const Text('Roll Yearly Updates'),
+                  ),
                   FilledButton.icon(
                     onPressed: isBusy
                         ? null
@@ -1292,6 +1305,16 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                   foreground: p.textSecondary,
                                   background: p.surfaceMuted,
                                 ),
+                                if (learner.enrollmentStatus
+                                        .trim()
+                                        .toLowerCase() !=
+                                    'active')
+                                  ScholaBadge(
+                                    label: learner.enrollmentStatus,
+                                    foreground: p.primary,
+                                    background: p.primarySoftBg,
+                                    borderColor: p.primarySoftBorder,
+                                  ),
                               ],
                             ),
                             const SizedBox(height: 3),
@@ -1564,7 +1587,175 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     final years = ecs.academicYears.isNotEmpty
         ? ecs.academicYears
         : defaultAcademicYears;
-    return ScholaCard(
+    final appliedRollovers = ecs.annualRollovers
+        .where((r) => r.isApplied)
+        .toList();
+    final eligibleLearners = ecs.learners
+        .where(
+          (l) => !AnnualRolloverPlanner.isTerminalEnrollmentStatus(
+            l.enrollmentStatus,
+          ),
+        )
+        .length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ScholaCard(
+          borderColor: p.primarySoftBorder,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 10,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Annual Grade Promotion & Proceedings',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Automatically advance all $eligibleLearners active learner(s) to their next grade level (for example Grade 1 to Grade 2, Grade 2 to Grade 3) and transition the active year. Requires admin password and typed confirmation.',
+                        style: TextStyle(fontSize: 12, color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: isBusy || appliedRollovers.isEmpty
+                            ? null
+                            : () => showRollbackAnnualProceedingsDialog(
+                                context: context,
+                                ref: ref,
+                                targetRecord: appliedRollovers.first,
+                              ),
+                        icon: Icon(
+                          Icons.history_outlined,
+                          size: 16,
+                          color: appliedRollovers.isEmpty
+                              ? p.textMuted
+                              : p.danger,
+                        ),
+                        label: Text(
+                          'Roll Back Annual Proceedings',
+                          style: TextStyle(
+                            color: appliedRollovers.isEmpty
+                                ? p.textMuted
+                                : p.danger,
+                          ),
+                        ),
+                      ),
+                      FilledButton.icon(
+                        onPressed: isBusy
+                            ? null
+                            : () => showAnnualRolloverDialog(
+                                context: context,
+                                ref: ref,
+                              ),
+                        icon: const Icon(Icons.upgrade_outlined, size: 16),
+                        label: const Text('Roll Yearly Updates to School'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              if (ecs.annualRollovers.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(
+                  'Annual Proceedings Log',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ...ecs.annualRollovers.take(8).map((roll) {
+                  final isApplied = roll.isApplied;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: ScholaCard(
+                      padding: const EdgeInsets.all(12),
+                      radius: 10,
+                      color: isApplied ? p.surfaceSubtle : p.surfaceMuted,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 10,
+                        runSpacing: 6,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    'Annual Rollover ${roll.fromYear} -> ${roll.toYear}',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                  ScholaBadge(
+                                    label: roll.status.label,
+                                    foreground: isApplied
+                                        ? p.success
+                                        : p.textSecondary,
+                                    background: isApplied
+                                        ? p.successSoftBg
+                                        : p.surface,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Promoted: ${roll.promotedCount} · Graduated: ${roll.graduatedCount} · Auto-streams: ${roll.createdClassroomIds.length} · By ${roll.executedBy} on ${roll.executedAt.replaceFirst('T', ' ')}${roll.rolledBackAt != null ? ' · Rolled back on ${roll.rolledBackAt!.replaceFirst('T', ' ')}' : ''}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (isApplied)
+                            OutlinedButton(
+                              onPressed: isBusy
+                                  ? null
+                                  : () => showRollbackAnnualProceedingsDialog(
+                                      context: context,
+                                      ref: ref,
+                                      targetRecord: roll,
+                                    ),
+                              child: const Text('Roll Back'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        ScholaCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1757,6 +1948,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           }),
         ],
       ),
+    ),
+      ],
     );
   }
 
