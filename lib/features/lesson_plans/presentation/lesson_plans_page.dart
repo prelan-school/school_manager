@@ -7,6 +7,7 @@ import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/analytics_charts.dart';
+import '../../../core/widgets/collision_confirm_dialogs.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
@@ -957,14 +958,65 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     String? error;
     var isSubmitting = false;
 
+    final isAdmin =
+        ref.read(currentUserProvider).value?.role == PortalRole.admin;
+
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final dp = ctx.schola;
+          final liveEcs = ref.read(schoolEcsProvider);
           final currentMapped = notifier.scheduleDaysForClassroom(targetClassroomId);
           final availableDays =
-              currentMapped.isNotEmpty ? currentMapped : ecs.scheduleDays;
+              currentMapped.isNotEmpty ? currentMapped : liveEcs.scheduleDays;
+          final List<TimetableConflictDetail> liveConflicts;
+          if (mode == 'existing') {
+            final targetSlot = selectedSlotId.isEmpty
+                ? null
+                : yearSlots.where((s) => s.id == selectedSlotId).firstOrNull;
+            if (targetSlot == null) {
+              liveConflicts = const [];
+            } else {
+              liveConflicts = TimetableConflictValidator.detectConflicts(
+                existingSlots: liveEcs.timetableSlotsForYear(
+                  targetSlot.effectiveAcademicYear,
+                ),
+                candidate: targetSlot.copyWith(
+                  subjectId: plan.subjectId,
+                  teacherId: plan.teacherId,
+                ),
+                ignoreSlotId: targetSlot.id,
+                classrooms: liveEcs.classrooms,
+                teachers: liveEcs.teachers,
+                subjects: liveEcs.subjects,
+              );
+            }
+          } else {
+            final probeDay = availableDays.any((d) => d.code == dayCode)
+                ? dayCode
+                : (availableDays.isNotEmpty ? availableDays.first.code : 'Mon');
+            liveConflicts = TimetableConflictValidator.detectConflicts(
+              existingSlots: liveEcs.timetableSlotsForYear(
+                plan.effectiveAcademicYear,
+              ),
+              candidate: TimetableSlotEntity(
+                id: 'probe_assign_slot',
+                classroomId: targetClassroomId,
+                subjectId: plan.subjectId,
+                teacherId: teacherId,
+                day: probeDay,
+                period: period,
+                timeRange: timeCtrl.text.trim(),
+                room: roomCtrl.text.trim(),
+                lessonPlanId: plan.id,
+                academicYear: plan.effectiveAcademicYear,
+              ),
+              classrooms: liveEcs.classrooms,
+              teachers: liveEcs.teachers,
+              subjects: liveEcs.subjects,
+            );
+          }
 
           return AlertDialog(
             title: Text('Assign "${plan.title}" to Timetable'),
@@ -1179,6 +1231,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                             flex: 2,
                             child: TextField(
                               controller: timeCtrl,
+                              onChanged: (_) => setModalState(() => error = null),
                               decoration: const InputDecoration(
                                 labelText: 'Time Range (HH:MM - HH:MM) *',
                               ),
@@ -1189,10 +1242,18 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                             flex: 1,
                             child: TextField(
                               controller: roomCtrl,
+                              onChanged: (_) => setModalState(() => error = null),
                               decoration: const InputDecoration(labelText: 'Room *'),
                             ),
                           ),
                         ],
+                      ),
+                    ],
+                    if (liveConflicts.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      TimetableCollisionBanner(
+                        conflicts: liveConflicts,
+                        allowOverride: isAdmin,
                       ),
                     ],
                     if (error != null) ...[
@@ -1224,10 +1285,24 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: isSubmitting
+                onPressed: (isSubmitting || (!isAdmin && liveConflicts.isNotEmpty))
                     ? null
                     : () async {
                         if (mode == 'existing') {
+                          var resolveConflicts = false;
+                          if (liveConflicts.isNotEmpty && isAdmin) {
+                            final confirmed =
+                                await showTimetableCollisionConfirmDialog(
+                              context: dialogCtx,
+                              conflicts: liveConflicts,
+                              actionSummary:
+                                  'Bind "${plan.title}" to selected slot',
+                            );
+                            if (!confirmed || !dialogCtx.mounted) {
+                              return;
+                            }
+                            resolveConflicts = true;
+                          }
                           setModalState(() {
                             isSubmitting = true;
                             error = null;
@@ -1237,12 +1312,15 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                             timetableSlotId:
                                 selectedSlotId.isEmpty ? null : selectedSlotId,
                             syncSlotSubjectAndTeacher: true,
+                            resolveConflicts: resolveConflicts,
                           );
                           if (err != null) {
-                            setModalState(() {
-                              isSubmitting = false;
-                              error = err;
-                            });
+                            if (dialogCtx.mounted) {
+                              setModalState(() {
+                                isSubmitting = false;
+                                error = err;
+                              });
+                            }
                             return;
                           }
                           if (dialogCtx.mounted) {
@@ -1269,31 +1347,70 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           return;
                         }
 
-                        setModalState(() {
-                          isSubmitting = true;
-                          error = null;
-                        });
+                        final resolvedDay = availableDays.any((d) => d.code == dayCode)
+                            ? dayCode
+                            : (availableDays.isNotEmpty
+                                ? availableDays.first.code
+                                : 'Mon');
                         final newSlot = TimetableSlotEntity(
                           id: 'tt_${DateTime.now().millisecondsSinceEpoch}',
                           classroomId: targetClassroomId,
                           subjectId: plan.subjectId,
                           teacherId: teacherId,
-                          day: dayCode,
+                          day: resolvedDay,
                           period: period,
                           timeRange: timeRange,
                           room: room,
                           lessonPlanId: plan.id,
                           academicYear: plan.effectiveAcademicYear,
                         );
+                        final currentEcs = ref.read(schoolEcsProvider);
+                        final conflicts = TimetableConflictValidator.detectConflicts(
+                          existingSlots: currentEcs.timetableSlotsForYear(
+                            plan.effectiveAcademicYear,
+                          ),
+                          candidate: newSlot,
+                          classrooms: currentEcs.classrooms,
+                          teachers: currentEcs.teachers,
+                          subjects: currentEcs.subjects,
+                        );
+                        var resolveConflicts = false;
+                        if (conflicts.isNotEmpty) {
+                          if (!isAdmin) {
+                            setModalState(() {
+                              error = conflicts.map((c) => c.message).join('\n');
+                            });
+                            return;
+                          }
+                          final confirmed =
+                              await showTimetableCollisionConfirmDialog(
+                            context: dialogCtx,
+                            conflicts: conflicts,
+                            actionSummary:
+                                'Create $resolvedDay Period $period slot and bind "${plan.title}"',
+                          );
+                          if (!confirmed || !dialogCtx.mounted) {
+                            return;
+                          }
+                          resolveConflicts = true;
+                        }
+
+                        setModalState(() {
+                          isSubmitting = true;
+                          error = null;
+                        });
                         final err = await notifier.upsertTimetableSlot(
                           newSlot,
                           syncLessonBinding: true,
+                          resolveConflicts: resolveConflicts,
                         );
                         if (err != null) {
-                          setModalState(() {
-                            isSubmitting = false;
-                            error = err;
-                          });
+                          if (dialogCtx.mounted) {
+                            setModalState(() {
+                              isSubmitting = false;
+                              error = err;
+                            });
+                          }
                           return;
                         }
                         if (dialogCtx.mounted) {
@@ -1304,16 +1421,18 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                             context,
                             kind: ActionFeedbackKind.success,
                             message:
-                                'Created $dayCode Period $period slot and assigned "${plan.title}".',
+                                'Created $resolvedDay Period $period slot and assigned "${plan.title}".',
                           );
                         }
                       },
                 child: Text(
                   isSubmitting
                       ? 'Saving...'
-                      : (mode == 'existing'
-                          ? 'Save Assignment'
-                          : 'Create Slot & Assign'),
+                      : (liveConflicts.isNotEmpty
+                          ? (isAdmin ? 'Confirm Reassign...' : 'Collision Blocked')
+                          : (mode == 'existing'
+                              ? 'Save Assignment'
+                              : 'Create Slot & Assign')),
                 ),
               ),
             ],

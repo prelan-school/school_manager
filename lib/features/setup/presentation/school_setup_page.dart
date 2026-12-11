@@ -11,6 +11,7 @@ import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/platform/web_io.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/archive_confirm_dialog.dart';
+import '../../../core/widgets/collision_confirm_dialogs.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
@@ -2358,10 +2359,11 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final emailCtrl = TextEditingController(text: existing?.email ?? '');
     final selectedSubjects = <String>{...?existing?.subjectIds};
-    String? assignedClassroomId = ecs.classrooms
+    final initialClassroomId = ecs.classrooms
         .where((c) => c.classTeacherId == existing?.id)
         .firstOrNull
         ?.id;
+    String? assignedClassroomId = initialClassroomId;
     String? error;
     UniqueConflict? serverConflict;
     var isSubmitting = false;
@@ -2570,6 +2572,42 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                           });
                           return;
                         }
+                        var homeroomDecision = const HomeroomCollisionDecision(
+                          confirmed: true,
+                          reassignFromOtherClassrooms: false,
+                        );
+                        final homeroomChanged =
+                            assignedClassroomId != initialClassroomId;
+                        if (homeroomChanged) {
+                          if (assignedClassroomId != null) {
+                            homeroomDecision =
+                                await confirmHomeroomReassignment(
+                              context: ctx,
+                              ecs: ref.read(schoolEcsProvider),
+                              targetClassroomId: assignedClassroomId!,
+                              nextTeacherId:
+                                  existing?.id ?? '__pending_teacher__',
+                              nextTeacherName: name,
+                            );
+                            if (!homeroomDecision.confirmed) {
+                              return;
+                            }
+                          } else if (initialClassroomId != null) {
+                            homeroomDecision =
+                                await confirmHomeroomReassignment(
+                              context: ctx,
+                              ecs: ref.read(schoolEcsProvider),
+                              targetClassroomId: initialClassroomId,
+                              nextTeacherId: null,
+                            );
+                            if (!homeroomDecision.confirmed) {
+                              return;
+                            }
+                          }
+                        }
+                        if (!ctx.mounted) {
+                          return;
+                        }
                         setModalState(() {
                           isSubmitting = true;
                           error = null;
@@ -2593,11 +2631,20 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                           }
                           return;
                         }
-                        if (assignedClassroomId != null) {
-                          await notifier.assignClassTeacher(
-                            classroomId: assignedClassroomId!,
-                            teacherId: teacher.id,
-                          );
+                        if (homeroomChanged) {
+                          if (assignedClassroomId != null) {
+                            await notifier.assignClassTeacher(
+                              classroomId: assignedClassroomId!,
+                              teacherId: teacher.id,
+                              reassignFromOtherClassrooms:
+                                  homeroomDecision.reassignFromOtherClassrooms,
+                            );
+                          } else if (initialClassroomId != null) {
+                            await notifier.assignClassTeacher(
+                              classroomId: initialClassroomId,
+                              teacherId: null,
+                            );
+                          }
                         }
                         if (ctx.mounted) {
                           Navigator.pop(ctx);
