@@ -52,6 +52,11 @@ String? evaluatePortalRedirect({
     return location == '/login' ? null : '/login';
   }
 
+  final isVerifiedOrDemo = user.emailVerified || user.isDemoMode;
+  if (!isVerifiedOrDemo) {
+    return location == '/login' ? null : '/login';
+  }
+
   if (location == '/login') {
     return '/';
   }
@@ -295,10 +300,18 @@ class PortalRouterDelegate extends RouterDelegate<String>
 
   @override
   Widget build(BuildContext context) {
+    final userAsync = _ref.read(currentUserProvider);
+    final restoringSession = userAsync.isLoading && !userAsync.hasValue;
     final path = effectiveLocation;
 
     final rootPages = <Page<void>>[
-      if (path == '/login')
+      if (restoringSession)
+        const MaterialPage<void>(
+          key: ValueKey<String>('auth_restoring'),
+          name: '/restoring',
+          child: _SessionRestoreSplash(),
+        )
+      else if (path == '/login')
         const MaterialPage<void>(
           key: ValueKey<String>('/login'),
           name: '/login',
@@ -323,6 +336,38 @@ class PortalRouterDelegate extends RouterDelegate<String>
       key: _rootNavigatorKey,
       pages: rootPages,
       onDidRemovePage: (_) {},
+    );
+  }
+}
+
+class _SessionRestoreSplash extends StatelessWidget {
+  const _SessionRestoreSplash();
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.school_outlined, size: 36, color: cs.primary),
+            const SizedBox(height: 16),
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Checking active session...',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
