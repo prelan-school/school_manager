@@ -448,6 +448,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 10),
           child: Row(
+            spacing: 8,
             children: [
               if (!showPersistentSidebar) ...[
                 IconButton(
@@ -456,7 +457,6 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   onPressed: () => _scaffoldKey.currentState?.openDrawer(),
                   icon: Icon(Icons.menu, size: 20, color: p.textPrimary),
                 ),
-                SizedBox(width: 6),
                 InkWell(
                   borderRadius: BorderRadius.circular(8),
                   onTap: () => PortalNavigator.go(context, '/'),
@@ -494,7 +494,6 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   ),
                 ),
                 if (isSm) ...[
-                  SizedBox(width: 10),
                   Icon(Icons.chevron_right, size: 16, color: p.textMuted),
                   SizedBox(width: 6),
                   Flexible(
@@ -525,7 +524,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     color: p.textSecondary,
                   ),
                 ),
-                SizedBox(width: 8),
+
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
@@ -542,9 +541,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     ),
                   ),
                 ),
-                SizedBox(width: 8),
+
                 Icon(Icons.chevron_right, size: 16, color: p.textMuted),
-                SizedBox(width: 6),
+
                 Flexible(
                   child: Text(
                     _tr(activeItem.labelFor(role)),
@@ -565,7 +564,6 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 role: role,
                 isSm: isSm,
               ),
-              const SizedBox(width: 8),
               Tooltip(
                 message: 'Quick Jump (Ctrl+K)',
                 child: InkWell(
@@ -620,39 +618,6 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              Tooltip(
-                message: isDark
-                    ? 'Switch to Light Mode'
-                    : 'Switch to Dark Mode',
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(9999),
-                  onTap: () {
-                    final nextDark = !isDark;
-                    ref.read(themeModeProvider.notifier).state = nextDark
-                        ? ThemeMode.dark
-                        : ThemeMode.light;
-                  },
-                  child: Container(
-                    width: 38,
-                    height: 38,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: p.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(9999),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Icon(
-                      isDark
-                          ? Icons.light_mode_outlined
-                          : Icons.dark_mode_outlined,
-                      size: 18,
-                      color: isDark ? const Color(0xFFFBBF24) : p.textSecondary,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
 
               PopupMenuButton<_MenuItem>(
                 tooltip: 'Settings and Account',
@@ -663,27 +628,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   borderRadius: BorderRadius.circular(14),
                   side: BorderSide(color: p.border),
                 ),
-                icon: Container(
-                  width: 34,
-                  height: 34,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF26262A)
-                        : const Color(0xFFF1F3F5),
-                    borderRadius: BorderRadius.circular(9999),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: Text(
-                    user != null ? _initialsFor(user.displayName) : 'SC',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: isDark
-                          ? const Color(0xFFFAFAFA)
-                          : const Color(0xFF0F172A),
-                    ),
-                  ),
+                icon: Tooltip(
+                  message: 'Settings',
+                  child: Icon(Icons.settings_outlined),
                 ),
                 onSelected: (value) {
                   value.onSelected();
