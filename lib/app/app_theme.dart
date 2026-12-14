@@ -293,17 +293,22 @@ class ScholaTheme {
             surfaceTint: Colors.transparent,
           );
 
+    const fontName = 'Plus Jakarta Sans';
+    final baseTextTheme =
+        ThemeData(
+          useMaterial3: true,
+          brightness: brightness,
+          fontFamily: fontName,
+        ).textTheme.apply(
+          fontFamily: fontName,
+          bodyColor: p.textPrimary,
+          displayColor: p.textPrimary,
+        );
+
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
-      fontFamily: 'Plus Jakarta Sans',
-      fontFamilyFallback: const [
-        'Outfit',
-        'Inter',
-        'system-ui',
-        '-apple-system',
-        'sans-serif',
-      ],
+      fontFamily: fontName,
       colorScheme: baseScheme.copyWith(
         primary: p.primary,
         surface: p.surface,
@@ -313,13 +318,8 @@ class ScholaTheme {
       scaffoldBackgroundColor: p.canvas,
       cardColor: p.surface,
       dividerColor: p.divider,
-      textTheme: ThemeData(
-        brightness: brightness,
-      ).textTheme.apply(
-        fontFamily: 'Plus Jakarta Sans',
-        bodyColor: p.textPrimary,
-        displayColor: p.textPrimary,
-      ),
+      textTheme: baseTextTheme,
+      primaryTextTheme: baseTextTheme,
       appBarTheme: AppBarTheme(
         backgroundColor: p.surface,
         foregroundColor: p.textPrimary,
@@ -345,6 +345,7 @@ class ScholaTheme {
           side: BorderSide(color: p.border),
         ),
         titleTextStyle: TextStyle(
+          fontFamily: fontName,
           fontSize: 18,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.3,

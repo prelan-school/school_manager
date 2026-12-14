@@ -693,7 +693,11 @@ class _CandlestickPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: '$tick%',
-          style: TextStyle(fontSize: 10, color: palette.textMuted),
+          style: TextStyle(
+            fontFamily: 'Plus Jakarta Sans',
+            fontSize: 10,
+            color: palette.textMuted,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -738,6 +742,7 @@ class _CandlestickPainter extends CustomPainter {
         text: TextSpan(
           text: c.label,
           style: TextStyle(
+            fontFamily: 'Plus Jakarta Sans',
             fontSize: 11,
             fontWeight: FontWeight.w700,
             color: palette.textPrimary,

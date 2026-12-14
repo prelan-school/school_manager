@@ -10,6 +10,7 @@ import '../../features/lesson_plans/domain/lesson_plan.dart';
 import '../../features/schemes/domain/scheme_nodes.dart';
 import '../../features/school_diary/domain/diary_entry.dart';
 import '../../features/timetable/domain/timetable_slot.dart';
+import '../widgets/blocking_lottie_overlay.dart';
 import 'academic_year.dart';
 import 'annual_rollover.dart';
 import 'archived_record.dart';
@@ -121,14 +122,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   }
 
   Future<void> _writeFirestore(
-    Future<void> Function(FirebaseFirestore db) writeOp,
-  ) async {
+    Future<void> Function(FirebaseFirestore db) writeOp, {
+    String blockingMessage = 'Saving changes...',
+  }) async {
     final db = _db;
     if (!useFirestore || db == null) {
       return;
     }
     try {
-      await writeOp(db);
+      await UiBlockingController.instance.run(
+        () => writeOp(db),
+        message: blockingMessage,
+      );
       if (mounted && _streamErrors.isEmpty && state.syncError != null) {
         state = state.copyWith(clearSyncError: true);
       }
@@ -151,13 +156,15 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     required UniqueKeyLockSpec? nextLock,
     required UniqueKeyLockSpec? previousLock,
     required void Function(Transaction tx, FirebaseFirestore db) writeEntities,
+    String blockingMessage = 'Verifying and saving record...',
   }) async {
     final db = _db;
     if (!useFirestore || db == null) {
       return null;
     }
     try {
-      await db.runTransaction((tx) async {
+      await UiBlockingController.instance.run(
+        () => db.runTransaction((tx) async {
         DocumentSnapshot<Map<String, dynamic>>? nextSnap;
         DocumentSnapshot<Map<String, dynamic>>? prevSnap;
 
@@ -211,7 +218,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           );
         }
         writeEntities(tx, db);
-      });
+      }),
+        message: blockingMessage,
+      );
       if (mounted && _streamErrors.isEmpty && state.syncError != null) {
         state = state.copyWith(clearSyncError: true);
       }
