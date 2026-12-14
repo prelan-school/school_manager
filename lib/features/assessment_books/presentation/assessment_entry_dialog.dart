@@ -19,20 +19,30 @@ Future<void> showAssessmentEntryDialog({
   AssessmentEntryEntity? existingEntry,
 }) async {
   final state = ref.read(schoolEcsProvider);
-  if (state.learners.isEmpty || state.subjects.isEmpty) {
+  final preselectedId = existingEntry?.learnerId ?? initialLearnerId;
+  final preselectedLearner =
+      preselectedId != null ? state.findAnyLearnerById(preselectedId) : null;
+  final selectableLearners = [
+    ...state.activeLearners,
+    if (preselectedLearner != null &&
+        !state.activeLearners.any((l) => l.id == preselectedLearner.id))
+      preselectedLearner,
+  ];
+  if (selectableLearners.isEmpty || state.subjects.isEmpty) {
     if (context.mounted) {
       showActionSnackBar(
         context,
         kind: ActionFeedbackKind.warning,
-        message: 'Add at least one learner and subject in School Setup before recording assessments.',
+        message: 'Add at least one active learner and subject in School Setup before recording assessments.',
       );
     }
     return;
   }
 
-  var selectedLearnerId = existingEntry?.learnerId ??
-      initialLearnerId ??
-      state.learners.first.id;
+  var selectedLearnerId = (preselectedId != null &&
+          selectableLearners.any((l) => l.id == preselectedId))
+      ? preselectedId
+      : selectableLearners.first.id;
   var selectedSubjectId = existingEntry?.subjectId ??
       initialSubjectId ??
       state.subjects.first.id;
@@ -77,9 +87,7 @@ Future<void> showAssessmentEntryDialog({
     builder: (dialogCtx) {
       return StatefulBuilder(
         builder: (ctx, setState) {
-          final learner = state.learners
-              .where((l) => l.id == selectedLearnerId)
-              .firstOrNull;
+          final learner = state.findAnyLearnerById(selectedLearnerId);
           final classStrands = state.activeYearStrands
               .where(
                 (s) =>
@@ -134,7 +142,7 @@ Future<void> showAssessmentEntryDialog({
                         border: const OutlineInputBorder(),
                         isDense: true,
                       ),
-                      items: state.learners
+                      items: selectableLearners
                           .map(
                             (l) => DropdownMenuItem(
                               value: l.id,

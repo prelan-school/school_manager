@@ -1,5 +1,7 @@
+import 'package:schola_ecs/features/learners/domain/learner.dart';
+import 'package:schola_ecs/features/schemes/domain/scheme_nodes.dart';
+
 import '../utils/csv_parse.dart';
-import 'csv_imports.dart';
 import 'ecs_seed_data.dart';
 import 'school_entity.dart';
 
@@ -111,7 +113,8 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
       UploadColumnSpec(
         header: 'learning_outcome',
         requiredInUpload: true,
-        acceptedValues: 'Specific learning outcome statement for this substrand.',
+        acceptedValues:
+            'Specific learning outcome statement for this substrand.',
         aliases: [
           'learning_outcomes',
           'specific_learning_outcome',
@@ -272,8 +275,7 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
       UploadColumnSpec(
         header: 'lessons_delivered',
         requiredInUpload: false,
-        acceptedValues:
-            'Integer >= 0. Auto-derived from status if left blank.',
+        acceptedValues: 'Integer >= 0. Auto-derived from status if left blank.',
         aliases: ['delivered'],
       ),
       UploadColumnSpec(
@@ -303,8 +305,7 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
         header: 'learning_experiences',
         requiredInUpload: false,
         inheritsFromScheme: true,
-        acceptedValues:
-            'Leave blank to inherit from Scheme Substrand.',
+        acceptedValues: 'Leave blank to inherit from Scheme Substrand.',
         aliases: ['activities'],
       ),
       UploadColumnSpec(
@@ -370,7 +371,8 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
       UploadColumnSpec(
         header: 'score',
         requiredInUpload: true,
-        acceptedValues: 'Numeric score from 0 to 100 (optional % sign allowed).',
+        acceptedValues:
+            'Numeric score from 0 to 100 (optional % sign allowed).',
         aliases: ['score_percent', 'percent'],
       ),
       UploadColumnSpec(
@@ -450,7 +452,8 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
       UploadColumnSpec(
         header: 'status',
         requiredInUpload: false,
-        acceptedValues: 'Active, Transferred, or Alumni. Defaults to Active.',
+        acceptedValues:
+            'Active, Probation, Graduated, or Transferred. Defaults to Active.',
         aliases: ['enrollment_status'],
       ),
     ],
@@ -521,12 +524,12 @@ _FilteredReferenceData _collectReferenceData(
   final allClassrooms = sortClassroomsByGrade(state.classrooms);
   final cleanClassId =
       (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
-          ? classroomId
-          : null;
+      ? classroomId
+      : null;
   final cleanSubjectId =
       (subjectId != null && subjectId.isNotEmpty && subjectId != 'ALL')
-          ? subjectId
-          : null;
+      ? subjectId
+      : null;
 
   final selectedClass = cleanClassId == null
       ? null
@@ -557,8 +560,9 @@ _FilteredReferenceData _collectReferenceData(
   filteredSubstrands.sort((a, b) {
     final stA = allStrandById[a.strandId];
     final stB = allStrandById[b.strandId];
-    final clsCmp = (classOrder[stA?.classroomId] ?? 9999)
-        .compareTo(classOrder[stB?.classroomId] ?? 9999);
+    final clsCmp = (classOrder[stA?.classroomId] ?? 9999).compareTo(
+      classOrder[stB?.classroomId] ?? 9999,
+    );
     if (clsCmp != 0) return clsCmp;
     final subA = subjectById[a.subjectId]?.code ?? '';
     final subB = subjectById[b.subjectId]?.code ?? '';
@@ -586,25 +590,26 @@ _FilteredReferenceData _collectReferenceData(
   final teachers = [...state.teachers]
     ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-  final learners = state.learners.where((l) {
-    if (l.enrollmentStatus == 'Alumni') return false;
-    if (selectedClass != null && l.classroomId != selectedClass.id) {
-      return false;
-    }
-    return true;
-  }).toList()
-    ..sort((a, b) {
-      final clsCmp = (classOrder[a.classroomId] ?? 9999)
-          .compareTo(classOrder[b.classroomId] ?? 9999);
-      if (clsCmp != 0) return clsCmp;
-      return a.admissionNo.compareTo(b.admissionNo);
-    });
+  final learners =
+      state.activeLearners.where((l) {
+        if (selectedClass != null && l.classroomId != selectedClass.id) {
+          return false;
+        }
+        return true;
+      }).toList()..sort((a, b) {
+        final clsCmp = (classOrder[a.classroomId] ?? 9999).compareTo(
+          classOrder[b.classroomId] ?? 9999,
+        );
+        if (clsCmp != 0) return clsCmp;
+        return a.admissionNo.compareTo(b.admissionNo);
+      });
 
   final scopeParts = <String>[];
   if (selectedClass != null) scopeParts.add(selectedClass.name);
   if (selectedSubject != null) scopeParts.add(selectedSubject.code);
-  final scopeLabel =
-      scopeParts.isEmpty ? 'All School Data' : scopeParts.join(' · ');
+  final scopeLabel = scopeParts.isEmpty
+      ? 'All School Data'
+      : scopeParts.join(' · ');
 
   return _FilteredReferenceData(
     classrooms: selectedClass != null ? [selectedClass] : allClassrooms,
@@ -815,7 +820,8 @@ String buildUploadReferenceCodesCsv(
   }
 
   // 8. Upload Field Rules
-  final specs = (focusTemplateId != null &&
+  final specs =
+      (focusTemplateId != null &&
           uploadTemplateFieldSpecs.any((s) => s.id == focusTemplateId))
       ? [
           ...uploadTemplateFieldSpecs.where((s) => s.id == focusTemplateId),
@@ -828,8 +834,8 @@ String buildUploadReferenceCodesCsv(
       final requirement = col.requiredInUpload
           ? 'REQUIRED'
           : (col.inheritsFromScheme
-              ? 'OPTIONAL (AUTO-INHERITED FROM SCHEME)'
-              : 'OPTIONAL');
+                ? 'OPTIONAL (AUTO-INHERITED FROM SCHEME)'
+                : 'OPTIONAL');
       final aliasText = col.aliases.isEmpty
           ? ''
           : ' | Aliases: ${col.aliases.join(', ')}';
@@ -877,8 +883,10 @@ String buildUploadSupportGuideHtml(
   final classById = {for (final c in state.classrooms) c.id: c};
   final subjectById = {for (final s in state.subjects) s.id: s};
   final teacherById = {for (final t in state.teachers) t.id: t};
-  final timestamp =
-      (generatedAt ?? DateTime.now()).toIso8601String().substring(0, 16).replaceFirst('T', ' ');
+  final timestamp = (generatedAt ?? DateTime.now())
+      .toIso8601String()
+      .substring(0, 16)
+      .replaceFirst('T', ' ');
 
   final strandCountBySubject = <String, int>{};
   final substrandCountBySubject = <String, int>{};
@@ -891,7 +899,8 @@ String buildUploadSupportGuideHtml(
         (substrandCountBySubject[sub.subjectId] ?? 0) + 1;
   }
 
-  final orderedTemplateSpecs = (focusTemplateId != null &&
+  final orderedTemplateSpecs =
+      (focusTemplateId != null &&
           uploadTemplateFieldSpecs.any((s) => s.id == focusTemplateId))
       ? [
           ...uploadTemplateFieldSpecs.where((s) => s.id == focusTemplateId),
@@ -904,7 +913,9 @@ String buildUploadSupportGuideHtml(
   buf.writeln('<html lang="en">');
   buf.writeln('<head>');
   buf.writeln('<meta charset="UTF-8">');
-  buf.writeln('<meta name="viewport" content="width=device-width, initial-scale=1.0">');
+  buf.writeln(
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
+  );
   buf.writeln(
     '<title>ScholaECS Upload Support Guide &amp; Reference Codes (${_htmlEscape(state.activeAcademicYear)})</title>',
   );
@@ -1162,7 +1173,9 @@ String buildUploadSupportGuideHtml(
   buf.writeln('<section class="hero">');
   buf.writeln('<div class="hero-top">');
   buf.writeln('<div>');
-  buf.writeln('<h1>ScholaECS Upload Support Guide &amp; Live School Reference</h1>');
+  buf.writeln(
+    '<h1>ScholaECS Upload Support Guide &amp; Live School Reference</h1>',
+  );
   buf.writeln(
     '<p class="subtitle">Offline companion document for editing ScholaECS spreadsheet templates (.csv / .tsv). Copy exact Subject codes, Classroom names, Strand &amp; Substrand codes, Resource &amp; Method codes, Teacher emails, Learner admission numbers, and accepted column formats.</p>',
   );
@@ -1172,16 +1185,30 @@ String buildUploadSupportGuideHtml(
   );
   buf.writeln('</div>');
   buf.writeln('<div class="meta-row">');
-  buf.writeln('<span class="chip accent">Academic Year: ${_htmlEscape(state.activeAcademicYear)}</span>');
-  buf.writeln('<span class="chip">Scope: ${_htmlEscape(refData.scopeLabel)}</span>');
+  buf.writeln(
+    '<span class="chip accent">Academic Year: ${_htmlEscape(state.activeAcademicYear)}</span>',
+  );
+  buf.writeln(
+    '<span class="chip">Scope: ${_htmlEscape(refData.scopeLabel)}</span>',
+  );
   buf.writeln('<span class="chip">Generated: ${_htmlEscape(timestamp)}</span>');
   buf.writeln('<span class="chip">${refData.subjects.length} Subjects</span>');
-  buf.writeln('<span class="chip">${refData.classrooms.length} Classrooms</span>');
-  buf.writeln('<span class="chip">${refData.substrands.length} Substrands</span>');
-  buf.writeln('<span class="chip">${refData.resources.length} Resources</span>');
-  buf.writeln('<span class="chip">${refData.methods.length} Assessment Methods</span>');
+  buf.writeln(
+    '<span class="chip">${refData.classrooms.length} Classrooms</span>',
+  );
+  buf.writeln(
+    '<span class="chip">${refData.substrands.length} Substrands</span>',
+  );
+  buf.writeln(
+    '<span class="chip">${refData.resources.length} Resources</span>',
+  );
+  buf.writeln(
+    '<span class="chip">${refData.methods.length} Assessment Methods</span>',
+  );
   buf.writeln('<span class="chip">${refData.teachers.length} Teachers</span>');
-  buf.writeln('<span class="chip">${refData.learners.length} Active Learners</span>');
+  buf.writeln(
+    '<span class="chip">${refData.learners.length} Active Learners</span>',
+  );
   buf.writeln('</div>');
   buf.writeln('</section>');
 
@@ -1196,14 +1223,22 @@ String buildUploadSupportGuideHtml(
   );
   buf.writeln('</div>');
   buf.writeln('<div class="nav-links">');
-  buf.writeln('<a class="nav-link" href="#sec-substrands">Strands &amp; Substrands</a>');
+  buf.writeln(
+    '<a class="nav-link" href="#sec-substrands">Strands &amp; Substrands</a>',
+  );
   buf.writeln('<a class="nav-link" href="#sec-subjects">Subjects</a>');
-  buf.writeln('<a class="nav-link" href="#sec-classrooms">Classrooms &amp; Grades</a>');
-  buf.writeln('<a class="nav-link" href="#sec-resources">Learning Resources</a>');
+  buf.writeln(
+    '<a class="nav-link" href="#sec-classrooms">Classrooms &amp; Grades</a>',
+  );
+  buf.writeln(
+    '<a class="nav-link" href="#sec-resources">Learning Resources</a>',
+  );
   buf.writeln('<a class="nav-link" href="#sec-methods">Assessment Methods</a>');
   buf.writeln('<a class="nav-link" href="#sec-teachers">Teachers</a>');
   buf.writeln('<a class="nav-link" href="#sec-learners">Enrolled Learners</a>');
-  buf.writeln('<a class="nav-link" href="#sec-fields">Upload Field Specifications</a>');
+  buf.writeln(
+    '<a class="nav-link" href="#sec-fields">Upload Field Specifications</a>',
+  );
   buf.writeln('</div>');
   buf.writeln('</div>');
 
@@ -1213,7 +1248,9 @@ String buildUploadSupportGuideHtml(
   buf.writeln(
     '<h2>1. Active Year Schemes: Strand &amp; Substrand Codes (${_htmlEscape(state.activeAcademicYear)})</h2>',
   );
-  buf.writeln('<span class="chip accent">${refData.substrands.length} Substrands</span>');
+  buf.writeln(
+    '<span class="chip accent">${refData.substrands.length} Substrands</span>',
+  );
   buf.writeln('</div>');
   buf.writeln(
     '<p class="card-note">Use exact <strong>classroom</strong>, <strong>subject</strong> code, and <strong>substrand_code</strong> values below when authoring Lesson Plans or Assessment Score spreadsheets. Click any code to copy it.</p>',
@@ -1274,7 +1311,9 @@ String buildUploadSupportGuideHtml(
     '<p class="card-note">Use the <strong>subject code</strong> in Schemes, Lesson Plans, and Teachers (semicolon-separated for Teachers, e.g. <code>MATH;SCI</code>).</p>',
   );
   buf.writeln('<div class="table-wrap"><table><thead><tr>');
-  buf.writeln('<th>Subject Code</th><th>Learning Area Name</th><th>Active Strands</th><th>Active Substrands</th>');
+  buf.writeln(
+    '<th>Subject Code</th><th>Learning Area Name</th><th>Active Strands</th><th>Active Substrands</th>',
+  );
   buf.writeln('</tr></thead><tbody>');
   for (final s in refData.subjects) {
     buf.writeln('<tr class="filterable">');
@@ -1293,13 +1332,17 @@ String buildUploadSupportGuideHtml(
   buf.writeln('<section id="sec-classrooms" class="card">');
   buf.writeln('<div class="card-header">');
   buf.writeln('<h2>3. Classrooms &amp; Accepted Grade Formats</h2>');
-  buf.writeln('<span class="chip">${refData.classrooms.length} Classrooms</span>');
+  buf.writeln(
+    '<span class="chip">${refData.classrooms.length} Classrooms</span>',
+  );
   buf.writeln('</div>');
   buf.writeln(
     '<p class="card-note">Lesson Plans and Learners require an exact single classroom name. Schemes of Work also accept grade shorthand in <code>classroom</code> or <code>grade</code> to expand automatically across every stream in that grade.</p>',
   );
   buf.writeln('<div class="table-wrap"><table><thead><tr>');
-  buf.writeln('<th>Exact Classroom Name</th><th>Grade Level</th><th>Accepted Grade Shorthand (Schemes)</th><th>Room &amp; Class Teacher</th>');
+  buf.writeln(
+    '<th>Exact Classroom Name</th><th>Grade Level</th><th>Accepted Grade Shorthand (Schemes)</th><th>Room &amp; Class Teacher</th>',
+  );
   buf.writeln('</tr></thead><tbody>');
   for (final c in refData.classrooms) {
     final teacherName = c.classTeacherId == null
@@ -1310,8 +1353,12 @@ String buildUploadSupportGuideHtml(
       '<td><button class="code-btn" type="button" onclick="copyCode(this)">${_htmlEscape(c.name)}</button></td>',
     );
     buf.writeln('<td>${_htmlEscape(c.gradeLevel)}</td>');
-    buf.writeln('<td><code>${_htmlEscape(_gradeShorthandExamples(c.gradeLevel))}</code></td>');
-    buf.writeln('<td>${_htmlEscape(c.roomCode)} · ${_htmlEscape(teacherName)}</td>');
+    buf.writeln(
+      '<td><code>${_htmlEscape(_gradeShorthandExamples(c.gradeLevel))}</code></td>',
+    );
+    buf.writeln(
+      '<td>${_htmlEscape(c.roomCode)} · ${_htmlEscape(teacherName)}</td>',
+    );
     buf.writeln('</tr>');
   }
   buf.writeln('</tbody></table></div>');
@@ -1321,13 +1368,17 @@ String buildUploadSupportGuideHtml(
   buf.writeln('<section id="sec-resources" class="card">');
   buf.writeln('<div class="card-header">');
   buf.writeln('<h2>4. Learning Resources Catalog Codes</h2>');
-  buf.writeln('<span class="chip">${refData.resources.length} Resources</span>');
+  buf.writeln(
+    '<span class="chip">${refData.resources.length} Resources</span>',
+  );
   buf.writeln('</div>');
   buf.writeln(
     '<p class="card-note">Enter multiple resource codes separated by commas in <code>learning_resources</code> (for example: <code>LR-FRC, LR-PVG</code>).</p>',
   );
   buf.writeln('<div class="table-wrap"><table><thead><tr>');
-  buf.writeln('<th>Resource Code</th><th>Resource Name</th><th>Category</th><th>Description</th>');
+  buf.writeln(
+    '<th>Resource Code</th><th>Resource Name</th><th>Category</th><th>Description</th>',
+  );
   buf.writeln('</tr></thead><tbody>');
   for (final r in refData.resources) {
     buf.writeln('<tr class="filterable">');
@@ -1376,7 +1427,9 @@ String buildUploadSupportGuideHtml(
     '<p class="card-note">Use the teacher <strong>email</strong> (or exact full name) in the Lesson Plans <code>teacher</code> column.</p>',
   );
   buf.writeln('<div class="table-wrap"><table><thead><tr>');
-  buf.writeln('<th>Teacher Email</th><th>Full Name</th><th>Assigned Subject Codes</th>');
+  buf.writeln(
+    '<th>Teacher Email</th><th>Full Name</th><th>Assigned Subject Codes</th>',
+  );
   buf.writeln('</tr></thead><tbody>');
   for (final t in refData.teachers) {
     final subjCodes = t.subjectIds
@@ -1387,7 +1440,9 @@ String buildUploadSupportGuideHtml(
       '<td><button class="code-btn" type="button" onclick="copyCode(this)">${_htmlEscape(t.email)}</button></td>',
     );
     buf.writeln('<td>${_htmlEscape(t.name)}</td>');
-    buf.writeln('<td><code>${subjCodes.isEmpty ? '-' : _htmlEscape(subjCodes)}</code></td>');
+    buf.writeln(
+      '<td><code>${subjCodes.isEmpty ? '-' : _htmlEscape(subjCodes)}</code></td>',
+    );
     buf.writeln('</tr>');
   }
   buf.writeln('</tbody></table></div>');
@@ -1408,7 +1463,9 @@ String buildUploadSupportGuideHtml(
     );
   } else {
     buf.writeln('<div class="table-wrap"><table><thead><tr>');
-    buf.writeln('<th>Admission No</th><th>Learner Name</th><th>Classroom</th><th>Status</th>');
+    buf.writeln(
+      '<th>Admission No</th><th>Learner Name</th><th>Classroom</th><th>Status</th>',
+    );
     buf.writeln('</tr></thead><tbody>');
     for (final l in refData.learners) {
       final clsName = classById[l.classroomId]?.name ?? l.classroomId;
@@ -1429,20 +1486,28 @@ String buildUploadSupportGuideHtml(
   buf.writeln('<section id="sec-fields" class="card">');
   buf.writeln('<div class="card-header">');
   buf.writeln('<h2>8. Spreadsheet Upload Field Specifications</h2>');
-  buf.writeln('<span class="chip">${orderedTemplateSpecs.length} Templates</span>');
+  buf.writeln(
+    '<span class="chip">${orderedTemplateSpecs.length} Templates</span>',
+  );
   buf.writeln('</div>');
   buf.writeln(
     '<p class="card-note">Exact header expectations, accepted aliases, enum values, and Scheme auto-inheritance behavior across all ScholaECS spreadsheet uploads.</p>',
   );
   for (final spec in orderedTemplateSpecs) {
-    buf.writeln('<div style="padding-top:12px;border-top:1px solid var(--border);margin-top:12px;">');
+    buf.writeln(
+      '<div style="padding-top:12px;border-top:1px solid var(--border);margin-top:12px;">',
+    );
     buf.writeln(
       '<h3>${_htmlEscape(spec.title)} <small style="color:#71717A;font-weight:500;">(${_htmlEscape(spec.templateFileName)} · ${spec.columns.length} columns)</small></h3>',
     );
     buf.writeln('<p class="card-note">${_htmlEscape(spec.summary)}</p>');
-    buf.writeln('<div class="callout">${_htmlEscape(spec.keyDependencyNote)}</div>');
+    buf.writeln(
+      '<div class="callout">${_htmlEscape(spec.keyDependencyNote)}</div>',
+    );
     buf.writeln('<div class="table-wrap"><table><thead><tr>');
-    buf.writeln('<th>Column Header</th><th>Requirement</th><th>Accepted Values &amp; Format</th><th>Accepted Header Aliases</th>');
+    buf.writeln(
+      '<th>Column Header</th><th>Requirement</th><th>Accepted Values &amp; Format</th><th>Accepted Header Aliases</th>',
+    );
     buf.writeln('</tr></thead><tbody>');
     for (final col in spec.columns) {
       final badgeClass = col.requiredInUpload
@@ -1455,7 +1520,9 @@ String buildUploadSupportGuideHtml(
       buf.writeln(
         '<td><button class="code-btn" type="button" onclick="copyCode(this)">${_htmlEscape(col.header)}</button></td>',
       );
-      buf.writeln('<td><span class="req-badge $badgeClass">$badgeLabel</span></td>');
+      buf.writeln(
+        '<td><span class="req-badge $badgeClass">$badgeLabel</span></td>',
+      );
       buf.writeln('<td>${_htmlEscape(col.acceptedValues)}</td>');
       buf.writeln(
         '<td><small style="color:#71717A">${col.aliases.isEmpty ? '-' : _htmlEscape(col.aliases.join(', '))}</small></td>',

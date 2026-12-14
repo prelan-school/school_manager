@@ -297,14 +297,13 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         : null;
 
     final parentChildren = role == PortalRole.parent
-        ? ecsState.learners
-              .where(
-                (l) =>
-                    user == null ||
-                    user.linkedLearnerIds.isEmpty ||
-                    user.linkedLearnerIds.contains(l.id),
-              )
-              .toList()
+        ? (user == null || user.linkedLearnerIds.isEmpty
+              ? ecsState.activeLearners
+              : [
+                  for (final id in user.linkedLearnerIds)
+                    if (ecsState.findAnyLearnerById(id) != null)
+                      ecsState.findAnyLearnerById(id)!,
+                ])
         : <LearnerEntity>[];
 
     final activeChildId =
@@ -2177,7 +2176,12 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               .take(6)
               .toList();
 
-          final matchingLearners = ecsState.learners
+          final searchableLearners = [
+            ...ecsState.activeLearners,
+            ...ecsState.graduatedLearners.map((g) => g.learner),
+            ...ecsState.transferredLearners.map((t) => t.learner),
+          ];
+          final matchingLearners = searchableLearners
               .where(
                 (l) =>
                     role != PortalRole.parent ||
@@ -2318,7 +2322,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                   ),
                                 ),
                                 subtitle: Text(
-                                  l.admissionNo,
+                                  l.isExited
+                                      ? '${l.admissionNo} · ${l.enrollmentStatus}'
+                                      : l.admissionNo,
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: p.textMuted,

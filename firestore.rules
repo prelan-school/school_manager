@@ -308,9 +308,7 @@ service cloud.firestore {
       allow get: if isValidId(learnerId) && (isStaff() || isParentOf(learnerId));
       allow list: if isStaff() || (hasRole('parent') && isVerifiedEmail() && userDoc().linkedLearnerIds is list && resource.id in userDoc().linkedLearnerIds);
       allow create, update: if isValidId(learnerId) && isAdmin();
-      allow delete: if isValidId(learnerId)
-        && isAdmin()
-        && existsAfter(/databases/$(database)/documents/archived_learners/$(learnerId));
+      allow delete: if isValidId(learnerId) && isAdmin();
     }
 
     match /archived_learners/{learnerId} {
@@ -320,6 +318,50 @@ service cloud.firestore {
       allow delete: if isValidId(learnerId)
         && isAdmin()
         && existsAfter(/databases/$(database)/documents/learners/$(learnerId));
+    }
+
+    match /graduated/{year} {
+      allow get, list: if isValidYearId(year) && isStaff();
+      allow create, update, delete: if isValidYearId(year) && isAdmin();
+
+      match /students/{learnerId} {
+        allow get: if isValidYearId(year) && isValidId(learnerId) && (isStaff() || isParentOf(learnerId));
+        allow list: if isValidYearId(year) && (
+          isStaff()
+          || (hasRole('parent') && isVerifiedEmail() && userDoc().linkedLearnerIds is list && resource.id in userDoc().linkedLearnerIds)
+        );
+        allow create, update: if isValidYearId(year)
+          && isValidId(learnerId)
+          && isAdmin()
+          && incoming().exitType == 'graduated'
+          && incoming().exitYear == year;
+        allow delete: if isValidYearId(year)
+          && isValidId(learnerId)
+          && isAdmin()
+          && existsAfter(/databases/$(database)/documents/learners/$(learnerId));
+      }
+    }
+
+    match /transferred/{year} {
+      allow get, list: if isValidYearId(year) && isStaff();
+      allow create, update, delete: if isValidYearId(year) && isAdmin();
+
+      match /students/{learnerId} {
+        allow get: if isValidYearId(year) && isValidId(learnerId) && (isStaff() || isParentOf(learnerId));
+        allow list: if isValidYearId(year) && (
+          isStaff()
+          || (hasRole('parent') && isVerifiedEmail() && userDoc().linkedLearnerIds is list && resource.id in userDoc().linkedLearnerIds)
+        );
+        allow create, update: if isValidYearId(year)
+          && isValidId(learnerId)
+          && isAdmin()
+          && incoming().exitType == 'transferred'
+          && incoming().exitYear == year;
+        allow delete: if isValidYearId(year)
+          && isValidId(learnerId)
+          && isAdmin()
+          && existsAfter(/databases/$(database)/documents/learners/$(learnerId));
+      }
     }
 
     match /component_schemas/{schemaId} {

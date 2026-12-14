@@ -228,8 +228,7 @@ class _DataEntryTemplatesDialogState
       }
       return true;
     }).length;
-    final guideLearnerCount = ecs.learners.where((l) {
-      if (l.enrollmentStatus == 'Alumni') return false;
+    final guideLearnerCount = ecs.activeLearners.where((l) {
       if (guideClassroomId != null &&
           guideClassroomId != 'ALL' &&
           l.classroomId != guideClassroomId) {

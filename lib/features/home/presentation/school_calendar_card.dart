@@ -339,7 +339,13 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
     final scopedAllEvents = visibleEventsForPortal(
       events: ecs.activeYearSchoolEvents,
       role: widget.role,
-      learners: ecs.learners,
+      learners: [
+        ...ecs.activeLearners,
+        if (widget.role == PortalRole.parent)
+          for (final id in widget.user?.linkedLearnerIds ?? const <String>[])
+            if (ecs.findExitedLearnerById(id) != null)
+              ecs.findExitedLearnerById(id)!.learner,
+      ],
       user: widget.user,
     );
     final dayEvents =
@@ -1114,7 +1120,13 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     final roleScopedEvents = visibleEventsForPortal(
       events: ecsState.activeYearSchoolEvents,
       role: widget.role,
-      learners: ecsState.learners,
+      learners: [
+        ...ecsState.activeLearners,
+        if (widget.role == PortalRole.parent)
+          for (final id in widget.user?.linkedLearnerIds ?? const <String>[])
+            if (ecsState.findExitedLearnerById(id) != null)
+              ecsState.findExitedLearnerById(id)!.learner,
+      ],
       user: widget.user,
     );
     final filteredEvents = _kindFilter == 'all'

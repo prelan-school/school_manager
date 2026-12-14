@@ -61,9 +61,11 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     final user = ref.read(currentUserProvider).value;
     final isParent = user?.role == PortalRole.parent;
     final parentLearner = isParent
-        ? ecs.learners
-            .where((l) => user?.linkedLearnerIds.contains(l.id) ?? false)
-            .firstOrNull
+        ? [
+            for (final id in user?.linkedLearnerIds ?? const <String>[])
+              if (ecs.findAnyLearnerById(id) != null)
+                ecs.findAnyLearnerById(id)!,
+          ].firstOrNull
         : null;
     final effectiveClassId = allClassrooms
         ? null
@@ -78,6 +80,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         classroomId: effectiveClassId,
         forceRefresh: forceRefresh,
       ),
+      notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
       notifier.ensureSchemesLoaded(
         classroomId: effectiveClassId,
         forceRefresh: forceRefresh,
@@ -204,10 +207,12 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default';
 
     final parentLearners = isParent
-        ? ecs.learners
-              .where((l) => user?.linkedLearnerIds.contains(l.id) ?? false)
-              .toList()
-        : ecs.learners;
+        ? [
+            for (final id in user?.linkedLearnerIds ?? const <String>[])
+              if (ecs.findAnyLearnerById(id) != null)
+                ecs.findAnyLearnerById(id)!,
+          ]
+        : ecs.activeLearners;
     if (_selectedStudentId.isEmpty ||
         !parentLearners.any((l) => l.id == _selectedStudentId)) {
       _selectedStudentId = parentLearners.firstOrNull?.id ?? '';
@@ -443,12 +448,8 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     required List<SchemeSubstrandEntity> availableSubstrands,
     required SchemeSubstrandEntity? activeSubstrand,
   }) {
-    final matrixLearners = ecs.learners
-        .where(
-          (l) =>
-              l.classroomId == _selectedClassroomId &&
-              l.enrollmentStatus != 'Alumni',
-        )
+    final matrixLearners = ecs.activeLearners
+        .where((l) => l.classroomId == _selectedClassroomId)
         .toList();
 
     final learnerIds = matrixLearners.map((l) => l.id).toSet();
@@ -1731,9 +1732,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
       if (isParent && !parentIds.contains(entry.learnerId)) {
         return false;
       }
-      final learner = ecs.learners
-          .where((l) => l.id == entry.learnerId)
-          .firstOrNull;
+      final learner = ecs.findAnyLearnerById(entry.learnerId);
       if (!isParent &&
           _logClassFilter != 'all' &&
           learner?.classroomId != _logClassFilter) {
@@ -1920,9 +1919,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
           )
         else
           ...entries.map((entry) {
-            final learner = ecs.learners
-                .where((l) => l.id == entry.learnerId)
-                .firstOrNull;
+            final learner = ecs.findAnyLearnerById(entry.learnerId);
             final subject = ecs.subjects
                 .where((s) => s.id == entry.subjectId)
                 .firstOrNull;

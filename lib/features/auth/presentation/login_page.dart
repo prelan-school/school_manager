@@ -7,6 +7,7 @@ import '../../../app/router.dart';
 import '../../../core/i18n/i18n.dart';
 import '../../../core/widgets/blocking_lottie_overlay.dart';
 import '../data/firebase_auth_repository.dart';
+import '../domain/auth_user.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -212,6 +213,85 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
+  Future<void> _resendVerificationEmail() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      await FirebaseAuthRepository(
+        ref.read(activeFirebaseAuthProvider),
+        ref.read(activeFirestoreProvider),
+      ).resendVerificationEmail();
+      if (mounted) {
+        setState(() {
+          _info =
+              'Verification email sent. Check your Inbox and Spam/Junk folders, open the link, then click "I\'ve Verified".';
+        });
+      }
+    } on FirebaseAuthException catch (e) {
+      if (mounted) setState(() => _error = _friendlyAuthError(e));
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = 'Could not send verification email: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _checkVerificationAndContinue() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      final refreshed = await FirebaseAuthRepository(
+        ref.read(activeFirebaseAuthProvider),
+        ref.read(activeFirestoreProvider),
+      ).reloadCurrentUser();
+      if (!mounted) return;
+      if (refreshed != null && (refreshed.emailVerified || refreshed.isDemoMode)) {
+        ref.read(firebaseAuthSyncWarningProvider.notifier).state = null;
+        ref.invalidate(currentUserProvider);
+        PortalNavigator.go(context, '/');
+        return;
+      }
+      setState(() {
+        _error =
+            'Your email is not verified yet. Open the verification link in your inbox first, then try again.';
+      });
+    } on FormatException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Verification check failed: $e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _signOutFromGate() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      ref.read(demoSessionProvider.notifier).state = null;
+      await FirebaseAuthRepository(
+        ref.read(activeFirebaseAuthProvider),
+        ref.read(activeFirestoreProvider),
+      ).signOut();
+      ref.invalidate(currentUserProvider);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Could not sign out: $e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
   String tr(String en) => translate(ref.read(langProvider), en);
 
   @override
@@ -220,6 +300,47 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final p = context.schola;
     final authWarning = ref.watch(firebaseAuthSyncWarningProvider);
     final isDark = ref.watch(themeModeProvider) == ThemeMode.dark;
+    final userAsync = ref.watch(currentUserProvider);
+    final activeUser = userAsync.value;
+
+    if (activeUser != null && (activeUser.emailVerified || activeUser.isDemoMode)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          PortalNavigator.go(context, '/');
+        }
+      });
+      return Scaffold(
+        backgroundColor: p.canvas,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.verified_user_outlined, size: 32, color: p.primary),
+              const SizedBox(height: 12),
+              const SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Signed in as ${activeUser.email}. Opening dashboard...',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: p.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final unverifiedSignedInUser =
+        (activeUser != null && !activeUser.emailVerified && !activeUser.isDemoMode)
+            ? activeUser
+            : null;
 
     final width = MediaQuery.sizeOf(context).width;
     final isTwoCol = width >= 900;
@@ -313,20 +434,33 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         const SizedBox(width: 32),
                         Expanded(
                           flex: 7,
-                          child: _buildRightAuthCard(
-                            context: context,
-                            authWarning: authWarning,
-                          ),
+                          child: unverifiedSignedInUser != null
+                              ? _buildVerificationGateCard(
+                                  context: context,
+                                  user: unverifiedSignedInUser,
+                                  authWarning: authWarning,
+                                )
+                              : _buildRightAuthCard(
+                                  context: context,
+                                  authWarning: authWarning,
+                                ),
                         ),
                       ],
                     )
                   else ...[
                     _buildLeftColumn(context),
                     const SizedBox(height: 24),
-                    _buildRightAuthCard(
-                      context: context,
-                      authWarning: authWarning,
-                    ),
+                    if (unverifiedSignedInUser != null)
+                      _buildVerificationGateCard(
+                        context: context,
+                        user: unverifiedSignedInUser,
+                        authWarning: authWarning,
+                      )
+                    else
+                      _buildRightAuthCard(
+                        context: context,
+                        authWarning: authWarning,
+                      ),
                   ],
                 ],
               ),
@@ -455,6 +589,166 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildVerificationGateCard({
+    required BuildContext context,
+    required AuthUser user,
+    required String? authWarning,
+  }) {
+    final p = context.schola;
+    return ScholaCard(
+      radius: 16,
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: p.warningSoftBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: p.warningBorder),
+                ),
+                child: Icon(
+                  Icons.mark_email_unread_outlined,
+                  color: p.warning,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tr('Verify Your Email to Continue'),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Signed in as ${user.email}',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: p.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: p.surfaceSubtle,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: p.border),
+            ),
+            child: Text(
+              'You are signed in, but your email address must be verified before opening the school dashboard. Open the verification link sent to ${user.email}, then click "I\'ve Verified" below (or continue with Google if this is a Google account).',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.5,
+                color: p.textSecondary,
+              ),
+            ),
+          ),
+          if (authWarning != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: p.warningSoftBg,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: p.warningBorder),
+              ),
+              child: Text(
+                authWarning,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: p.warning,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: p.dangerSoftBg,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: p.dangerBorder),
+              ),
+              child: Text(
+                _error!,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: p.danger,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+          if (_info != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: p.successSoftBg,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: p.successBorder),
+              ),
+              child: Text(
+                _info!,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: p.success,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 18),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            alignment: WrapAlignment.end,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _loading ? null : _signOutFromGate,
+                icon: const Icon(Icons.logout, size: 16),
+                label: Text(tr('Sign Out')),
+              ),
+              OutlinedButton.icon(
+                onPressed: _loading ? null : _resendVerificationEmail,
+                icon: const Icon(Icons.send_outlined, size: 16),
+                label: Text(tr('Resend Email')),
+              ),
+              FilledButton.icon(
+                onPressed: _loading ? null : _checkVerificationAndContinue,
+                icon: const Icon(Icons.verified_outlined, size: 16),
+                label: Text(
+                  _loading
+                      ? tr('Checking...')
+                      : tr("I've Verified — Continue"),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

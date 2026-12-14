@@ -18,10 +18,22 @@ Future<void> showDiaryEntryDialog({
   String? initialLearnerId,
 }) async {
   final state = ref.read(schoolEcsProvider);
-  if (initialLearnerId == null && state.learners.isEmpty) {
+  final preselectedLearner = initialLearnerId != null
+      ? state.findAnyLearnerById(initialLearnerId)
+      : null;
+  final selectableLearners = [
+    ...state.activeLearners,
+    if (preselectedLearner != null &&
+        !state.activeLearners.any((l) => l.id == preselectedLearner.id))
+      preselectedLearner,
+  ];
+  if (selectableLearners.isEmpty) {
     return;
   }
-  var selectedLearnerId = initialLearnerId ?? state.learners.first.id;
+  var selectedLearnerId = (initialLearnerId != null &&
+          selectableLearners.any((l) => l.id == initialLearnerId))
+      ? initialLearnerId
+      : selectableLearners.first.id;
   String? selectedTemplateId;
   String? selectedSubjectId =
       state.subjects.isNotEmpty ? state.subjects.first.id : null;
@@ -43,8 +55,12 @@ Future<void> showDiaryEntryDialog({
       .firstOrNull
       ?.id;
 
+  final nowIso = DateTime.now().toIso8601String().substring(0, 10);
+  final defaultDate = state.activeAcademicYear == nowIso.substring(0, 4)
+      ? nowIso
+      : '${state.activeAcademicYear}-11-25';
   final dateCtrl = TextEditingController(
-    text: '${state.activeAcademicYear}-11-25',
+    text: defaultDate,
   );
   final hwCtrl = TextEditingController();
   final cslCtrl = TextEditingController();
@@ -147,7 +163,7 @@ Future<void> showDiaryEntryDialog({
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
-                      items: state.learners
+                      items: selectableLearners
                           .map(
                             (l) => DropdownMenuItem(
                               value: l.id,
@@ -436,7 +452,8 @@ Future<void> showDiaryEntryDialog({
                           isSubmitting = true;
                         });
                         try {
-                          final learner = state.learners.firstWhere((l) => l.id == selectedLearnerId);
+                          final learner = state.findAnyLearnerById(selectedLearnerId) ??
+                              selectableLearners.first;
                           await ref.read(schoolEcsProvider.notifier).addDiaryEntry(
                                 DiaryEntryEntity(
                                   id: 'dry_${DateTime.now().millisecondsSinceEpoch}',
@@ -773,8 +790,12 @@ Future<void> showBroadcastDiaryDialog({
           .firstOrNull
           ?.id;
 
+  final nowIso = DateTime.now().toIso8601String().substring(0, 10);
+  final defaultDate = state.activeAcademicYear == nowIso.substring(0, 4)
+      ? nowIso
+      : '${state.activeAcademicYear}-11-25';
   final dateCtrl = TextEditingController(
-    text: '${state.activeAcademicYear}-11-25',
+    text: defaultDate,
   );
   final hwCtrl = TextEditingController();
   final cslCtrl = TextEditingController();
@@ -792,7 +813,7 @@ Future<void> showBroadcastDiaryDialog({
     builder: (dialogCtx) {
       return StatefulBuilder(
         builder: (ctx, setState) {
-          final targetCount = state.learners
+          final targetCount = state.activeLearners
               .where((l) => l.classroomId == selectedClassroomId)
               .length;
           final matchingStrands = yearStrands

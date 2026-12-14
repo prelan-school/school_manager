@@ -109,10 +109,13 @@ List<AttentionItem> computeAttentionItems({
       break;
 
     case PortalRole.parent:
-      final mine = state.learners
-          .where((l) =>
-              linkedLearnerIds.isEmpty || linkedLearnerIds.contains(l.id))
-          .toList();
+      final mine = linkedLearnerIds.isEmpty
+          ? state.activeLearners
+          : [
+              for (final id in linkedLearnerIds)
+                if (state.findAnyLearnerById(id) != null)
+                  state.findAnyLearnerById(id)!,
+            ];
       final ids = mine.map((l) => l.id).toSet();
       final unsigned = state.activeYearDiaryEntries
           .where((e) => ids.contains(e.learnerId) && !e.parentAcknowledged)
@@ -201,7 +204,7 @@ List<SetupStep> computeSetupSteps(SchoolEcsState state) => [
       ),
       SetupStep(
         label: 'Enrol learners and link their parents',
-        done: state.learners.isNotEmpty,
+        done: state.activeLearners.isNotEmpty,
         route: '/setup',
       ),
       SetupStep(

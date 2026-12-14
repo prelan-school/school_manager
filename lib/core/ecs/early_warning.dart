@@ -29,7 +29,7 @@ List<EarlyWarningFlag> detectEarlyWarnings({
   final flags = <EarlyWarningFlag>[];
 
   for (final learner in learners) {
-    if (learner.enrollmentStatus == 'Alumni') continue;
+    if (learner.isExited) continue;
     final reasons = <String>[];
 
     final mine = assessments.where((a) => a.learnerId == learner.id).toList()

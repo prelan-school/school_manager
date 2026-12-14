@@ -27,6 +27,29 @@ class LearnerEntity {
   final String internalHealthNote;
   final Map<String, dynamic> customFields;
 
+  static bool isTerminalStatus(String raw) {
+    final clean = raw.trim().toLowerCase();
+    return clean == 'graduated' ||
+        clean == 'alumni' ||
+        clean == 'transferred' ||
+        clean == 'withdrawn' ||
+        clean == 'archived' ||
+        clean == 'inactive';
+  }
+
+  static bool isGraduatedStatus(String raw) {
+    final clean = raw.trim().toLowerCase();
+    return clean == 'graduated' || clean == 'alumni';
+  }
+
+  static bool isTransferredStatus(String raw) {
+    return raw.trim().toLowerCase() == 'transferred';
+  }
+
+  bool get isExited => isTerminalStatus(enrollmentStatus);
+  bool get isGraduated => isGraduatedStatus(enrollmentStatus);
+  bool get isTransferred => isTransferredStatus(enrollmentStatus);
+
   LearnerEntity copyWith({
     String? name,
     String? classroomId,
@@ -34,6 +57,7 @@ class LearnerEntity {
     bool clearLocation = false,
     String? enrollmentStatus,
     String? parentName,
+    String? parentEmail,
     String? guardianPhone,
     String? internalHealthNote,
     Map<String, dynamic>? customFields,
@@ -45,7 +69,7 @@ class LearnerEntity {
       classroomId: classroomId ?? this.classroomId,
       locationId: clearLocation ? null : (locationId ?? this.locationId),
       parentName: parentName ?? this.parentName,
-      parentEmail: parentEmail,
+      parentEmail: parentEmail ?? this.parentEmail,
       guardianPhone: guardianPhone ?? this.guardianPhone,
       registeredAt: registeredAt,
       enrollmentStatus: enrollmentStatus ?? this.enrollmentStatus,
@@ -86,6 +110,120 @@ class LearnerEntity {
         'internalHealthNote': internalHealthNote,
         'customFields': customFields,
       };
+}
+
+/// Year-partitioned exited student record stored under:
+/// - `graduated/{year}/students/{learnerId}`
+/// - `transferred/{year}/students/{learnerId}`
+class ExitedLearnerRecord {
+  const ExitedLearnerRecord({
+    required this.id,
+    required this.learner,
+    required this.exitType, // 'graduated' | 'transferred'
+    required this.exitYear,
+    required this.exitedAt,
+    required this.exitedBy,
+    required this.exitedByUid,
+    required this.exitReason,
+    this.destinationSchool,
+    this.fromGrade,
+    this.previousClassroomName,
+  });
+
+  final String id;
+  final LearnerEntity learner;
+  final String exitType;
+  final String exitYear;
+  final String exitedAt;
+  final String exitedBy;
+  final String exitedByUid;
+  final String exitReason;
+  final String? destinationSchool;
+  final String? fromGrade;
+  final String? previousClassroomName;
+
+  bool get isGraduated => exitType == 'graduated';
+  bool get isTransferred => exitType == 'transferred';
+
+  String get exitedDatePart =>
+      exitedAt.length >= 10 ? exitedAt.substring(0, 10) : exitedAt;
+
+  ExitedLearnerRecord copyWith({
+    LearnerEntity? learner,
+    String? exitYear,
+    String? exitReason,
+    String? destinationSchool,
+    bool clearDestinationSchool = false,
+  }) {
+    return ExitedLearnerRecord(
+      id: id,
+      learner: learner ?? this.learner,
+      exitType: exitType,
+      exitYear: exitYear ?? this.exitYear,
+      exitedAt: exitedAt,
+      exitedBy: exitedBy,
+      exitedByUid: exitedByUid,
+      exitReason: exitReason ?? this.exitReason,
+      destinationSchool: clearDestinationSchool
+          ? null
+          : (destinationSchool ?? this.destinationSchool),
+      fromGrade: fromGrade,
+      previousClassroomName: previousClassroomName,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        ...learner.toMap(),
+        'exitType': exitType,
+        'exitYear': exitYear,
+        'exitedAt': exitedAt,
+        'exitedBy': exitedBy,
+        'exitedByUid': exitedByUid,
+        'exitReason': exitReason,
+        if (destinationSchool != null && destinationSchool!.trim().isNotEmpty)
+          'destinationSchool': destinationSchool!.trim(),
+        if (fromGrade != null && fromGrade!.trim().isNotEmpty)
+          'fromGrade': fromGrade!.trim(),
+        if (previousClassroomName != null &&
+            previousClassroomName!.trim().isNotEmpty)
+          'previousClassroomName': previousClassroomName!.trim(),
+      };
+
+  static ExitedLearnerRecord fromMap(
+    String id,
+    Map<String, dynamic> map, {
+    required String defaultExitType,
+    required String defaultYear,
+  }) {
+    final parsedLearner = LearnerEntity.fromMap(id, map);
+    final rawType = (map['exitType'] as String? ?? defaultExitType)
+        .trim()
+        .toLowerCase();
+    final exitType =
+        rawType == 'transferred' ? 'transferred' : 'graduated';
+    final normalizedStatus = parsedLearner.enrollmentStatus.trim().isEmpty ||
+            !LearnerEntity.isTerminalStatus(parsedLearner.enrollmentStatus)
+        ? (exitType == 'transferred' ? 'Transferred' : 'Graduated')
+        : parsedLearner.enrollmentStatus;
+    return ExitedLearnerRecord(
+      id: id,
+      learner: parsedLearner.copyWith(enrollmentStatus: normalizedStatus),
+      exitType: exitType,
+      exitYear: (map['exitYear'] as String?)?.trim().isNotEmpty == true
+          ? (map['exitYear'] as String).trim()
+          : defaultYear,
+      exitedAt: map['exitedAt'] as String? ?? '',
+      exitedBy: map['exitedBy'] as String? ?? 'Administrator',
+      exitedByUid: map['exitedByUid'] as String? ?? '',
+      exitReason: map['exitReason'] as String? ??
+          (exitType == 'transferred'
+              ? 'Transferred to another school'
+              : 'Completed terminal grade'),
+      destinationSchool: map['destinationSchool'] as String?,
+      fromGrade: map['fromGrade'] as String?,
+      previousClassroomName: map['previousClassroomName'] as String?,
+    );
+  }
 }
 
 enum TimeframePreset {

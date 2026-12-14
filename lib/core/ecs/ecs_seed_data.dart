@@ -41,6 +41,8 @@ class SchoolEcsState {
     this.archivedTeachers = const [],
     this.archivedLearners = const [],
     this.archivedLocations = const [],
+    this.graduatedLearners = const [],
+    this.transferredLearners = const [],
     this.isLiveSynced = false,
     this.isLoading = false,
     this.syncError,
@@ -76,12 +78,73 @@ class SchoolEcsState {
   final List<ArchivedRecord<TeacherEntity>> archivedTeachers;
   final List<ArchivedRecord<LearnerEntity>> archivedLearners;
   final List<ArchivedRecord<LocationEntity>> archivedLocations;
+  final List<ExitedLearnerRecord> graduatedLearners;
+  final List<ExitedLearnerRecord> transferredLearners;
   final bool isLiveSynced;
   final bool isLoading;
   final String? syncError;
   final Set<String> loadedScopes;
   final Set<String> loadingScopes;
   final Map<String, DateTime> lastSyncByScope;
+
+  /// Currently school-enrolled learners across all years (independent of activeAcademicYear).
+  List<LearnerEntity> get activeLearners =>
+      learners.where((l) => !l.isExited).toList();
+
+  List<ExitedLearnerRecord> graduatedLearnersForYear(String? year) {
+    final clean = year?.trim();
+    if (clean == null || clean.isEmpty || clean == 'ALL') {
+      return graduatedLearners;
+    }
+    return graduatedLearners.where((r) => r.exitYear == clean).toList();
+  }
+
+  List<ExitedLearnerRecord> transferredLearnersForYear(String? year) {
+    final clean = year?.trim();
+    if (clean == null || clean.isEmpty || clean == 'ALL') {
+      return transferredLearners;
+    }
+    return transferredLearners.where((r) => r.exitYear == clean).toList();
+  }
+
+  List<String> get exitedYears {
+    final set = <String>{
+      for (final g in graduatedLearners)
+        if (g.exitYear.trim().isNotEmpty) g.exitYear.trim(),
+      for (final t in transferredLearners)
+        if (t.exitYear.trim().isNotEmpty) t.exitYear.trim(),
+      for (final y in academicYears) y.year,
+      activeAcademicYear,
+    };
+    final list = set.toList()..sort((a, b) => b.compareTo(a));
+    return list;
+  }
+
+  ExitedLearnerRecord? findExitedLearnerById(String learnerId) {
+    for (final g in graduatedLearners) {
+      if (g.id == learnerId) return g;
+    }
+    for (final t in transferredLearners) {
+      if (t.id == learnerId) return t;
+    }
+    return null;
+  }
+
+  LearnerEntity? findAnyLearnerById(String learnerId) {
+    for (final l in learners) {
+      if (l.id == learnerId) return l;
+    }
+    for (final g in graduatedLearners) {
+      if (g.id == learnerId) return g.learner;
+    }
+    for (final t in transferredLearners) {
+      if (t.id == learnerId) return t.learner;
+    }
+    for (final a in archivedLearners) {
+      if (a.id == learnerId) return a.entity;
+    }
+    return null;
+  }
 
   AcademicYearEntity get activeYearEntity {
     for (final y in academicYears) {
@@ -419,6 +482,8 @@ class SchoolEcsState {
     List<ArchivedRecord<TeacherEntity>>? archivedTeachers,
     List<ArchivedRecord<LearnerEntity>>? archivedLearners,
     List<ArchivedRecord<LocationEntity>>? archivedLocations,
+    List<ExitedLearnerRecord>? graduatedLearners,
+    List<ExitedLearnerRecord>? transferredLearners,
     bool? isLiveSynced,
     bool? isLoading,
     String? syncError,
@@ -455,6 +520,8 @@ class SchoolEcsState {
       archivedTeachers: archivedTeachers ?? this.archivedTeachers,
       archivedLearners: archivedLearners ?? this.archivedLearners,
       archivedLocations: archivedLocations ?? this.archivedLocations,
+      graduatedLearners: graduatedLearners ?? this.graduatedLearners,
+      transferredLearners: transferredLearners ?? this.transferredLearners,
       isLiveSynced: isLiveSynced ?? this.isLiveSynced,
       isLoading: isLoading ?? this.isLoading,
       syncError: clearSyncError ? null : (syncError ?? this.syncError),
