@@ -68,6 +68,8 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
       templateFileName: 'teachers-template.csv',
       prefilledTemplateCsv: prefilled != staffCsvTemplate ? prefilled : null,
       prefilledTemplateFileName: 'teachers-school-subjects-template.csv',
+      referenceState: initialEcs,
+      referenceFocusTemplateId: 'staff',
       onImport: (csv) async {
         final ecs = ref.read(schoolEcsProvider);
         final existing = (ref.read(allUsersStreamProvider).value ?? const [])

@@ -323,6 +323,8 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                               : null,
                           prefilledTemplateFileName:
                               'assessment-class-sheet.csv',
+                          referenceState: ecs,
+                          referenceFocusTemplateId: 'assessments',
                           onPreview: (raw) {
                             final latestEcs = ref.read(schoolEcsProvider);
                             final plan = planAssessmentImport(
