@@ -9,7 +9,7 @@
   <meta property="og:title" content="ScholaECS — School Platform">
   <meta property="og:description" content="Loosely coupled ECS school platform with Admin, Teacher, and Parent portals built with Flutter Web & Firebase.">
   <meta property="og:type" content="website">
-  <meta name="theme-color" content="#1D4ED8">
+  <meta name="theme-color" content="#09090B">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -18,6 +18,14 @@
   <title>ScholaECS — School Management Platform</title>
 </head>
 <body>
+  <script>
+    if (
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1'
+    ) {
+      self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    }
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

@@ -461,6 +461,34 @@ int getGradeLevelOrder(String gradeLevel) {
   return 999;
 }
 
+StaticGradeLevel? staticGradeLevelFor(String gradeLevel) {
+  final normalized = normalizeGradeLevel(gradeLevel);
+  for (final g in staticGradeLevels) {
+    if (g.label == normalized) return g;
+  }
+  return null;
+}
+
+StaticGradeLevel? nextStaticGradeLevel(String gradeLevel) {
+  final current = staticGradeLevelFor(gradeLevel);
+  if (current == null) return null;
+  final nextOrder = current.order + 1;
+  for (final g in staticGradeLevels) {
+    if (g.order == nextOrder) return g;
+  }
+  return null;
+}
+
+StaticGradeLevel? previousStaticGradeLevel(String gradeLevel) {
+  final current = staticGradeLevelFor(gradeLevel);
+  if (current == null || current.order <= 0) return null;
+  final prevOrder = current.order - 1;
+  for (final g in staticGradeLevels) {
+    if (g.order == prevOrder) return g;
+  }
+  return null;
+}
+
 String formatClassroomStreamName(String gradeLevel, [String? streamName]) {
   final normalizedGrade = normalizeGradeLevel(gradeLevel);
   final base = normalizedGrade.isEmpty ? gradeLevel.trim() : normalizedGrade;

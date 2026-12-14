@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/i18n/i18n.dart';
+import '../../../core/widgets/blocking_lottie_overlay.dart';
 import '../data/firebase_auth_repository.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
@@ -85,10 +86,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         _info = null;
       });
       try {
-        await FirebaseAuthRepository(
-          ref.read(activeFirebaseAuthProvider),
-          ref.read(activeFirestoreProvider),
-        ).sendPasswordResetEmail(trimmedEmail);
+        await UiBlockingController.instance.run(
+          () => FirebaseAuthRepository(
+            ref.read(activeFirebaseAuthProvider),
+            ref.read(activeFirestoreProvider),
+          ).sendPasswordResetEmail(trimmedEmail),
+          message: 'Sending reset email...',
+        );
         if (mounted) {
           setState(() {
             _isResetMode = false;
@@ -141,7 +145,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           ref.read(firebaseAuthSyncWarningProvider.notifier).state = msg;
         },
       );
-      await repo.signInWithEmail(_emailCtrl.text, _passwordCtrl.text);
+      await UiBlockingController.instance.run(
+        () => repo.signInWithEmail(_emailCtrl.text, _passwordCtrl.text),
+        message: 'Signing you in...',
+      );
       ref.read(demoSessionProvider.notifier).state = null;
       if (mounted) {
         PortalNavigator.go(context, '/');
@@ -182,7 +189,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           ref.read(firebaseAuthSyncWarningProvider.notifier).state = msg;
         },
       );
-      await repo.signInWithGoogle();
+      await UiBlockingController.instance.run(
+        () => repo.signInWithGoogle(),
+        message: 'Signing in with Google...',
+      );
       ref.read(demoSessionProvider.notifier).state = null;
       if (mounted) {
         PortalNavigator.go(context, '/');

@@ -70,66 +70,66 @@ class ScholaPalette extends ThemeExtension<ScholaPalette> {
 
   static const light = ScholaPalette(
     isDark: false,
-    canvas: Color(0xFFF8FAFC),
+    canvas: Color(0xFFF5F6FA),
     surface: Color(0xFFFFFFFF),
-    surfaceMuted: Color(0xFFF1F5F9),
-    surfaceSubtle: Color(0xFFF8FAFC),
+    surfaceMuted: Color(0xFFEEF2F6),
+    surfaceSubtle: Color(0xFFF8FAFD),
     border: Color(0xFFE2E8F0),
     inputBorder: Color(0xFFCBD5E1),
-    divider: Color(0xFFF1F5F9),
+    divider: Color(0xFFEEF2F6),
     textPrimary: Color(0xFF0F172A),
     textSecondary: Color(0xFF475569),
-    textMuted: Color(0xFF64748B),
+    textMuted: Color(0xFF8290A4),
     primary: Color(0xFF1D4ED8),
     primaryHover: Color(0xFF1E40AF),
     primarySoftBg: Color(0xFFEFF6FF),
     primarySoftBorder: Color(0xFFBFDBFE),
-    indigo: Color(0xFF4338CA),
+    indigo: Color(0xFF4F46E5),
     indigoSoftBg: Color(0xFFEEF2FF),
     indigoSoftBorder: Color(0xFFC7D2FE),
-    success: Color(0xFF047857),
+    success: Color(0xFF059669),
     successSoftBg: Color(0xFFECFDF5),
     successBorder: Color(0xFFA7F3D0),
-    warning: Color(0xFFB45309),
+    warning: Color(0xFFD97706),
     warningSoftBg: Color(0xFFFFFBEB),
     warningBorder: Color(0xFFFDE68A),
     danger: Color(0xFFDC2626),
     dangerSoftBg: Color(0xFFFEF2F2),
     dangerBorder: Color(0xFFFECACA),
-    heroBg: Color(0xFF0F172A),
-    heroBorder: Color(0xFF1E293B),
+    heroBg: Color(0xFFFFFFFF),
+    heroBorder: Color(0xFFE2E8F0),
   );
 
   static const dark = ScholaPalette(
     isDark: true,
-    canvas: Color(0xFF020617),
-    surface: Color(0xFF0F172A),
-    surfaceMuted: Color(0xFF1E293B),
-    surfaceSubtle: Color(0xFF0B1220),
-    border: Color(0xFF1E293B),
-    inputBorder: Color(0xFF334155),
-    divider: Color(0xFF1E293B),
-    textPrimary: Color(0xFFF8FAFC),
-    textSecondary: Color(0xFFCBD5E1),
-    textMuted: Color(0xFF94A3B8),
-    primary: Color(0xFF3B82F6),
-    primaryHover: Color(0xFF2563EB),
-    primarySoftBg: Color(0xFF172554),
-    primarySoftBorder: Color(0xFF1D4ED8),
-    indigo: Color(0xFF818CF8),
-    indigoSoftBg: Color(0xFF1E1B4B),
-    indigoSoftBorder: Color(0xFF3730A3),
+    canvas: Color(0xFF09090B),
+    surface: Color(0xFF121214),
+    surfaceMuted: Color(0xFF1C1C1F),
+    surfaceSubtle: Color(0xFF161618),
+    border: Color(0xFF26262A),
+    inputBorder: Color(0xFF38383E),
+    divider: Color(0xFF222226),
+    textPrimary: Color(0xFFFAFAFA),
+    textSecondary: Color(0xFFA1A1AA),
+    textMuted: Color(0xFF71717A),
+    primary: Color(0xFFFAFAFA),
+    primaryHover: Color(0xFFE4E4E7),
+    primarySoftBg: Color(0xFF1E1E22),
+    primarySoftBorder: Color(0xFF2E2E34),
+    indigo: Color(0xFFE4E4E7),
+    indigoSoftBg: Color(0xFF1E1E22),
+    indigoSoftBorder: Color(0xFF2E2E34),
     success: Color(0xFF34D399),
-    successSoftBg: Color(0xFF064E3B),
-    successBorder: Color(0xFF065F46),
+    successSoftBg: Color(0xFF13241C),
+    successBorder: Color(0xFF1B432E),
     warning: Color(0xFFFBBF24),
-    warningSoftBg: Color(0xFF451A03),
-    warningBorder: Color(0xFF92400E),
+    warningSoftBg: Color(0xFF291E0A),
+    warningBorder: Color(0xFF4C3610),
     danger: Color(0xFFF87171),
-    dangerSoftBg: Color(0xFF450A0A),
-    dangerBorder: Color(0xFF991B1B),
-    heroBg: Color(0xFF0F172A),
-    heroBorder: Color(0xFF334155),
+    dangerSoftBg: Color(0xFF2A1414),
+    dangerBorder: Color(0xFF4C1D1D),
+    heroBg: Color(0xFF121214),
+    heroBorder: Color(0xFF26262A),
   );
 
   @override
@@ -216,16 +216,99 @@ class ScholaTheme {
   static ThemeData dark() => _build(ScholaPalette.dark, Brightness.dark);
 
   static ThemeData _build(ScholaPalette p, Brightness brightness) {
-    final baseScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF1D4ED8),
-      brightness: brightness,
-      primary: const Color(0xFF1D4ED8),
-      surface: p.surface,
-    );
+    final isDark = brightness == Brightness.dark;
+    final baseScheme = isDark
+        ? const ColorScheme(
+            brightness: Brightness.dark,
+            primary: Color(0xFFFAFAFA),
+            onPrimary: Color(0xFF09090B),
+            primaryContainer: Color(0xFF1E1E22),
+            onPrimaryContainer: Color(0xFFFAFAFA),
+            secondary: Color(0xFFA1A1AA),
+            onSecondary: Color(0xFF09090B),
+            secondaryContainer: Color(0xFF1E1E22),
+            onSecondaryContainer: Color(0xFFFAFAFA),
+            tertiary: Color(0xFF71717A),
+            onTertiary: Color(0xFFFAFAFA),
+            tertiaryContainer: Color(0xFF161618),
+            onTertiaryContainer: Color(0xFFFAFAFA),
+            error: Color(0xFFF87171),
+            onError: Color(0xFF09090B),
+            errorContainer: Color(0xFF2A1414),
+            onErrorContainer: Color(0xFFF87171),
+            surface: Color(0xFF121214),
+            onSurface: Color(0xFFFAFAFA),
+            surfaceDim: Color(0xFF0E0E10),
+            surfaceBright: Color(0xFF18181B),
+            surfaceContainerLowest: Color(0xFF09090B),
+            surfaceContainerLow: Color(0xFF121214),
+            surfaceContainer: Color(0xFF161618),
+            surfaceContainerHigh: Color(0xFF1C1C1F),
+            surfaceContainerHighest: Color(0xFF26262A),
+            onSurfaceVariant: Color(0xFFA1A1AA),
+            outline: Color(0xFF26262A),
+            outlineVariant: Color(0xFF1E1E22),
+            shadow: Colors.black,
+            scrim: Colors.black,
+            inverseSurface: Color(0xFFFAFAFA),
+            onInverseSurface: Color(0xFF09090B),
+            inversePrimary: Color(0xFF18181B),
+            surfaceTint: Colors.transparent,
+          )
+        : ColorScheme(
+            brightness: Brightness.light,
+            primary: p.primary,
+            onPrimary: Colors.white,
+            primaryContainer: const Color(0xFFF1F3F5),
+            onPrimaryContainer: const Color(0xFF09090B),
+            secondary: const Color(0xFF475569),
+            onSecondary: Colors.white,
+            secondaryContainer: const Color(0xFFF1F5F9),
+            onSecondaryContainer: const Color(0xFF0F172A),
+            tertiary: const Color(0xFF64748B),
+            onTertiary: Colors.white,
+            tertiaryContainer: const Color(0xFFF8FAFC),
+            onTertiaryContainer: const Color(0xFF0F172A),
+            error: const Color(0xFFDC2626),
+            onError: Colors.white,
+            errorContainer: const Color(0xFFFEF2F2),
+            onErrorContainer: const Color(0xFFDC2626),
+            surface: const Color(0xFFFFFFFF),
+            onSurface: const Color(0xFF0F172A),
+            surfaceDim: const Color(0xFFF1F3F5),
+            surfaceBright: const Color(0xFFFFFFFF),
+            surfaceContainerLowest: const Color(0xFFFFFFFF),
+            surfaceContainerLow: const Color(0xFFF8FAFC),
+            surfaceContainer: const Color(0xFFF1F5F9),
+            surfaceContainerHigh: const Color(0xFFE2E8F0),
+            surfaceContainerHighest: const Color(0xFFCBD5E1),
+            onSurfaceVariant: const Color(0xFF475569),
+            outline: const Color(0xFFE2E8F0),
+            outlineVariant: const Color(0xFFEEF2F6),
+            shadow: const Color(0x140F172A),
+            scrim: Colors.black54,
+            inverseSurface: const Color(0xFF09090B),
+            onInverseSurface: Colors.white,
+            inversePrimary: const Color(0xFFFAFAFA),
+            surfaceTint: Colors.transparent,
+          );
+
+    const fontName = 'Plus Jakarta Sans';
+    final baseTextTheme =
+        ThemeData(
+          useMaterial3: true,
+          brightness: brightness,
+          fontFamily: fontName,
+        ).textTheme.apply(
+          fontFamily: fontName,
+          bodyColor: p.textPrimary,
+          displayColor: p.textPrimary,
+        );
 
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
+      fontFamily: fontName,
       colorScheme: baseScheme.copyWith(
         primary: p.primary,
         surface: p.surface,
@@ -235,9 +318,8 @@ class ScholaTheme {
       scaffoldBackgroundColor: p.canvas,
       cardColor: p.surface,
       dividerColor: p.divider,
-      textTheme: ThemeData(
-        brightness: brightness,
-      ).textTheme.apply(bodyColor: p.textPrimary, displayColor: p.textPrimary),
+      textTheme: baseTextTheme,
+      primaryTextTheme: baseTextTheme,
       appBarTheme: AppBarTheme(
         backgroundColor: p.surface,
         foregroundColor: p.textPrimary,
@@ -250,7 +332,7 @@ class ScholaTheme {
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: p.border),
         ),
         margin: EdgeInsets.zero,
@@ -259,12 +341,14 @@ class ScholaTheme {
         backgroundColor: p.surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           side: BorderSide(color: p.border),
         ),
         titleTextStyle: TextStyle(
-          fontSize: 17,
+          fontFamily: fontName,
+          fontSize: 18,
           fontWeight: FontWeight.w700,
+          letterSpacing: -0.3,
           color: p.textPrimary,
         ),
       ),
@@ -273,34 +357,42 @@ class ScholaTheme {
         fillColor: p.surface,
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 11,
+          horizontal: 14,
+          vertical: 12,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: p.inputBorder),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: p.inputBorder),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: p.primary, width: 1.5),
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(
+            color: isDark ? const Color(0xFFFAFAFA) : p.primary,
+            width: 1.5,
+          ),
         ),
         labelStyle: TextStyle(fontSize: 13, color: p.textSecondary),
         hintStyle: TextStyle(fontSize: 13, color: p.textMuted),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFF1D4ED8),
-          foregroundColor: Colors.white,
+          backgroundColor: isDark
+              ? const Color(0xFFFAFAFA)
+              : const Color(0xFF0F172A),
+          foregroundColor: isDark
+              ? const Color(0xFF09090B)
+              : Colors.white,
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           textStyle: const TextStyle(
-            fontSize: 12.5,
+            fontSize: 13,
             fontWeight: FontWeight.w600,
+            letterSpacing: -0.1,
           ),
         ),
       ),
@@ -308,22 +400,23 @@ class ScholaTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: p.textPrimary,
           backgroundColor: p.surface,
-          side: BorderSide(color: p.inputBorder),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          side: BorderSide(color: p.border),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           textStyle: const TextStyle(
-            fontSize: 12.5,
+            fontSize: 13,
             fontWeight: FontWeight.w600,
+            letterSpacing: -0.1,
           ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: p.primary,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           textStyle: const TextStyle(
-            fontSize: 12.5,
+            fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -340,23 +433,57 @@ class ScholaTheme {
           color: p.textSecondary,
         ),
       ),
+      drawerTheme: DrawerThemeData(
+        backgroundColor: p.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shadowColor: isDark ? Colors.black : const Color(0x1A0F172A),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.horizontal(right: Radius.circular(24)),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: p.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: p.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 6,
+        shadowColor: isDark ? Colors.black : const Color(0x1A0F172A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: p.border),
+        ),
+      ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: p.surface,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: p.primarySoftBg,
+        elevation: 0,
+        indicatorColor: isDark
+            ? const Color(0xFF26262A)
+            : const Color(0xFFF1F3F5),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final active = states.contains(WidgetState.selected);
           return TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w600,
-            color: active ? p.primary : p.textSecondary,
+            color: active
+                ? (isDark ? const Color(0xFFFAFAFA) : const Color(0xFF09090B))
+                : p.textSecondary,
           );
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final active = states.contains(WidgetState.selected);
           return IconThemeData(
             size: 20,
-            color: active ? p.primary : p.textSecondary,
+            color: active
+                ? (isDark ? const Color(0xFFFAFAFA) : const Color(0xFF09090B))
+                : p.textSecondary,
           );
         }),
       ),
@@ -394,16 +521,17 @@ class ScholaPageContainer extends StatelessWidget {
   }
 }
 
-/// Flat 0-elevation 1px-bordered card matching Web `rounded-xl border border-slate-200 bg-white`.
+/// Modern elevated card matching Sleto / modern SaaS cards (16px radius, subtle border, ambient shadow).
 class ScholaCard extends StatelessWidget {
   const ScholaCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(20),
     this.margin,
-    this.radius = 12,
+    this.radius = 16,
     this.color,
     this.borderColor,
+    this.boxShadow,
     this.onTap,
   });
 
@@ -413,17 +541,31 @@ class ScholaCard extends StatelessWidget {
   final double radius;
   final Color? color;
   final Color? borderColor;
+  final List<BoxShadow>? boxShadow;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = context.schola;
+    final effectiveShadow = boxShadow ??
+        (p.isDark
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x060F172A),
+                  blurRadius: 16,
+                  offset: Offset(0, 4),
+                  spreadRadius: 0,
+                ),
+              ]);
+
     final card = Container(
       margin: margin,
       decoration: BoxDecoration(
         color: color ?? p.surface,
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(color: borderColor ?? p.border),
+        boxShadow: effectiveShadow,
       ),
       child: onTap == null
           ? Padding(padding: padding, child: child)
@@ -602,7 +744,7 @@ class ScholaSegmentedSwitch<T> extends StatelessWidget {
   }
 }
 
-/// Web-parity KPI metric card with tabular figures and optional pastel icon tile.
+/// Modern Sleto-inspired KPI metric card with generous spacing, top capsule pill label, tabular figures, and optional accent card fill.
 class ScholaKpiCard extends StatelessWidget {
   const ScholaKpiCard({
     super.key,
@@ -612,6 +754,8 @@ class ScholaKpiCard extends StatelessWidget {
     this.icon,
     this.accentColor,
     this.softBgColor,
+    this.cardColor,
+    this.textColor,
     this.onTap,
   });
 
@@ -621,71 +765,103 @@ class ScholaKpiCard extends StatelessWidget {
   final IconData? icon;
   final Color? accentColor;
   final Color? softBgColor;
+  final Color? cardColor;
+  final Color? textColor;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = context.schola;
-    final fg = accentColor ?? p.primary;
-    final bg = softBgColor ?? p.primarySoftBg;
+    final effectiveCardColor = (p.isDark ? null : cardColor) ?? p.surface;
+    final effectiveTextColor = (p.isDark ? null : textColor) ?? p.textPrimary;
+    final isCustomCard = !p.isDark && cardColor != null;
+
+    final badgeBg = isCustomCard
+        ? Colors.black.withValues(alpha: 0.12)
+        : (p.isDark ? const Color(0xFF1E1E22) : p.surfaceMuted);
+    final badgeBorder = isCustomCard
+        ? Colors.white.withValues(alpha: 0.25)
+        : p.border;
+    final badgeFg = isCustomCard ? effectiveTextColor : p.textSecondary;
+    final subtitleFg = isCustomCard
+        ? effectiveTextColor.withValues(alpha: 0.8)
+        : p.textSecondary;
 
     return ScholaCard(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+      radius: 20,
+      color: effectiveCardColor,
+      borderColor: isCustomCard ? Colors.transparent : p.border,
       onTap: onTap,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, size: 20, color: fg),
-            ),
-            const SizedBox(width: 12),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(9999),
+                  border: Border.all(color: badgeBorder),
+                ),
+                child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: p.textMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
+                    color: badgeFg,
                   ),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: p.textPrimary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+              if (icon != null)
+                Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(8),
                   ),
+                  child: Icon(icon, size: 16, color: effectiveTextColor),
                 ),
-                if (subtitle != null && subtitle!.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: p.textSecondary),
-                  ),
-                ],
-              ],
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.7,
+              color: effectiveTextColor,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
+          if (subtitle != null && subtitle!.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              subtitle!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: subtitleFg,
+              ),
+            ),
+          ],
         ],
       ),
     );

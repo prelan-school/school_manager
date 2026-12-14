@@ -7,6 +7,7 @@ import '../../features/schemes/domain/scheme_nodes.dart';
 import '../../features/school_diary/domain/diary_entry.dart';
 import '../../features/timetable/domain/timetable_slot.dart';
 import 'academic_year.dart';
+import 'annual_rollover.dart';
 import 'archived_record.dart';
 import 'audit_log.dart';
 import 'school_entity.dart';
@@ -30,6 +31,7 @@ class SchoolEcsState {
     required this.schoolEvents,
     this.academicYears = defaultAcademicYears,
     this.activeAcademicYear = '2026',
+    this.annualRollovers = const [],
     this.locations = const [],
     this.learningResources = const [],
     this.assessmentMethods = const [],
@@ -64,6 +66,7 @@ class SchoolEcsState {
   final List<SchoolEventEntity> schoolEvents;
   final List<AcademicYearEntity> academicYears;
   final String activeAcademicYear;
+  final List<AnnualRolloverRecord> annualRollovers;
   final List<LocationEntity> locations;
   final List<LearningResourceEntity> learningResources;
   final List<AssessmentMethodEntity> assessmentMethods;
@@ -406,6 +409,7 @@ class SchoolEcsState {
     List<SchoolEventEntity>? schoolEvents,
     List<AcademicYearEntity>? academicYears,
     String? activeAcademicYear,
+    List<AnnualRolloverRecord>? annualRollovers,
     List<LocationEntity>? locations,
     List<LearningResourceEntity>? learningResources,
     List<AssessmentMethodEntity>? assessmentMethods,
@@ -441,6 +445,7 @@ class SchoolEcsState {
       schoolEvents: schoolEvents ?? this.schoolEvents,
       academicYears: academicYears ?? this.academicYears,
       activeAcademicYear: activeAcademicYear ?? this.activeAcademicYear,
+      annualRollovers: annualRollovers ?? this.annualRollovers,
       locations: locations ?? this.locations,
       learningResources: learningResources ?? this.learningResources,
       assessmentMethods: assessmentMethods ?? this.assessmentMethods,

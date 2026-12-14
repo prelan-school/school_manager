@@ -7,6 +7,7 @@ import '../core/ecs/ecs_providers.dart';
 import '../core/i18n/i18n.dart';
 import '../core/ecs/school_entity.dart';
 import '../core/widgets/action_feedback.dart';
+import '../core/widgets/blocking_lottie_overlay.dart';
 import '../features/auth/data/firebase_auth_repository.dart';
 import '../features/auth/domain/auth_user.dart';
 import 'app_theme.dart';
@@ -324,11 +325,13 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         drawer: showPersistentSidebar
             ? null
             : Drawer(
-                width: 300,
+                width: 310,
                 backgroundColor: p.surface,
-                shape: RoundedRectangleBorder(
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                shape: const RoundedRectangleBorder(
                   borderRadius: BorderRadius.horizontal(
-                    right: Radius.circular(18),
+                    right: Radius.circular(24),
                   ),
                 ),
                 child: SafeArea(
@@ -445,6 +448,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 10),
           child: Row(
+            spacing: 8,
             children: [
               if (!showPersistentSidebar) ...[
                 IconButton(
@@ -453,7 +457,6 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   onPressed: () => _scaffoldKey.currentState?.openDrawer(),
                   icon: Icon(Icons.menu, size: 20, color: p.textPrimary),
                 ),
-                SizedBox(width: 6),
                 InkWell(
                   borderRadius: BorderRadius.circular(8),
                   onTap: () => PortalNavigator.go(context, '/'),
@@ -461,16 +464,20 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        width: 28,
-                        height: 28,
+                        width: 32,
+                        height: 32,
                         decoration: BoxDecoration(
-                          color: Color(0xFF1D4ED8),
-                          borderRadius: BorderRadius.circular(8),
+                          color: isDark
+                              ? Colors.white
+                              : const Color(0xFF09090B),
+                          borderRadius: BorderRadius.circular(9),
                         ),
                         child: Icon(
                           Icons.school_outlined,
-                          color: Colors.white,
-                          size: 16,
+                          color: isDark
+                              ? const Color(0xFF09090B)
+                              : Colors.white,
+                          size: 18,
                         ),
                       ),
                       SizedBox(width: 8),
@@ -487,7 +494,6 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   ),
                 ),
                 if (isSm) ...[
-                  SizedBox(width: 10),
                   Icon(Icons.chevron_right, size: 16, color: p.textMuted),
                   SizedBox(width: 6),
                   Flexible(
@@ -518,7 +524,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     color: p.textSecondary,
                   ),
                 ),
-                SizedBox(width: 8),
+
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
@@ -535,9 +541,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     ),
                   ),
                 ),
-                SizedBox(width: 8),
+
                 Icon(Icons.chevron_right, size: 16, color: p.textMuted),
-                SizedBox(width: 6),
+
                 Flexible(
                   child: Text(
                     _tr(activeItem.labelFor(role)),
@@ -558,37 +564,36 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 role: role,
                 isSm: isSm,
               ),
-              SizedBox(width: 8),
               Tooltip(
                 message: 'Quick Jump (Ctrl+K)',
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(9999),
                   onTap: () => _showQuickJumpDialog(context),
                   child: Container(
-                    height: 36,
-                    padding: EdgeInsets.symmetric(horizontal: isSm ? 12 : 9),
+                    height: 38,
+                    padding: EdgeInsets.symmetric(horizontal: isSm ? 14 : 10),
                     decoration: BoxDecoration(
                       color: p.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: p.inputBorder),
+                      borderRadius: BorderRadius.circular(9999),
+                      border: Border.all(color: p.border),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.search, size: 15, color: p.textMuted),
+                        Icon(Icons.search, size: 16, color: p.textMuted),
                         if (isSm) ...[
-                          SizedBox(width: 7),
+                          const SizedBox(width: 8),
                           Text(
                             'Quick Jump',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w500,
                               color: p.textSecondary,
                             ),
                           ),
-                          SizedBox(width: 10),
+                          const SizedBox(width: 10),
                           Container(
-                            padding: EdgeInsets.symmetric(
+                            padding: const EdgeInsets.symmetric(
                               horizontal: 6,
                               vertical: 2,
                             ),
@@ -601,8 +606,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               'Ctrl K',
                               style: TextStyle(
                                 fontFamily: 'monospace',
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
                                 color: p.textMuted,
                               ),
                             ),
@@ -613,13 +618,20 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   ),
                 ),
               ),
-              SizedBox(width: 8),
-              SizedBox(width: 8),
 
-              PopupMenuButton(
-                tooltip: 'settings',
-                icon: Icon(Icons.settings_outlined),
-                color: p.isDark ? Colors.black : Colors.white,
+              PopupMenuButton<_MenuItem>(
+                tooltip: 'Settings and Account',
+                color: p.surface,
+                elevation: 4,
+                shadowColor: const Color(0x1A0F172A),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: p.border),
+                ),
+                icon: Tooltip(
+                  message: 'Settings',
+                  child: Icon(Icons.settings_outlined),
+                ),
                 onSelected: (value) {
                   value.onSelected();
                 },
@@ -703,51 +715,58 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               context: context,
                               builder: (context) {
                                 return AlertDialog(
-                                  icon: Row(
-                                    mainAxisSize: MainAxisSize.max,
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    spacing: 2,
+                                  title: Row(
                                     children: [
-                                      Flexible(
-                                        child: Icon(Icons.logout_outlined),
+                                      Container(
+                                        width: 36,
+                                        height: 36,
+                                        decoration: BoxDecoration(
+                                          color: p.dangerSoftBg,
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          border: Border.all(
+                                            color: p.dangerBorder,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          Icons.logout_outlined,
+                                          size: 18,
+                                          color: p.danger,
+                                        ),
                                       ),
-                                      Flexible(
-                                        flex: 5,
-                                        child: Divider(
-                                          color: Colors.black,
-                                          thickness: 1.2,
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(
+                                          'Sign out of your account',
+                                          style: TextStyle(
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.textPrimary,
+                                          ),
                                         ),
                                       ),
                                     ],
                                   ),
-                                  title: Text(
-                                    'Sign out of your account',
-                                    style: TextStyle(
-                                      fontSize: 32,
-                                      fontWeight: FontWeight.w200,
-                                    ),
-                                  ),
                                   content: Text(
-                                    'You can log in back with you email and password',
+                                    'You can sign back in anytime with your school credentials.',
                                     style: TextStyle(
-                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                      color: p.textSecondary,
                                     ),
                                   ),
                                   actions: [
-                                    TextButton.icon(
-                                      onPressed: () {
-                                        Navigator.pop(context, true);
-                                      },
-                                      icon: Icon(Icons.check),
-                                      label: Text('confirm'),
-                                    ),
-                                    TextButton.icon(
+                                    OutlinedButton(
                                       onPressed: () {
                                         Navigator.pop(context, false);
                                       },
-                                      icon: Icon(Icons.clear),
-                                      label: Text('cancel'),
+                                      child: const Text('Cancel'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () {
+                                        Navigator.pop(context, true);
+                                      },
+                                      child: const Text('Sign Out'),
                                     ),
                                   ],
                                 );
@@ -811,6 +830,13 @@ class _PortalShellState extends ConsumerState<PortalShell> {
       message: 'Switch Academic Year (${activeYear.label})',
       child: PopupMenuButton<String>(
         tooltip: '',
+        color: p.surface,
+        elevation: 4,
+        shadowColor: const Color(0x1A0F172A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: p.border),
+        ),
         initialValue: ecsState.activeAcademicYear,
         onSelected: (selected) async {
           if (selected == '__manage__') {
@@ -887,39 +913,56 @@ class _PortalShellState extends ConsumerState<PortalShell> {
           ],
         ],
         child: Container(
-          height: 36,
-          padding: EdgeInsets.symmetric(horizontal: isSm ? 10 : 8),
+          height: 38,
+          padding: EdgeInsets.symmetric(horizontal: isSm ? 12 : 9),
           decoration: BoxDecoration(
             color: p.surfaceSubtle,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: p.inputBorder),
+            borderRadius: BorderRadius.circular(9999),
+            border: Border.all(color: p.border),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.calendar_today_outlined, size: 14, color: statusColor),
-              SizedBox(width: 6),
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: statusColor,
+                ),
+              ),
+              const SizedBox(width: 7),
               Text(
                 activeYear.year,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                   color: p.textPrimary,
                 ),
               ),
               if (isSm) ...[
-                SizedBox(width: 5),
-                Text(
-                  activeYear.status.label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: statusColor,
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(9999),
+                  ),
+                  child: Text(
+                    activeYear.status.label,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: statusColor,
+                    ),
                   ),
                 ),
               ],
-              SizedBox(width: 2),
-              Icon(Icons.arrow_drop_down, size: 17, color: p.textSecondary),
+              const SizedBox(width: 3),
+              Icon(Icons.keyboard_arrow_down, size: 16, color: p.textSecondary),
             ],
           ),
         ),
@@ -962,15 +1005,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
       children: [
         // Brand Header
         Container(
-          padding: EdgeInsets.fromLTRB(
-            collapsed ? 12 : 16,
-            14,
-            collapsed ? 12 : 12,
-            14,
-          ),
+          height: 68,
+          padding: EdgeInsets.symmetric(horizontal: collapsed ? 14 : 18),
           decoration: BoxDecoration(
-            color: p.surfaceSubtle,
-            border: Border(bottom: BorderSide(color: p.divider)),
+            color: p.surface,
+            border: Border(bottom: BorderSide(color: p.border)),
           ),
           child: Row(
             mainAxisAlignment: collapsed
@@ -978,7 +1017,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 : MainAxisAlignment.start,
             children: [
               InkWell(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
                 onTap: () {
                   if (inDrawer) Navigator.pop(context);
                   PortalNavigator.go(context, '/');
@@ -987,38 +1026,71 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 34,
-                      height: 34,
+                      width: 38,
+                      height: 38,
                       decoration: BoxDecoration(
-                        color: Color(0xFF1D4ED8),
-                        borderRadius: BorderRadius.circular(9),
+                        color: isDark ? Colors.white : const Color(0xFF09090B),
+                        borderRadius: BorderRadius.circular(11),
+                        boxShadow: [
+                          BoxShadow(
+                            color:
+                                (isDark
+                                        ? Colors.white
+                                        : const Color(0xFF09090B))
+                                    .withValues(alpha: 0.15),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
                       ),
                       child: Icon(
                         Icons.school_outlined,
-                        color: Colors.white,
-                        size: 18,
+                        color: isDark ? const Color(0xFF09090B) : Colors.white,
+                        size: 20,
                       ),
                     ),
                     if (!collapsed) ...[
-                      SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
                             'Schola',
                             style: TextStyle(
-                              fontSize: 17,
+                              fontSize: 18,
                               fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
+                              letterSpacing: -0.4,
                               color: p.textPrimary,
                             ),
                           ),
-                          Text(
-                            '${_roleTitle(role)} Workspace',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: p.primary,
+                          const SizedBox(height: 1),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? const Color(0xFF1E1E22)
+                                  : const Color(0xFFF1F3F5),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: isDark
+                                    ? const Color(0xFF2E2E34)
+                                    : const Color(0xFFE5E7EB),
+                              ),
+                            ),
+                            child: Text(
+                              _roleTitle(role).toUpperCase(),
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.5,
+                                color: isDark
+                                    ? const Color(0xFFFAFAFA)
+                                    : const Color(0xFF0F172A),
+                              ),
                             ),
                           ),
                         ],
@@ -1027,7 +1099,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   ],
                 ),
               ),
-              if (!collapsed) Spacer(),
+              if (!collapsed) const Spacer(),
               if (inDrawer)
                 IconButton(
                   tooltip: 'Close Menu',
@@ -1098,27 +1170,27 @@ class _PortalShellState extends ConsumerState<PortalShell> {
           child: ListView(
             padding: EdgeInsets.symmetric(
               horizontal: collapsed ? 10 : 12,
-              vertical: 8,
+              vertical: 10,
             ),
             children: [
               for (final grp in _NavGroup.values)
                 if (items.any((i) => i.group == grp)) ...[
                   if (!collapsed)
                     Padding(
-                      padding: EdgeInsets.fromLTRB(10, 14, 10, 6),
+                      padding: const EdgeInsets.fromLTRB(10, 14, 10, 6),
                       child: Text(
                         grp.label.toUpperCase(),
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
-                          letterSpacing: 0.75,
+                          letterSpacing: 1.1,
                           color: p.textMuted,
                         ),
                       ),
                     )
                   else
                     Padding(
-                      padding: EdgeInsets.symmetric(vertical: 6),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Divider(height: 1, color: p.divider),
                     ),
                   ..._orderedGroupItems(items, grp, collapsed).map((item) {
@@ -1131,15 +1203,23 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     final expanded = hasKids && _isExpanded(item, kids);
                     final childActive = hasKids && kids.any(_isSelected);
 
+                    final activeBg = isDark
+                        ? Colors.white
+                        : const Color(0xFF09090B);
+                    final activeFg = isDark
+                        ? const Color(0xFF09090B)
+                        : Colors.white;
+
                     final tileContent = Material(
                       color: selected
-                          ? p.primarySoftBg
+                          ? activeBg
                           : (childActive && !collapsed
-                                ? p.surfaceSubtle
+                                ? p.surfaceMuted
                                 : Colors.transparent),
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(9999),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(9999),
+                        hoverColor: selected ? null : p.surfaceMuted,
                         onTap: () {
                           if (hasKids) {
                             setState(() => _expandedParents.add(item.path));
@@ -1149,17 +1229,23 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         },
                         child: Container(
                           padding: EdgeInsets.fromLTRB(
-                            collapsed ? 0 : 10,
-                            isChild ? 7 : 9,
-                            collapsed ? 0 : 8,
-                            isChild ? 7 : 9,
+                            collapsed ? 0 : 16,
+                            isChild ? 8 : 10,
+                            collapsed ? 0 : 14,
+                            isChild ? 8 : 10,
                           ),
                           decoration: selected
                               ? BoxDecoration(
-                                  borderRadius: BorderRadius.circular(9),
-                                  border: Border.all(
-                                    color: p.primarySoftBorder,
-                                  ),
+                                  borderRadius: BorderRadius.circular(9999),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: activeBg.withValues(
+                                        alpha: isDark ? 0.20 : 0.16,
+                                      ),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ],
                                 )
                               : null,
                           child: Row(
@@ -1167,24 +1253,13 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                 ? MainAxisAlignment.center
                                 : MainAxisAlignment.start,
                             children: [
-                              if (selected && !collapsed) ...[
-                                Container(
-                                  width: 3,
-                                  height: isChild ? 16 : 20,
-                                  decoration: BoxDecoration(
-                                    color: p.primary,
-                                    borderRadius: BorderRadius.circular(3),
-                                  ),
-                                ),
-                                SizedBox(width: 8),
-                              ],
                               Icon(
                                 item.icon,
                                 size: isChild ? 16 : 18,
-                                color: selected ? p.primary : p.textSecondary,
+                                color: selected ? activeFg : p.textSecondary,
                               ),
                               if (!collapsed) ...[
-                                SizedBox(width: 10),
+                                const SizedBox(width: 11),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -1199,7 +1274,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                               ? FontWeight.w700
                                               : FontWeight.w500,
                                           color: selected
-                                              ? p.primary
+                                              ? activeFg
                                               : p.textPrimary,
                                         ),
                                       ),
@@ -1212,7 +1287,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             fontSize: 10.5,
-                                            color: p.textMuted,
+                                            color: selected
+                                                ? activeFg.withValues(
+                                                    alpha: 0.75,
+                                                  )
+                                                : p.textMuted,
                                           ),
                                         ),
                                     ],
@@ -1231,9 +1310,14 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                       }
                                     }),
                                     child: Container(
-                                      padding: EdgeInsets.all(4),
+                                      padding: const EdgeInsets.all(4),
                                       decoration: BoxDecoration(
-                                        color: p.surfaceMuted,
+                                        color: selected
+                                            ? (isDark
+                                                      ? Colors.black
+                                                      : Colors.white)
+                                                  .withValues(alpha: 0.14)
+                                            : p.surfaceMuted,
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Icon(
@@ -1241,7 +1325,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                             ? Icons.keyboard_arrow_up
                                             : Icons.keyboard_arrow_down,
                                         size: 16,
-                                        color: p.textSecondary,
+                                        color: selected
+                                            ? activeFg
+                                            : p.textSecondary,
                                       ),
                                     ),
                                   ),
@@ -1254,7 +1340,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
 
                     final wrappedTile = (isChild && !collapsed)
                         ? Padding(
-                            padding: EdgeInsets.only(left: 16),
+                            padding: const EdgeInsets.only(left: 16),
                             child: Container(
                               decoration: BoxDecoration(
                                 border: Border(
@@ -1264,14 +1350,14 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                   ),
                                 ),
                               ),
-                              padding: EdgeInsets.only(left: 8),
+                              padding: const EdgeInsets.only(left: 8),
                               child: tileContent,
                             ),
                           )
                         : tileContent;
 
                     return Padding(
-                      padding: EdgeInsets.only(bottom: 3),
+                      padding: const EdgeInsets.only(bottom: 4),
                       child: collapsed
                           ? Tooltip(
                               message: _tr(item.labelFor(role)),
@@ -1294,33 +1380,37 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Container(
-                  padding: EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: p.surfaceSubtle,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: p.border),
                   ),
                   child: Row(
                     children: [
                       Container(
-                        width: 34,
-                        height: 34,
+                        width: 38,
+                        height: 38,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: p.primarySoftBg,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: p.primarySoftBorder),
+                          color: isDark
+                              ? const Color(0xFF26262A)
+                              : const Color(0xFFF1F3F5),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: p.border),
                         ),
                         child: Text(
                           _initialsFor(user.displayName),
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 13,
                             fontWeight: FontWeight.w800,
-                            color: p.primary,
+                            color: isDark
+                                ? const Color(0xFFFAFAFA)
+                                : const Color(0xFF0F172A),
                           ),
                         ),
                       ),
-                      SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1330,7 +1420,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w700,
                                 color: p.textPrimary,
                               ),
@@ -1340,7 +1430,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 color: p.textMuted,
                               ),
                             ),
@@ -1394,20 +1484,24 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               child: Tooltip(
                 message: '${user.displayName} (${_roleTitle(role)})',
                 child: Container(
-                  width: 34,
-                  height: 34,
+                  width: 36,
+                  height: 36,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: p.primarySoftBg,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: p.primarySoftBorder),
+                    color: isDark
+                        ? const Color(0xFF26262A)
+                        : const Color(0xFFF1F3F5),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: p.border),
                   ),
                   child: Text(
                     _initialsFor(user.displayName),
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.w800,
-                      color: p.primary,
+                      color: isDark
+                          ? const Color(0xFFFAFAFA)
+                          : const Color(0xFF0F172A),
                     ),
                   ),
                 ),
@@ -1598,10 +1692,13 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           error = null;
                         });
                         try {
-                          await FirebaseAuthRepository(
-                            ref.read(activeFirebaseAuthProvider),
-                            ref.read(activeFirestoreProvider),
-                          ).changeCurrentUserPassword(nextPass);
+                          await UiBlockingController.instance.run(
+                            () => FirebaseAuthRepository(
+                              ref.read(activeFirebaseAuthProvider),
+                              ref.read(activeFirestoreProvider),
+                            ).changeCurrentUserPassword(nextPass),
+                            message: 'Updating password...',
+                          );
                           ref.invalidate(currentUserProvider);
                           if (dialogCtx.mounted) {
                             Navigator.of(dialogCtx).pop();
@@ -1722,7 +1819,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         ).reloadCurrentUser();
                         if (!context.mounted) return;
                         if (refreshed?.emailVerified ?? false) {
-                          ref.read(firebaseAuthSyncWarningProvider.notifier).state =
+                          ref
+                                  .read(
+                                    firebaseAuthSyncWarningProvider.notifier,
+                                  )
+                                  .state =
                               null;
                           ref.invalidate(currentUserProvider);
                           showActionSnackBar(
@@ -1760,59 +1861,109 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     PortalRole role,
     List<_NavItem> items,
   ) {
+    final p = context.schola;
+    final isDark = p.isDark;
+    final activeBg = isDark ? Colors.white : const Color(0xFF09090B);
+    final activeFg = isDark ? const Color(0xFF09090B) : Colors.white;
+
+    final List<({IconData icon, String label, String? path})> navEntries;
+    final int selectedIndex;
+
     if (role == PortalRole.parent) {
-      final parentSelected = widget.currentPath.startsWith('/learners') ? 1 : 0;
-      return NavigationBar(
-        selectedIndex: parentSelected,
-        onDestinationSelected: (idx) =>
-            PortalNavigator.go(context, idx == 1 ? '/learners' : '/'),
-        destinations: [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            label: _tr('School Events'),
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.people_outline),
-            label: _tr('Child Details'),
-          ),
-        ],
+      selectedIndex = widget.currentPath.startsWith('/learners') ? 1 : 0;
+      navEntries = [
+        (icon: Icons.home_outlined, label: _tr('School Events'), path: '/'),
+        (
+          icon: Icons.people_outline,
+          label: _tr('Child Details'),
+          path: '/learners',
+        ),
+      ];
+    } else {
+      const quickPaths = ['/', '/timetable', '/register', '/learners'];
+      final quickIdx = quickPaths.indexWhere(
+        (path) => path == '/'
+            ? widget.currentPath == '/'
+            : widget.currentPath.startsWith(path),
       );
+      selectedIndex = quickIdx >= 0 ? quickIdx : 4;
+      navEntries = const [
+        (icon: Icons.home_outlined, label: 'Home', path: '/'),
+        (icon: Icons.schedule_outlined, label: 'Timetable', path: '/timetable'),
+        (icon: Icons.fact_check_outlined, label: 'Register', path: '/register'),
+        (icon: Icons.people_outline, label: 'Learners', path: '/learners'),
+        (icon: Icons.grid_view_outlined, label: 'More', path: null),
+      ];
     }
 
-    const quickPaths = ['/', '/timetable', '/register', '/learners'];
-    final quickIdx = quickPaths.indexWhere(
-      (p) => p == '/'
-          ? widget.currentPath == '/'
-          : widget.currentPath.startsWith(p),
-    );
-    return NavigationBar(
-      selectedIndex: quickIdx >= 0 ? quickIdx : 4,
-      onDestinationSelected: (idx) {
-        if (idx < quickPaths.length) {
-          PortalNavigator.go(context, quickPaths[idx]);
-        } else {
-          _showGroupedMenuSheet(context, role, items);
-        }
-      },
-      destinations: [
-        NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
-        NavigationDestination(
-          icon: Icon(Icons.schedule_outlined),
-          label: 'Timetable',
+    return Container(
+      color: p.surface,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            for (var i = 0; i < navEntries.length; i++)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(9999),
+                    onTap: () {
+                      final target = navEntries[i].path;
+                      if (target != null) {
+                        PortalNavigator.go(context, target);
+                      } else {
+                        _showGroupedMenuSheet(context, role, items);
+                      }
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: i == selectedIndex
+                            ? activeBg
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(9999),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            navEntries[i].icon,
+                            size: 19,
+                            color: i == selectedIndex
+                                ? activeFg
+                                : p.textSecondary,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            navEntries[i].label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: i == selectedIndex
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: i == selectedIndex
+                                  ? activeFg
+                                  : p.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
-        NavigationDestination(
-          icon: Icon(Icons.fact_check_outlined),
-          label: 'Register',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.people_outline),
-          label: 'Learners',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.grid_view_outlined),
-          label: 'More',
-        ),
-      ],
+      ),
     );
   }
 
