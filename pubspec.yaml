@@ -27,7 +27,6 @@ dependencies:
   firebase_app_check: ^0.3.2+10
 
   cupertino_ui: any
-  firebase_app_check: ^0.3.2+10
 dev_dependencies:
   flutter_test:
     sdk: flutter
