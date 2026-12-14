@@ -2,7 +2,6 @@ import 'package:schola_ecs/features/learners/domain/learner.dart';
 import 'package:schola_ecs/features/schemes/domain/scheme_nodes.dart';
 
 import '../utils/csv_parse.dart';
-import 'csv_imports.dart';
 import 'ecs_seed_data.dart';
 import 'school_entity.dart';
 
