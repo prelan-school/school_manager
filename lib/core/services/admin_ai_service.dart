@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:firebase_ai/firebase_ai.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import '../ecs/admin_ai_insights.dart';
@@ -15,6 +17,11 @@ class AdminAiService {
   const AdminAiService._();
 
   static const String _modelName = 'gemini-2.5-flash';
+  static bool _appCheckActivated = false;
+
+  static void setAppCheckActivated(bool active) {
+    _appCheckActivated = active;
+  }
 
   static final Schema _briefingSchema = Schema.object(
     description:
@@ -122,7 +129,10 @@ class AdminAiService {
     );
     final maskedSnapshot = pseudo.pseudonymize(snapshot);
 
-    final model = FirebaseAI.googleAI().generativeModel(
+    final model = FirebaseAI.googleAI(
+      appCheck: _appCheckActivated ? FirebaseAppCheck.instance : null,
+      auth: FirebaseAuth.instance,
+    ).generativeModel(
       model: _modelName,
       systemInstruction: Content.system(
         'You are an executive school analytics engine for school administrators. '
@@ -149,7 +159,18 @@ class AdminAiService {
     final prompt =
         'Analyze this pseudonymized school operational snapshot and produce the prioritized admin briefing JSON:\n${jsonEncode(maskedSnapshot)}';
 
-    final response = await model.generateContent([Content.text(prompt)]);
+    final GenerateContentResponse response;
+    try {
+      response = await model.generateContent([Content.text(prompt)]);
+    } catch (err) {
+      final msg = err.toString();
+      if (msg.contains('App Check') || msg.contains('401')) {
+        throw StateError(
+          'Firebase App Check verification failed. If running on localhost, open Chrome DevTools Console, copy the printed "App Check debug token" UUID, and add it under Firebase Console -> App Check -> Apps -> Web -> Manage debug tokens.',
+        );
+      }
+      rethrow;
+    }
     final rawText = (response.text ?? '').trim();
     if (rawText.isEmpty) {
       throw StateError('Gemini returned an empty briefing response.');
