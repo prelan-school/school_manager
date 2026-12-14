@@ -1,401 +1,148 @@
-import 'dart:convert';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:http/http.dart' as http;
-import 'package:schola_ecs/features/assessment_books/domain/assessment_entry.dart';
 import '../../app/app_theme.dart';
-import '../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
-import '../../features/class_register/domain/attendance_record.dart';
-import '../../features/lesson_plans/domain/lesson_plan.dart';
+import '../../app/router.dart';
+import '../../features/auth/data/firebase_auth_repository.dart';
+import '../ecs/admin_ai_insights.dart';
 import '../ecs/ecs_seed_data.dart';
-import '../ecs/early_warning.dart';
 import '../ecs/school_entity.dart';
-import '../ecs/snapshot_pseudonymizer.dart';
+import '../services/admin_ai_service.dart';
+import 'blocking_lottie_overlay.dart';
 
-class AdminAiBriefingCard extends StatefulWidget {
+class AdminAiBriefingCard extends ConsumerStatefulWidget {
   const AdminAiBriefingCard({
     super.key,
     required this.ecsState,
-    this.apiBaseUrl = const String.fromEnvironment('API_BASE_URL'),
+    this.apiBaseUrl = '',
   });
 
   final SchoolEcsState ecsState;
   final String apiBaseUrl;
 
   @override
-  State<AdminAiBriefingCard> createState() => _AdminAiBriefingCardState();
+  ConsumerState<AdminAiBriefingCard> createState() =>
+      _AdminAiBriefingCardState();
 }
 
-class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
+class _AdminAiBriefingCardState extends ConsumerState<AdminAiBriefingCard> {
   bool _loading = false;
-  bool _fromAiApi = false;
-  Map<String, dynamic>? _apiSummary;
-  String? _generatedAt;
+  String? _statusNotice;
+  String _categoryFilter = 'all';
 
-  Map<String, dynamic> _buildSnapshot(SchoolEcsState state) {
-    final substrands = SyllabusCoverageSystem.computeSubstrandCoverage(state);
-    final teachers = SyllabusCoverageSystem.computeTeacherSummaries(state);
-
-    String learnerName(String id) =>
-        state.learners.where((l) => l.id == id).firstOrNull?.name ?? id;
-    String subjectName(String id) =>
-        state.subjects.where((s) => s.id == id).firstOrNull?.name ?? id;
-    String teacherName(String id) =>
-        state.teachers.where((t) => t.id == id).firstOrNull?.name ?? id;
-    String classroomName(String id) =>
-        state.classrooms.where((c) => c.id == id).firstOrNull?.name ?? id;
-
-    final activeYear = state.activeAcademicYear;
-    final diaryList = state.activeYearDiaryEntries;
-    final assessmentList = state.activeYearAssessments;
-    final attendanceList = state.activeYearAttendanceRecords;
-    final lessonList = state.activeYearLessonPlans;
-    final strandList = state.activeYearStrands;
-    final substrandList = state.activeYearSubstrands;
-    final eventList = state.activeYearSchoolEvents;
-
-    final pendingDiaries = diaryList
-        .where((d) => !d.parentAcknowledged)
-        .map(
-          (d) => {
-            'date': d.date,
-            'learner': learnerName(d.learnerId),
-            'homework': d.homeworkSummary,
-            'note': d.teacherNote,
-          },
-        )
-        .toList();
-
-    final lowMastery = assessmentList
-        .where(
-          (a) =>
-              a.mastery == MasteryLevel.approaching ||
-              a.mastery == MasteryLevel.developing,
-        )
-        .map(
-          (a) => {
-            'learner': learnerName(a.learnerId),
-            'subject': subjectName(a.subjectId),
-            'mastery': a.mastery.label,
-            'scorePercent': a.scorePercent,
-            'comment': a.performanceComment,
-          },
-        )
-        .toList();
-
-    final topMastery = assessmentList
-        .where(
-          (a) =>
-              a.mastery == MasteryLevel.exceeding ||
-              a.mastery == MasteryLevel.meeting,
-        )
-        .map(
-          (a) => {
-            'learner': learnerName(a.learnerId),
-            'subject': subjectName(a.subjectId),
-            'mastery': a.mastery.label,
-            'scorePercent': a.scorePercent,
-            'comment': a.performanceComment,
-          },
-        )
-        .toList();
-
-    final attendanceIssues = attendanceList
-        .where(
-          (r) =>
-              r.status != AttendanceStatus.present ||
-              r.customFields['uniform_compliant'] == false,
-        )
-        .map(
-          (r) => {
-            'date': r.date,
-            'learner': learnerName(r.learnerId),
-            'status': r.status.label,
-            'uniformCompliant': r.customFields['uniform_compliant'] != false,
-            'remark': r.remark,
-          },
-        )
-        .toList();
-
-    final unscheduledPlans = lessonList
-        .where(
-          (lp) =>
-              (lp.timetableSlotId == null || lp.timetableSlotId!.isEmpty) &&
-              lp.status != LessonStatus.taught,
-        )
-        .map(
-          (lp) => {
-            'title': lp.title,
-            'teacher': teacherName(lp.teacherId),
-            'classroom': classroomName(lp.classroomId),
-            'scheduledDate': lp.scheduledDate,
-          },
-        )
-        .toList();
-
-    return {
-      'academicYear': activeYear,
-      'counts': {
-        'learners': state.learners.length,
-        'classrooms': state.classrooms.length,
-        'teachers': state.teachers.length,
-        'strands': strandList.length,
-        'substrands': substrandList.length,
-        'lessonPlansTotal': lessonList.length,
-        'lessonPlansTaught': lessonList
-            .where((lp) => lp.status == LessonStatus.taught)
-            .length,
-        'diaryEntriesTotal': diaryList.length,
-        'diarySignedCount': diaryList
-            .where((d) => d.parentAcknowledged)
-            .length,
-        'attendanceRecordsTotal': attendanceList.length,
-        'attendancePresentCount': attendanceList
-            .where((a) => a.status == AttendanceStatus.present)
-            .length,
-      },
-      'upcomingCalendarEvents': eventList
-          .map(
-            (e) => {
-              'date': e.date,
-              'title': e.title,
-              'kind': e.kind,
-              'description': e.description,
-            },
-          )
-          .toList(),
-      'teacherRollups': teachers
-          .map(
-            (t) => {
-              'teacher': t.teacher.name,
-              'taughtPlans': t.taughtPlans,
-              'totalPlans': t.totalPlans,
-              'lessonsDelivered': t.totalLessonsDelivered,
-              'assessmentsLogged': t.assessmentsLogged,
-              'diaryEntriesLogged': t.diaryEntriesLogged,
-            },
-          )
-          .toList(),
-      'substrandCoverage': substrands
-          .map(
-            (s) => {
-              'subject': s.subject?.name ?? s.substrand.subjectId,
-              'substrand': '${s.substrand.code} ${s.substrand.title}',
-              'coveragePercent': s.coveragePercent,
-              'deliveredLessons': s.deliveredLessons,
-              'targetLessons': s.targetLessons,
-            },
-          )
-          .toList(),
-      'alertsContext': {
-        'earlyWarningLearners': detectEarlyWarnings(
-          learners: state.learners,
-          assessments: assessmentList,
-          attendanceRecords: attendanceList,
-        ).map((f) => {'learner': f.learnerName, 'reasons': f.reasons}).toList(),
-        'pendingParentDiarySignoffs': pendingDiaries,
-        'lowMasteryAssessments': lowMastery,
-        'attendanceOrUniformFlags': attendanceIssues,
-        'unscheduledLessonPlans': unscheduledPlans,
-      },
-      'highlightsContext': {
-        'strongAssessments': topMastery,
-        'recentReflections': lessonList
-            .where(
-              (lp) =>
-                  lp.status == LessonStatus.taught &&
-                  lp.reflectionNote.isNotEmpty,
-            )
-            .map((lp) => {'title': lp.title, 'reflection': lp.reflectionNote})
-            .toList(),
-      },
-    };
-  }
-
-  Map<String, dynamic> _buildLocalFallbackBriefing(SchoolEcsState state) {
-    final activeYear = state.activeAcademicYear;
-    final diaryList = state.activeYearDiaryEntries;
-    final lessonList = state.activeYearLessonPlans;
-    final attendanceList = state.activeYearAttendanceRecords;
-    final assessmentList = state.activeYearAssessments;
-    final eventList = state.activeYearSchoolEvents;
-    final substrands = SyllabusCoverageSystem.computeSubstrandCoverage(state);
-    final pendingDiaryCount = diaryList
-        .where((d) => !d.parentAcknowledged)
-        .length;
-    final taughtCount = lessonList
-        .where((lp) => lp.status == LessonStatus.taught)
-        .length;
-    final totalPlans = lessonList.length;
-    final lowCoverage = substrands
-        .where((c) => c.coveragePercent < 50)
-        .toList();
-    final attendanceIssues = attendanceList
-        .where(
-          (r) =>
-              r.status != AttendanceStatus.present ||
-              r.customFields['uniform_compliant'] == false,
-        )
-        .toList();
-
-    final urgentAlerts = <Map<String, dynamic>>[];
-    if (pendingDiaryCount > 0) {
-      urgentAlerts.add({
-        'area': 'Parent Diary Sign-Offs',
-        'severity': 'medium',
-        'summary':
-            '$pendingDiaryCount diary entr${pendingDiaryCount == 1 ? 'y' : 'ies'} await parent confirmation in $activeYear.',
-        'recommendedAction':
-            'Review unsigned entries in School Diary or notify families.',
-      });
-    }
-    if (lowCoverage.isNotEmpty) {
-      urgentAlerts.add({
-        'area': 'Curriculum Pacing',
-        'severity': 'medium',
-        'summary':
-            '${lowCoverage.length} scheme topic${lowCoverage.length == 1 ? '' : 's'} are currently below 50% target coverage.',
-        'recommendedAction':
-            'Check unassigned lesson plans in Schemes of Work.',
-      });
-    }
-    if (attendanceIssues.isNotEmpty) {
-      urgentAlerts.add({
-        'area': 'Daily Attendance',
-        'severity': 'high',
-        'summary':
-            '${attendanceIssues.length} recent attendance or uniform flag recorded in $activeYear.',
-        'recommendedAction': 'Confirm guardian follow-up on flagged learners.',
-      });
-    }
-    if (urgentAlerts.isEmpty) {
-      urgentAlerts.add({
-        'area': 'Daily Operations ($activeYear)',
-        'severity': 'low',
-        'summary':
-            'No critical unresolved operational gaps flagged across classes.',
-        'recommendedAction':
-            'Continue routine daily register and homework logging.',
-      });
+  Future<void> _generateAiInsights() async {
+    final user = ref.read(currentUserProvider).value;
+    final role = user?.role ?? PortalRole.admin;
+    if (role != PortalRole.admin || _loading) {
+      return;
     }
 
-    final positiveHighlights = <Map<String, dynamic>>[];
-    final strongAssessments = assessmentList
-        .where(
-          (a) =>
-              a.mastery == MasteryLevel.exceeding ||
-              a.mastery == MasteryLevel.meeting,
-        )
-        .toList();
-    if (strongAssessments.isNotEmpty) {
-      final top = strongAssessments.first;
-      final topName =
-          state.learners
-              .where((l) => l.id == top.learnerId)
-              .firstOrNull
-              ?.name ??
-          top.learnerId;
-      positiveHighlights.add({
-        'area': 'Learner Mastery',
-        'comment':
-            '${strongAssessments.length} high-performing assessments recorded (top: $topName at ${top.scorePercent}%).',
-      });
-    }
-    if (eventList.isNotEmpty) {
-      final nextEvt = eventList.first;
-      positiveHighlights.add({
-        'area': 'Upcoming School Calendar',
-        'comment':
-            'Next scheduled milestone: ${nextEvt.title} on ${nextEvt.date}.',
-      });
-    }
-    if (positiveHighlights.isEmpty) {
-      positiveHighlights.add({
-        'area': 'Classroom Readiness',
-        'comment':
-            '${state.classrooms.length} classrooms and ${state.teachers.length} teachers active.',
-      });
-    }
-
-    return {
-      'executiveOverview':
-          'Academic Year $activeYear: ${state.learners.length} enrolled learners across ${state.classrooms.length} classrooms. $taughtCount of $totalPlans lesson plans are marked taught, and $pendingDiaryCount diary note${pendingDiaryCount == 1 ? '' : 's'} await parent sign-off.',
-      'urgentAlerts': urgentAlerts,
-      'positiveHighlights': positiveHighlights,
-    };
-  }
-
-  Future<void> _refreshBriefing() async {
     setState(() {
       _loading = true;
+      _statusNotice = null;
     });
+
+    final year = widget.ecsState.activeAcademicYear;
     try {
-      final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
-      if (idToken == null) {
-        throw StateError('Not signed in with Firebase; using local digest.');
-      }
-      final pseudo = SnapshotPseudonymizer(
-        widget.ecsState.learners.map((l) => l.name),
+      final report = await AdminAiService.generateAdminBriefing(
+        widget.ecsState,
       );
-      final uri = Uri.parse('${widget.apiBaseUrl}/api/admin/ai-summary');
-      final response = await http.post(
-        uri,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $idToken',
-        },
-        body: jsonEncode({
-          'snapshot': pseudo.pseudonymize(_buildSnapshot(widget.ecsState)),
-        }),
+      if (!mounted) return;
+      final nextCache = Map<String, AdminBriefingReport>.from(
+        ref.read(adminAiBriefingCacheProvider),
       );
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-        final rawSummary = decoded['summary'];
-        final summary = rawSummary == null
-            ? null
-            : Map<String, dynamic>.from(pseudo.restore(rawSummary) as Map);
-        if (summary != null && mounted) {
-          setState(() {
-            _apiSummary = summary;
-            _generatedAt = decoded['generatedAt'] as String?;
-            _fromAiApi = true;
-            _loading = false;
-          });
-          return;
-        }
-      }
-    } catch (_) {
-      // Fall back to live snapshot digest silently.
+      nextCache[year] = report;
+      ref.read(adminAiBriefingCacheProvider.notifier).state = nextCache;
+      setState(() {
+        _loading = false;
+        _statusNotice = null;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      final fallback = buildDeterministicAdminBriefing(widget.ecsState);
+      final nextCache = Map<String, AdminBriefingReport>.from(
+        ref.read(adminAiBriefingCacheProvider),
+      );
+      nextCache[year] = fallback;
+      ref.read(adminAiBriefingCacheProvider.notifier).state = nextCache;
+      final rawMsg = err.toString().replaceFirst('Bad state: ', '').trim();
+      setState(() {
+        _loading = false;
+        _statusNotice = rawMsg.isEmpty
+            ? 'Firebase AI Logic is unavailable right now. Showing live local priority digest.'
+            : '$rawMsg Showing live local priority digest.';
+      });
     }
-    if (!mounted) return;
-    setState(() {
-      _apiSummary = _buildLocalFallbackBriefing(widget.ecsState);
-      _generatedAt = DateTime.now().toIso8601String();
-      _fromAiApi = false;
-      _loading = false;
-    });
   }
+
+  String _routeButtonLabel(String route) => switch (route) {
+        '/register' => 'Open Register',
+        '/learners' => 'Review Learners',
+        '/coverage' => 'View Coverage',
+        '/lessons' => 'Open Lesson Plans',
+        '/diary' => 'Review Diary',
+        '/assessments' => 'View Assessments',
+        '/classrooms' => 'Inspect Classrooms',
+        '/schemes' => 'Open Schemes',
+        '/setup' => 'Open Setup',
+        _ => 'Inspect',
+      };
+
+  (Color fg, Color bg, Color border) _severityStyle(
+    ScholaPalette p,
+    AdminInsightSeverity severity,
+  ) =>
+      switch (severity) {
+        AdminInsightSeverity.critical => (p.danger, p.dangerSoftBg, p.dangerBorder),
+        AdminInsightSeverity.high => (p.warning, p.warningSoftBg, p.warningBorder),
+        AdminInsightSeverity.medium => (
+            p.primary,
+            p.primarySoftBg,
+            p.primarySoftBorder,
+          ),
+        AdminInsightSeverity.low => (p.textSecondary, p.surfaceMuted, p.border),
+      };
 
   @override
   Widget build(BuildContext context) {
-    final p = context.schola;
-    final activeSummary =
-        _apiSummary ?? _buildLocalFallbackBriefing(widget.ecsState);
-    final alerts =
-        (activeSummary['urgentAlerts'] as List<dynamic>? ?? const <dynamic>[])
-            .cast<Map<String, dynamic>>();
-    final highlights =
-        (activeSummary['positiveHighlights'] as List<dynamic>? ??
-                const <dynamic>[])
-            .cast<Map<String, dynamic>>();
+    final user = ref.watch(currentUserProvider).value;
+    final role = user?.role ?? PortalRole.admin;
+    if (role != PortalRole.admin) {
+      return const SizedBox.shrink();
+    }
 
-    final nowTime = TimeOfDay.now().format(context);
+    final p = context.schola;
+    final cache = ref.watch(adminAiBriefingCacheProvider);
+    final activeYear = widget.ecsState.activeAcademicYear;
+    final cachedReport = cache[activeYear];
+    final report =
+        cachedReport ?? buildDeterministicAdminBriefing(widget.ecsState);
+
+    final filteredAlerts = _categoryFilter == 'all'
+        ? report.urgentAlerts
+        : report.urgentAlerts
+            .where((a) => a.category.key == _categoryFilter)
+            .toList();
+
+    final healthColor = report.schoolHealthScore >= 85
+        ? p.success
+        : (report.schoolHealthScore >= 68 ? p.warning : p.danger);
+    final healthSoftBg = report.schoolHealthScore >= 85
+        ? p.successSoftBg
+        : (report.schoolHealthScore >= 68 ? p.warningSoftBg : p.dangerSoftBg);
+    final healthBorder = report.schoolHealthScore >= 85
+        ? p.successBorder
+        : (report.schoolHealthScore >= 68 ? p.warningBorder : p.dangerBorder);
+
+    final formattedTime = report.generatedAt.length >= 16
+        ? report.generatedAt.substring(11, 16)
+        : TimeOfDay.now().format(context);
 
     return ScholaCard(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Top Header Row
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -406,8 +153,8 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: 42,
+                    height: 42,
                     decoration: BoxDecoration(
                       color: p.primarySoftBg,
                       borderRadius: BorderRadius.circular(10),
@@ -425,33 +172,44 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Wrap(
-                          spacing: 10,
+                          spacing: 8,
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
-                              'Daily School Briefing',
+                              'School Priority Intelligence',
                               style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
                                 color: p.textPrimary,
                               ),
                             ),
-                            Text(
-                              _fromAiApi
-                                  ? 'AI Summary Cached'
-                                  : 'Live Snapshot Digest',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: p.textMuted,
-                              ),
+                            ScholaBadge(
+                              label: report.fromAiApi
+                                  ? 'Gemini AI Insights'
+                                  : 'Live Priority Digest',
+                              foreground: report.fromAiApi
+                                  ? p.primary
+                                  : p.textSecondary,
+                              background: report.fromAiApi
+                                  ? p.primarySoftBg
+                                  : p.surfaceMuted,
+                              borderColor: report.fromAiApi
+                                  ? p.primarySoftBorder
+                                  : p.border,
+                            ),
+                            ScholaBadge(
+                              label: 'Year $activeYear',
+                              foreground: p.textSecondary,
+                              background: p.surfaceMuted,
+                              borderColor: p.border,
                             ),
                           ],
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 3),
                         Text(
-                          'Automatically tracks alerts, pending parent sign-offs, and syllabus progress.',
+                          'Analyzes attendance, early-warning learners, lesson delivery, and diary follow-ups ranked from most urgent to least.',
                           style: TextStyle(
                             fontSize: 12,
                             color: p.textSecondary,
@@ -462,171 +220,433 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
                   ),
                 ],
               ),
-              OutlinedButton.icon(
-                onPressed: _loading ? null : _refreshBriefing,
+              FilledButton.icon(
+                onPressed: _loading ? null : _generateAiInsights,
                 icon: _loading
-                    ? SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: p.primary,
-                        ),
-                      )
-                    : const Icon(Icons.refresh, size: 15),
-                label: Text(_loading ? 'Refreshing...' : 'Refresh Briefing'),
+                    ? const ScholaLottieLoader(size: 18)
+                    : const Icon(Icons.auto_awesome_outlined, size: 16),
+                label: Text(
+                  _loading
+                      ? 'Analyzing School Data...'
+                      : (report.fromAiApi
+                            ? 'Refresh AI Insights'
+                            : 'Generate AI Insights'),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          Divider(height: 1, color: p.divider),
-          const SizedBox(height: 16),
 
-          // Executive Overview box
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: p.surfaceSubtle,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: p.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Overview',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: p.textMuted,
-                      ),
-                    ),
-                    Text(
-                      _generatedAt != null && _generatedAt!.length >= 16
-                          ? _generatedAt!.substring(11, 16)
-                          : nowTime,
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 11,
-                        color: p.textMuted,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  (activeSummary['executiveOverview'] as String?) ?? '',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    color: p.textPrimary,
-                    height: 1.45,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 14),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final twoCols = constraints.maxWidth >= 720;
-              final alertsPane = Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: p.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: p.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+          if (_loading) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: p.surfaceSubtle,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.border),
+              ),
+              child: Row(
+                children: [
+                  const ScholaLottieLoader(size: 34),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          size: 16,
-                          color: p.warning,
-                        ),
-                        const SizedBox(width: 6),
                         Text(
-                          'Attention Items (${alerts.length})',
+                          'Synthesizing school-wide priorities with Firebase AI Logic...',
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
                             color: p.textPrimary,
                           ),
                         ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Learner and staff names are pseudonymized before leaving this device.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: p.textSecondary,
+                          ),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    Divider(height: 1, color: p.divider),
-                    const SizedBox(height: 10),
-                    ...alerts.map((a) {
-                      final sev = (a['severity'] ?? 'medium').toString();
-                      final sevColor = sev == 'high'
-                          ? p.danger
-                          : sev == 'medium'
-                          ? p.warning
-                          : p.textSecondary;
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(11),
-                        decoration: BoxDecoration(
-                          color: p.surfaceSubtle,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: p.divider),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          if (_statusNotice != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: p.warningSoftBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.warningBorder),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, size: 16, color: p.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _statusNotice!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 16),
+          Divider(height: 1, color: p.divider),
+          const SizedBox(height: 16),
+
+          // Health Score + Executive Summary Split Banner
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wideSummary = constraints.maxWidth >= 680;
+              final healthTile = Container(
+                width: wideSummary ? 210 : double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: healthSoftBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: healthBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'ATTENTION INDEX',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                        color: healthColor,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          '${report.schoolHealthScore}',
+                          style: TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.8,
+                            color: p.textPrimary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${a['area'] ?? ''}',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.textPrimary,
+                        const SizedBox(width: 4),
+                        Text(
+                          '/ 100',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: p.textSecondary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: report.schoolHealthScore / 100.0,
+                        minHeight: 5,
+                        backgroundColor: p.surface,
+                        color: healthColor,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      report.healthStatusLabel,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: healthColor,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+
+              final summaryTile = Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: p.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: p.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            report.prioritySummary,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          formattedTime,
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                            color: p.textMuted,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      report.executiveOverview,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: p.textSecondary,
+                        height: 1.48,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+
+              if (wideSummary) {
+                return IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      healthTile,
+                      const SizedBox(width: 14),
+                      Expanded(child: summaryTile),
+                    ],
+                  ),
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  healthTile,
+                  const SizedBox(height: 12),
+                  summaryTile,
+                ],
+              );
+            },
+          ),
+
+          const SizedBox(height: 16),
+
+          // Category Filter Bar for Prioritized Issues
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              Text(
+                'Ranked Action Queue (Most Attention to Least)',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: p.textPrimary,
+                ),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: ScholaSegmentedSwitch<String>(
+                  selected: _categoryFilter,
+                  compact: true,
+                  onChanged: (v) => setState(() => _categoryFilter = v),
+                  options: [
+                    ScholaSegmentOption(
+                      value: 'all',
+                      label: 'All (${report.urgentAlerts.length})',
+                    ),
+                    ...AdminInsightCategory.values.map((cat) {
+                      final count = report.urgentAlerts
+                          .where((a) => a.category == cat)
+                          .length;
+                      return ScholaSegmentOption(
+                        value: cat.key,
+                        label: '${cat.label} ($count)',
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          // Ranked Attention List + Positive Highlights Split
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final twoCols = constraints.maxWidth >= 780;
+
+              final queuePane = Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: p.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (filteredAlerts.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Text(
+                          'No priority items in this category right now.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      )
+                    else
+                      ...filteredAlerts.asMap().entries.map((entry) {
+                        final rank = entry.key + 1;
+                        final item = entry.value;
+                        final (fg, bg, border) =
+                            _severityStyle(p, item.severity);
+                        return Container(
+                          margin: EdgeInsets.only(
+                            bottom: rank == filteredAlerts.length ? 0 : 10,
+                          ),
+                          padding: const EdgeInsets.all(13),
+                          decoration: BoxDecoration(
+                            color: p.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: rank == 1 &&
+                                      item.severity.rank >=
+                                          AdminInsightSeverity.high.rank
+                                  ? border
+                                  : p.divider,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      ScholaBadge(
+                                        label: '#$rank',
+                                        foreground: p.textPrimary,
+                                        background: p.surface,
+                                        borderColor: p.border,
+                                      ),
+                                      ScholaBadge(
+                                        label:
+                                            '${item.severity.label} · ${item.priorityScore}',
+                                        foreground: fg,
+                                        background: bg,
+                                        borderColor: border,
+                                      ),
+                                      ScholaBadge(
+                                        label: item.category.label,
+                                        foreground: p.textSecondary,
+                                        background: p.surfaceMuted,
+                                        borderColor: p.border,
+                                      ),
+                                      if (item.affectedCount > 0)
+                                        Text(
+                                          '${item.affectedCount} affected',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: p.textMuted,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  OutlinedButton(
+                                    onPressed: () => PortalNavigator.go(
+                                      context,
+                                      item.targetRoute,
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      minimumSize: const Size(0, 28),
+                                      textStyle: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      _routeButtonLabel(item.targetRoute),
                                     ),
                                   ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                item.title,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.textPrimary,
                                 ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                item.summary,
+                                style: TextStyle(
+                                  fontSize: 12.2,
+                                  color: p.textSecondary,
+                                  height: 1.4,
+                                ),
+                              ),
+                              if (item.recommendedAction.isNotEmpty) ...[
+                                const SizedBox(height: 6),
                                 Text(
-                                  sev[0].toUpperCase() + sev.substring(1),
+                                  'Next step: ${item.recommendedAction}',
                                   style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: sevColor,
+                                    fontSize: 11.8,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.primary,
                                   ),
                                 ),
                               ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${a['summary'] ?? ''}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: p.textSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Next step: ${a['recommendedAction'] ?? ''}',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: p.primary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
+                            ],
+                          ),
+                        );
+                      }),
                   ],
                 ),
               );
@@ -635,7 +655,7 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: p.surface,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: p.border),
                 ),
                 child: Column(
@@ -650,7 +670,7 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          'Highlights (${highlights.length})',
+                          'Strengths & Milestones (${report.positiveHighlights.length})',
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
@@ -662,33 +682,53 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
                     const SizedBox(height: 10),
                     Divider(height: 1, color: p.divider),
                     const SizedBox(height: 10),
-                    ...highlights.map((h) {
+                    ...report.positiveHighlights.asMap().entries.map((entry) {
+                      final h = entry.value;
+                      final isLast =
+                          entry.key == report.positiveHighlights.length - 1;
                       return Container(
                         width: double.infinity,
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(11),
+                        margin: EdgeInsets.only(bottom: isLast ? 0 : 8),
+                        padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: p.successSoftBg,
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: p.successBorder),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              '${h['area'] ?? ''}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: p.success,
-                              ),
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                Text(
+                                  h.area,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.success,
+                                  ),
+                                ),
+                                if (h.metric.isNotEmpty)
+                                  Text(
+                                    h.metric,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                              ],
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${h['comment'] ?? ''}',
+                              h.comment,
                               style: TextStyle(
                                 fontSize: 12,
                                 color: p.textPrimary,
+                                height: 1.4,
                               ),
                             ),
                           ],
@@ -703,16 +743,16 @@ class _AdminAiBriefingCardState extends State<AdminAiBriefingCard> {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: alertsPane),
+                    Expanded(flex: 7, child: queuePane),
                     const SizedBox(width: 14),
-                    Expanded(child: highlightsPane),
+                    Expanded(flex: 4, child: highlightsPane),
                   ],
                 );
               }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  alertsPane,
+                  queuePane,
                   const SizedBox(height: 12),
                   highlightsPane,
                 ],

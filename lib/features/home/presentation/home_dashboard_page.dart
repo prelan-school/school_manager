@@ -455,16 +455,16 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           },
         ),
 
-        // 4. Progressive Disclosure Sections (Admin Briefing, Mastery & Health, Grouped Tools)
+        // 4. Progressive Disclosure Sections (Admin AI Briefing, Mastery & Health, Grouped Tools)
         if (isAdmin) ...[
           const SizedBox(height: 18),
           ScholaCollapsibleSection(
-            title: 'Daily School Briefing',
+            title: 'AI School Overview & Priority Insights',
             subtitle:
-                'Highlights across attendance, syllabus pacing, and parent sign-offs.',
-            icon: Icons.summarize_outlined,
-            badgeText: 'Admin Brief',
-            initiallyExpanded: false,
+                'Executive analytics ranked from what needs the most attention to the least across your school.',
+            icon: Icons.auto_awesome_outlined,
+            badgeText: 'Admin Only',
+            initiallyExpanded: true,
             child: AdminAiBriefingCard(ecsState: ecsState),
           ),
         ],

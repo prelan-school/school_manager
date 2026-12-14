@@ -157,10 +157,11 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
         ),
         const SizedBox(height: 16),
         ScholaCollapsibleSection(
-          icon: Icons.summarize_outlined,
-          title: 'Daily School Briefing',
+          icon: Icons.auto_awesome_outlined,
+          title: 'AI School Overview & Priority Insights',
           subtitle:
-              'Summary of curriculum pacing, pending lesson reflections, and attendance flags.',
+              'Prioritized executive digest ranked from highest urgency to lowest across attendance, syllabus pacing, and learner risk.',
+          badgeText: 'Admin Only',
           initiallyExpanded: false,
           child: AdminAiBriefingCard(ecsState: ecs),
         ),

@@ -23,6 +23,7 @@ dependencies:
   fullscreen_window: ^1.2.2
   cupertino_icons:
   lottie: ^3.3.1
+  firebase_ai: ^2.3.0
 
   cupertino_ui: any
 dev_dependencies:
