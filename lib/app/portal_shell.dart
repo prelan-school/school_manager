@@ -467,12 +467,16 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         width: 32,
                         height: 32,
                         decoration: BoxDecoration(
-                          color: isDark ? Colors.white : const Color(0xFF09090B),
+                          color: isDark
+                              ? Colors.white
+                              : const Color(0xFF09090B),
                           borderRadius: BorderRadius.circular(9),
                         ),
                         child: Icon(
                           Icons.school_outlined,
-                          color: isDark ? const Color(0xFF09090B) : Colors.white,
+                          color: isDark
+                              ? const Color(0xFF09090B)
+                              : Colors.white,
                           size: 18,
                         ),
                       ),
@@ -771,8 +775,12 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                         height: 36,
                                         decoration: BoxDecoration(
                                           color: p.dangerSoftBg,
-                                          borderRadius: BorderRadius.circular(10),
-                                          border: Border.all(color: p.dangerBorder),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          border: Border.all(
+                                            color: p.dangerBorder,
+                                          ),
                                         ),
                                         child: Icon(
                                           Icons.logout_outlined,
@@ -1078,10 +1086,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         borderRadius: BorderRadius.circular(11),
                         boxShadow: [
                           BoxShadow(
-                            color: (isDark
-                                    ? Colors.white
-                                    : const Color(0xFF09090B))
-                                .withValues(alpha: 0.15),
+                            color:
+                                (isDark
+                                        ? Colors.white
+                                        : const Color(0xFF09090B))
+                                    .withValues(alpha: 0.15),
                             blurRadius: 10,
                             offset: const Offset(0, 3),
                           ),
@@ -1358,9 +1367,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                       decoration: BoxDecoration(
                                         color: selected
                                             ? (isDark
-                                                    ? Colors.black
-                                                    : Colors.white)
-                                                .withValues(alpha: 0.14)
+                                                      ? Colors.black
+                                                      : Colors.white)
+                                                  .withValues(alpha: 0.14)
                                             : p.surfaceMuted,
                                         borderRadius: BorderRadius.circular(6),
                                       ),

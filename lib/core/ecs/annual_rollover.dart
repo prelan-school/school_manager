@@ -53,8 +53,7 @@ class LearnerPromotionSnapshot {
       previousEnrollmentStatus:
           map['previousEnrollmentStatus'] as String? ?? 'Active',
       newClassroomId: map['newClassroomId'] as String? ?? '',
-      newEnrollmentStatus:
-          map['newEnrollmentStatus'] as String? ?? 'Active',
+      newEnrollmentStatus: map['newEnrollmentStatus'] as String? ?? 'Active',
       fromGrade: map['fromGrade'] as String? ?? '',
       toGrade: map['toGrade'] as String? ?? '',
       graduated: map['graduated'] as bool? ?? false,
@@ -62,17 +61,17 @@ class LearnerPromotionSnapshot {
   }
 
   Map<String, dynamic> toMap() => {
-        'learnerId': learnerId,
-        'learnerName': learnerName,
-        'admissionNo': admissionNo,
-        'previousClassroomId': previousClassroomId,
-        'previousEnrollmentStatus': previousEnrollmentStatus,
-        'newClassroomId': newClassroomId,
-        'newEnrollmentStatus': newEnrollmentStatus,
-        'fromGrade': fromGrade,
-        'toGrade': toGrade,
-        'graduated': graduated,
-      };
+    'learnerId': learnerId,
+    'learnerName': learnerName,
+    'admissionNo': admissionNo,
+    'previousClassroomId': previousClassroomId,
+    'previousEnrollmentStatus': previousEnrollmentStatus,
+    'newClassroomId': newClassroomId,
+    'newEnrollmentStatus': newEnrollmentStatus,
+    'fromGrade': fromGrade,
+    'toGrade': toGrade,
+    'graduated': graduated,
+  };
 }
 
 class AnnualRolloverRecord {
@@ -139,8 +138,7 @@ class AnnualRolloverRecord {
 
   factory AnnualRolloverRecord.fromMap(String id, Map<String, dynamic> map) {
     final rawSnapshots = map['learnerSnapshots'] as List<dynamic>? ?? const [];
-    final rawCreated =
-        map['createdClassroomIds'] as List<dynamic>? ?? const [];
+    final rawCreated = map['createdClassroomIds'] as List<dynamic>? ?? const [];
     final rawStatuses =
         map['previousYearStatuses'] as Map<dynamic, dynamic>? ?? const {};
     return AnnualRolloverRecord(
@@ -157,13 +155,14 @@ class AnnualRolloverRecord {
       learnerSnapshots: rawSnapshots
           .whereType<Map<dynamic, dynamic>>()
           .map(
-            (m) => LearnerPromotionSnapshot.fromMap(
-              Map<String, dynamic>.from(m),
-            ),
+            (m) =>
+                LearnerPromotionSnapshot.fromMap(Map<String, dynamic>.from(m)),
           )
           .toList(),
-      createdClassroomIds:
-          rawCreated.map((e) => e.toString()).where((s) => s.isNotEmpty).toList(),
+      createdClassroomIds: rawCreated
+          .map((e) => e.toString())
+          .where((s) => s.isNotEmpty)
+          .toList(),
       previousYearStatuses: {
         for (final entry in rawStatuses.entries)
           entry.key.toString(): entry.value.toString(),
@@ -174,21 +173,21 @@ class AnnualRolloverRecord {
   }
 
   Map<String, dynamic> toMap() => {
-        'fromYear': fromYear,
-        'toYear': toYear,
-        'status': status.key,
-        'executedAt': executedAt,
-        'executedBy': executedBy,
-        if (executedByUid != null) 'executedByUid': executedByUid,
-        if (rolledBackAt != null) 'rolledBackAt': rolledBackAt,
-        if (rolledBackBy != null) 'rolledBackBy': rolledBackBy,
-        if (rolledBackByUid != null) 'rolledBackByUid': rolledBackByUid,
-        'learnerSnapshots': learnerSnapshots.map((s) => s.toMap()).toList(),
-        'createdClassroomIds': createdClassroomIds,
-        'previousYearStatuses': previousYearStatuses,
-        'promotedCount': promotedCount,
-        'graduatedCount': graduatedCount,
-      };
+    'fromYear': fromYear,
+    'toYear': toYear,
+    'status': status.key,
+    'executedAt': executedAt,
+    'executedBy': executedBy,
+    if (executedByUid != null) 'executedByUid': executedByUid,
+    if (rolledBackAt != null) 'rolledBackAt': rolledBackAt,
+    if (rolledBackBy != null) 'rolledBackBy': rolledBackBy,
+    if (rolledBackByUid != null) 'rolledBackByUid': rolledBackByUid,
+    'learnerSnapshots': learnerSnapshots.map((s) => s.toMap()).toList(),
+    'createdClassroomIds': createdClassroomIds,
+    'previousYearStatuses': previousYearStatuses,
+    'promotedCount': promotedCount,
+    'graduatedCount': graduatedCount,
+  };
 }
 
 class AnnualRolloverPlan {
@@ -283,8 +282,9 @@ class AnnualRolloverPlanner {
     }
 
     // Positional stream index fallback (sorted by stream).
-    final srcIndex =
-        sourceGradeClassrooms.indexWhere((c) => c.id == sourceClassroom.id);
+    final srcIndex = sourceGradeClassrooms.indexWhere(
+      (c) => c.id == sourceClassroom.id,
+    );
     if (srcIndex >= 0 && srcIndex < targetGradeClassrooms.length) {
       return targetGradeClassrooms[srcIndex];
     }
@@ -309,7 +309,9 @@ class AnnualRolloverPlanner {
     List<ClassroomEntity> classroomsForGrade(String gradeLabel) {
       final norm = normalizeGradeLevel(gradeLabel);
       return sortClassroomsByGrade([
-        ...allClassrooms.where((c) => normalizeGradeLevel(c.gradeLevel) == norm),
+        ...allClassrooms.where(
+          (c) => normalizeGradeLevel(c.gradeLevel) == norm,
+        ),
         ...autoCreated.where((c) => normalizeGradeLevel(c.gradeLevel) == norm),
       ]);
     }
