@@ -108,6 +108,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           'schemes-${initialEcs.activeAcademicYear}-school-template.csv',
       normalizationNote:
           'Normalization rules: Grades accept 1, 01, grade_1, G1, or Grade 1 (expanding across grade streams). Terms accept 1, t1, or Term 1; weeks accept 1, w1, or Weeks 1-2. learning_resources and assessment_methods accept comma-separated reusable codes (e.g. "LR-FRC, LR-PVG" and "OBS, ORL, WRT").',
+      referenceState: initialEcs,
+      referenceFocusTemplateId: 'schemes',
       supportsConflictResolution: true,
       onPreviewWithMode: (rawText, mode) {
         final ecs = ref.read(schoolEcsProvider);

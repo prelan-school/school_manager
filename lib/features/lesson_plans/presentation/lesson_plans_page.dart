@@ -100,6 +100,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       prefilledTemplateFileName: 'lesson-plans-from-scheme.csv',
       normalizationNote:
           'learning_resources and assessment_methods accept comma-separated reusable codes (e.g. "LR-FRC, LR-PVG" and "OBS, ORL, WRT"). Blank instructional fields inherit automatically from the linked Scheme Substrand.',
+      referenceState: initialEcs,
+      referenceFocusTemplateId: 'lessons',
       supportsConflictResolution: true,
       onPreviewWithMode: (rawText, mode) {
         final ecs = ref.read(schoolEcsProvider);

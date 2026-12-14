@@ -3158,6 +3158,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       templateFileName: 'learners-roster-template.csv',
       prefilledTemplateCsv: prefilled != learnerCsvTemplate ? prefilled : null,
       prefilledTemplateFileName: 'learners-school-template.csv',
+      referenceState: ecs,
+      referenceFocusTemplateId: 'learners',
       supportsConflictResolution: true,
       onPreviewWithMode: (rawText, mode) {
         final latestEcs = ref.read(schoolEcsProvider);

@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import '../../app/app_theme.dart';
 import '../ecs/csv_imports.dart';
+import '../ecs/ecs_seed_data.dart';
+import '../ecs/upload_reference_guide.dart';
 import '../platform/web_io.dart';
 import '../utils/csv_parse.dart';
 import 'action_feedback.dart';
@@ -57,6 +59,8 @@ Future<void> showCsvImportDialog({
   required String templateFileName,
   String? prefilledTemplateCsv,
   String? prefilledTemplateFileName,
+  SchoolEcsState? referenceState,
+  String? referenceFocusTemplateId,
   required Future<CsvImportOutcome> Function(String csv) onImport,
 }) {
   final controller = TextEditingController();
@@ -132,6 +136,57 @@ Future<void> showCsvImportDialog({
                           icon: const Icon(Icons.table_view_outlined, size: 16),
                           label: const Text('Pre-filled for Class'),
                         ),
+                      if (referenceState != null) ...[
+                        OutlinedButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  final file =
+                                      'schola-upload-guide-${referenceState.activeAcademicYear}.html';
+                                  downloadTextFile(
+                                    file,
+                                    buildUploadSupportGuideHtml(
+                                      referenceState,
+                                      focusTemplateId:
+                                          referenceFocusTemplateId,
+                                    ),
+                                    mime: 'text/html;charset=utf-8',
+                                  );
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.info,
+                                    message: 'Downloaded $file.',
+                                  );
+                                },
+                          icon: const Icon(Icons.menu_book_outlined, size: 16),
+                          label: const Text('Upload Guide (.html)'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  final file =
+                                      'schola-reference-codes-${referenceState.activeAcademicYear}.csv';
+                                  downloadTextFile(
+                                    file,
+                                    withUtf8Bom(
+                                      buildUploadReferenceCodesCsv(
+                                        referenceState,
+                                        focusTemplateId:
+                                            referenceFocusTemplateId,
+                                      ),
+                                    ),
+                                  );
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.info,
+                                    message: 'Downloaded $file.',
+                                  );
+                                },
+                          icon: const Icon(Icons.table_chart_outlined, size: 16),
+                          label: const Text('School Codes (.csv)'),
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -225,6 +280,8 @@ Future<void> showSpreadsheetImportDialog({
   String? prefilledTemplateCsv,
   String? prefilledTemplateFileName,
   String? normalizationNote,
+  SchoolEcsState? referenceState,
+  String? referenceFocusTemplateId,
   bool supportsConflictResolution = false,
   SpreadsheetPreviewSummary Function(String rawText)? onPreview,
   Future<CsvImportOutcome> Function(String rawText)? onImport,
@@ -386,6 +443,57 @@ Future<void> showSpreadsheetImportDialog({
                         icon: const Icon(Icons.grid_on_outlined, size: 16),
                         label: const Text('Excel TSV (.tsv)'),
                       ),
+                      if (referenceState != null) ...[
+                        OutlinedButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  final file =
+                                      'schola-upload-guide-${referenceState.activeAcademicYear}.html';
+                                  downloadTextFile(
+                                    file,
+                                    buildUploadSupportGuideHtml(
+                                      referenceState,
+                                      focusTemplateId:
+                                          referenceFocusTemplateId,
+                                    ),
+                                    mime: 'text/html;charset=utf-8',
+                                  );
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.info,
+                                    message: 'Downloaded $file.',
+                                  );
+                                },
+                          icon: const Icon(Icons.menu_book_outlined, size: 16),
+                          label: const Text('Upload Guide (.html)'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  final file =
+                                      'schola-reference-codes-${referenceState.activeAcademicYear}.csv';
+                                  downloadTextFile(
+                                    file,
+                                    withUtf8Bom(
+                                      buildUploadReferenceCodesCsv(
+                                        referenceState,
+                                        focusTemplateId:
+                                            referenceFocusTemplateId,
+                                      ),
+                                    ),
+                                  );
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.info,
+                                    message: 'Downloaded $file.',
+                                  );
+                                },
+                          icon: const Icon(Icons.table_chart_outlined, size: 16),
+                          label: const Text('School Codes (.csv)'),
+                        ),
+                      ],
                       TextButton.icon(
                         onPressed: () =>
                             setModalState(() => showColumns = !showColumns),
