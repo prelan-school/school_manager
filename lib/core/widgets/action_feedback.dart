@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'blocking_lottie_overlay.dart';
 
 enum ActionFeedbackKind { success, info, warning, error }
 
@@ -58,12 +59,20 @@ mixin BusyActionMixin<T extends StatefulWidget> on State<T> {
   Future<R?> runLockedAction<R>(
     Future<R> Function() action, {
     void Function(Object error)? onError,
+    bool blockUi = true,
+    String blockingMessage = 'Saving changes...',
   }) async {
     if (isBusy) {
       return null;
     }
     setState(() => isBusy = true);
     try {
+      if (blockUi) {
+        return await UiBlockingController.instance.run(
+          action,
+          message: blockingMessage,
+        );
+      }
       return await action();
     } catch (err) {
       if (onError != null) {

@@ -7,6 +7,7 @@ import '../core/ecs/ecs_providers.dart';
 import '../core/i18n/i18n.dart';
 import '../core/ecs/school_entity.dart';
 import '../core/widgets/action_feedback.dart';
+import '../core/widgets/blocking_lottie_overlay.dart';
 import '../features/auth/data/firebase_auth_repository.dart';
 import '../features/auth/domain/auth_user.dart';
 import 'app_theme.dart';
@@ -1735,10 +1736,13 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           error = null;
                         });
                         try {
-                          await FirebaseAuthRepository(
-                            ref.read(activeFirebaseAuthProvider),
-                            ref.read(activeFirestoreProvider),
-                          ).changeCurrentUserPassword(nextPass);
+                          await UiBlockingController.instance.run(
+                            () => FirebaseAuthRepository(
+                              ref.read(activeFirebaseAuthProvider),
+                              ref.read(activeFirestoreProvider),
+                            ).changeCurrentUserPassword(nextPass),
+                            message: 'Updating password...',
+                          );
                           ref.invalidate(currentUserProvider);
                           if (dialogCtx.mounted) {
                             Navigator.of(dialogCtx).pop();

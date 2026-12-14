@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'app/app_theme.dart';
 import 'app/router.dart';
+import 'core/widgets/blocking_lottie_overlay.dart';
 import 'features/auth/data/firebase_auth_repository.dart';
 import 'firebase_options.dart';
 
@@ -127,6 +128,8 @@ class ScholaEcsApp extends ConsumerWidget {
       routerDelegate: routerDelegate,
       routeInformationParser: const PortalRouteInformationParser(),
       backButtonDispatcher: RootBackButtonDispatcher(),
+      builder: (context, child) =>
+          ScholaBlockingOverlay(child: child ?? const SizedBox.shrink()),
     );
   }
 }
