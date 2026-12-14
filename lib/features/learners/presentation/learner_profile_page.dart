@@ -11,6 +11,7 @@ import '../../../core/platform/web_io.dart';
 import '../../../core/utils/print_report.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/analytics_charts.dart';
+import '../../../core/widgets/blocking_lottie_overlay.dart';
 import '../../admin_dashboard/domain/syllabus_coverage_system.dart';
 import '../../assessment_books/domain/assessment_entry.dart';
 import '../../assessment_books/domain/cbe_assessment_book_system.dart';
@@ -568,7 +569,7 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
         return const ScholaPageContainer(
           children: [
             SizedBox(height: 64),
-            Center(child: CircularProgressIndicator()),
+            Center(child: ScholaLottieLoader(size: 58)),
           ],
         );
       }

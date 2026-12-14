@@ -13,6 +13,7 @@ import '../../../core/platform/web_io.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/annual_rollover_dialog.dart';
 import '../../../core/widgets/archive_confirm_dialog.dart';
+import '../../../core/widgets/blocking_lottie_overlay.dart';
 import '../../../core/widgets/collision_confirm_dialogs.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
@@ -62,7 +63,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
         ecsState.subjects.isEmpty &&
         ecsState.classrooms.isEmpty &&
         ecsState.learners.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: ScholaLottieLoader(size: 62));
     }
 
     final hasSubjects = ecsState.subjects.isNotEmpty;
