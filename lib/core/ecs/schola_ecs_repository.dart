@@ -359,8 +359,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
   String? _gradeForLearner(String? learnerId) {
     if (learnerId == null || learnerId.trim().isEmpty) return null;
-    final lrn =
-        state.learners.where((l) => l.id == learnerId.trim()).firstOrNull;
+    final lrn = state.findAnyLearnerById(learnerId.trim());
     if (lrn == null) return null;
     return _gradeForClassroom(lrn.classroomId);
   }
@@ -829,6 +828,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       await Future.wait([
         ensureCatalogLoaded(forceRefresh: true),
         ensureLearnersLoaded(forceRefresh: true),
+        ensureExitedLearnersLoaded(year: cleanFrom, forceRefresh: true),
         ensureAnnualRolloversLoaded(forceRefresh: true),
       ]);
     }
@@ -872,19 +872,57 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final snapByLearnerId = {
       for (final s in plan.snapshots) s.learnerId: s,
     };
-    final updatedLearners = state.learners.map((l) {
+    final graduatedIds = <String>{
+      for (final s in plan.snapshots)
+        if (s.graduated) s.learnerId,
+    };
+
+    final promotedLearnersToWrite = <LearnerEntity>[];
+    final newlyGraduatedRecords = <ExitedLearnerRecord>[];
+    final updatedLearners = <LearnerEntity>[];
+
+    for (final l in state.learners) {
       final snap = snapByLearnerId[l.id];
-      if (snap == null) return l;
-      return l.copyWith(
+      if (snap == null) {
+        updatedLearners.add(l);
+        continue;
+      }
+      if (snap.graduated) {
+        final graduatedEntity = l.copyWith(enrollmentStatus: 'Graduated');
+        newlyGraduatedRecords.add(
+          ExitedLearnerRecord(
+            id: l.id,
+            learner: graduatedEntity,
+            exitType: 'graduated',
+            exitYear: cleanFrom,
+            exitedAt: now,
+            exitedBy: _actorName,
+            exitedByUid: _actorId,
+            exitReason:
+                'Graduated from ${snap.fromGrade} during $cleanFrom -> $cleanTo annual rollover',
+            fromGrade: snap.fromGrade,
+            previousClassroomName: snap.previousClassroomName,
+          ),
+        );
+        // Removed from active learners collection so active roster stays clean.
+        continue;
+      }
+      final promoted = l.copyWith(
         classroomId: snap.newClassroomId,
         enrollmentStatus: snap.newEnrollmentStatus,
       );
-    }).toList();
+      promotedLearnersToWrite.add(promoted);
+      updatedLearners.add(promoted);
+    }
 
     final updatedClassrooms = sortClassroomsByGrade([
       ...state.classrooms,
       ...createdClassrooms,
     ]);
+    final updatedGraduated = [
+      ...newlyGraduatedRecords,
+      ...state.graduatedLearners.where((g) => !graduatedIds.contains(g.id)),
+    ];
 
     final existingFrom =
         state.academicYears.where((y) => y.year == cleanFrom).firstOrNull;
@@ -953,6 +991,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     await _writeFirestore((db) async {
       final ops =
           <({DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data, bool merge})>[];
+      final deletes = <DocumentReference<Map<String, dynamic>>>[];
+
       for (final cls in createdClassrooms) {
         ops.add((
           ref: db.collection('classrooms').doc(cls.id),
@@ -968,13 +1008,43 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           ));
         }
       }
-      for (final learner in updatedLearners) {
-        if (!snapByLearnerId.containsKey(learner.id)) continue;
+      for (final learner in promotedLearnersToWrite) {
         ops.add((
           ref: db.collection('learners').doc(learner.id),
           data: learner.toMap(),
           merge: true,
         ));
+      }
+      if (newlyGraduatedRecords.isNotEmpty) {
+        ops.add((
+          ref: db.collection('graduated').doc(cleanFrom),
+          data: _yearDocPayload(cleanFrom),
+          merge: true,
+        ));
+        for (final grad in newlyGraduatedRecords) {
+          ops.add((
+            ref: db
+                .collection('graduated')
+                .doc(cleanFrom)
+                .collection('students')
+                .doc(grad.id),
+            data: grad.toMap(),
+            merge: false,
+          ));
+          final lock = UniquenessRegistry.learnerAdmSpec(
+            grad.learner,
+            archived: true,
+            classrooms: updatedClassrooms,
+          );
+          if (lock != null) {
+            ops.add((
+              ref: db.collection('unique_keys').doc(lock.keyId),
+              data: lock.toFirestoreMap(updatedAt: now, updatedBy: _actorName),
+              merge: true,
+            ));
+          }
+          deletes.add(db.collection('learners').doc(grad.id));
+        }
       }
       for (final yr in sortedYears) {
         ops.add((
@@ -1003,11 +1073,21 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         }
         await batch.commit();
       }
+      for (var i = 0; i < deletes.length; i += chunkSize) {
+        final batch = db.batch();
+        final end =
+            (i + chunkSize) > deletes.length ? deletes.length : i + chunkSize;
+        for (var j = i; j < end; j++) {
+          batch.delete(deletes[j]);
+        }
+        await batch.commit();
+      }
     });
 
     state = state.copyWith(
       classrooms: updatedClassrooms,
       learners: updatedLearners,
+      graduatedLearners: updatedGraduated,
       academicYears: sortedYears,
       activeAcademicYear: cleanTo,
       annualRollovers: [record, ...state.annualRollovers],
@@ -1019,7 +1099,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       entityId: record.id,
       targetLabel: 'Annual School Rollover ($cleanFrom -> $cleanTo)',
       detail:
-          'Promoted ${plan.promotedCount} learner(s), graduated ${plan.graduatedCount} learner(s), auto-created ${createdClassrooms.length} classroom stream(s)',
+          'Promoted ${plan.promotedCount} learner(s), moved ${plan.graduatedCount} graduate(s) to graduated/$cleanFrom/students, auto-created ${createdClassrooms.length} classroom stream(s)',
       academicYear: cleanTo,
     );
 
@@ -1038,6 +1118,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       await Future.wait([
         ensureCatalogLoaded(forceRefresh: true),
         ensureLearnersLoaded(forceRefresh: true),
+        ensureExitedLearnersLoaded(forceRefresh: true),
         ensureAnnualRolloversLoaded(forceRefresh: true),
       ]);
     }
@@ -1059,17 +1140,61 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       for (final s in target.learnerSnapshots) s.learnerId: s,
     };
 
-    final restoredLearners = state.learners.map((l) {
+    final revertedActiveLearners = <LearnerEntity>[];
+    final learnersToRestore = <LearnerEntity>[];
+    final removedGradIds = <String>{};
+    final gradRecordsToDelete = <({String year, String learnerId})>[];
+
+    // Revert learners still in active collection (promoted learners or legacy rollovers)
+    for (final l in state.learners) {
       final snap = snapByLearnerId[l.id];
-      if (snap == null) return l;
-      return l.copyWith(
+      if (snap == null) {
+        revertedActiveLearners.add(l);
+        continue;
+      }
+      final restored = l.copyWith(
         classroomId: snap.previousClassroomId,
         enrollmentStatus: snap.previousEnrollmentStatus,
       );
-    }).toList();
+      revertedActiveLearners.add(restored);
+      learnersToRestore.add(restored);
+    }
+
+    // Restore graduated learners from graduated/{year}/students
+    final existingActiveIds = revertedActiveLearners.map((l) => l.id).toSet();
+    final graduatedById = {for (final g in state.graduatedLearners) g.id: g};
+    for (final snap in target.learnerSnapshots) {
+      if (!snap.graduated) continue;
+      final gradRec = graduatedById[snap.learnerId];
+      if (gradRec != null) {
+        removedGradIds.add(gradRec.id);
+        gradRecordsToDelete.add((
+          year: gradRec.exitYear,
+          learnerId: gradRec.id,
+        ));
+        if (!existingActiveIds.contains(gradRec.id)) {
+          final restored = gradRec.learner.copyWith(
+            classroomId: snap.previousClassroomId,
+            enrollmentStatus: snap.previousEnrollmentStatus,
+          );
+          revertedActiveLearners.add(restored);
+          learnersToRestore.add(restored);
+          existingActiveIds.add(restored.id);
+        }
+      } else {
+        // Ensure any graduated/{year}/students doc gets cleaned up even if not in memory
+        final fallbackYear = snap.graduatedYear ?? target.fromYear;
+        if (isValidAcademicYearId(fallbackYear)) {
+          gradRecordsToDelete.add((
+            year: fallbackYear,
+            learnerId: snap.learnerId,
+          ));
+        }
+      }
+    }
 
     final occupiedClassroomIds =
-        restoredLearners.map((l) => l.classroomId).toSet();
+        revertedActiveLearners.map((l) => l.classroomId).toSet();
     final createdSet = target.createdClassroomIds.toSet();
     final removedClassrooms = <ClassroomEntity>[];
     final keptClassrooms = <ClassroomEntity>[];
@@ -1128,13 +1253,24 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           <({DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data, bool merge})>[];
       final deletes = <DocumentReference<Map<String, dynamic>>>[];
 
-      for (final learner in restoredLearners) {
-        if (!snapByLearnerId.containsKey(learner.id)) continue;
+      for (final learner in learnersToRestore) {
         writes.add((
           ref: db.collection('learners').doc(learner.id),
           data: learner.toMap(),
           merge: true,
         ));
+        final lock = UniquenessRegistry.learnerAdmSpec(
+          learner,
+          archived: false,
+          classrooms: keptClassrooms,
+        );
+        if (lock != null) {
+          writes.add((
+            ref: db.collection('unique_keys').doc(lock.keyId),
+            data: lock.toFirestoreMap(updatedAt: now, updatedBy: _actorName),
+            merge: true,
+          ));
+        }
       }
       for (final yr in sortedYears) {
         writes.add((
@@ -1149,6 +1285,15 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         merge: true,
       ));
 
+      for (final gradDel in gradRecordsToDelete) {
+        deletes.add(
+          db
+              .collection('graduated')
+              .doc(gradDel.year)
+              .collection('students')
+              .doc(gradDel.learnerId),
+        );
+      }
       for (final cls in removedClassrooms) {
         deletes.add(db.collection('classrooms').doc(cls.id));
         final lock = UniquenessRegistry.classroomSpec(cls);
@@ -1189,7 +1334,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
     state = state.copyWith(
       classrooms: sortClassroomsByGrade(keptClassrooms),
-      learners: restoredLearners,
+      learners: revertedActiveLearners,
+      graduatedLearners: state.graduatedLearners
+          .where((g) => !removedGradIds.contains(g.id))
+          .toList(),
       academicYears: sortedYears,
       activeAcademicYear: target.fromYear,
       annualRollovers: updatedRollovers,
@@ -1202,7 +1350,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       targetLabel:
           'Rolled Back Annual Proceedings (${target.fromYear} <- ${target.toYear})',
       detail:
-          'Restored ${target.learnerSnapshots.length} learner grade assignment(s) and removed ${removedClassrooms.length} auto-created classroom(s)',
+          'Restored ${learnersToRestore.length} learner grade assignment(s) and removed ${removedClassrooms.length} auto-created classroom(s)',
       academicYear: target.fromYear,
     );
 
@@ -1382,6 +1530,65 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             .map((d) => LearnerEntity.fromMap(d.id, d.data()))
             .toList();
 
+        // Also resolve any linked children who have already moved to graduated/{y}/students
+        // or transferred/{y}/students.
+        final activeIds = learners.map((l) => l.id).toSet();
+        final missingIds =
+            scopedIds.where((id) => !activeIds.contains(id)).toList();
+        final parentGraduated = <ExitedLearnerRecord>[];
+        final parentTransferred = <ExitedLearnerRecord>[];
+        if (missingIds.isNotEmpty) {
+          for (final y in years) {
+            for (final id in missingIds) {
+              if (parentGraduated.any((g) => g.id == id) ||
+                  parentTransferred.any((t) => t.id == id)) {
+                continue;
+              }
+              try {
+                final gDoc = await db
+                    .collection('graduated')
+                    .doc(y)
+                    .collection('students')
+                    .doc(id)
+                    .get();
+                if (gDoc.exists && gDoc.data() != null) {
+                  parentGraduated.add(
+                    ExitedLearnerRecord.fromMap(
+                      gDoc.id,
+                      gDoc.data()!,
+                      defaultExitType: 'graduated',
+                      defaultYear: y,
+                    ),
+                  );
+                  continue;
+                }
+              } on FirebaseException catch (err) {
+                if (err.code != 'permission-denied') rethrow;
+              }
+              try {
+                final tDoc = await db
+                    .collection('transferred')
+                    .doc(y)
+                    .collection('students')
+                    .doc(id)
+                    .get();
+                if (tDoc.exists && tDoc.data() != null) {
+                  parentTransferred.add(
+                    ExitedLearnerRecord.fromMap(
+                      tDoc.id,
+                      tDoc.data()!,
+                      defaultExitType: 'transferred',
+                      defaultYear: y,
+                    ),
+                  );
+                }
+              } on FirebaseException catch (err) {
+                if (err.code != 'permission-denied') rethrow;
+              }
+            }
+          }
+        }
+
         final yearDiary = <DiaryEntryEntity>[];
         final yearAssessments = <AssessmentEntryEntity>[];
         final yearAttendance = <AttendanceRecordEntity>[];
@@ -1442,6 +1649,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         final nextScopes = {
           ...state.loadedScopes,
           'learners:ALL',
+          'exited_learners:ALL',
           for (final y in years) ...[
             'diary:$y:ALL',
             'assessments:$y:ALL',
@@ -1451,6 +1659,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         };
         state = state.copyWith(
           learners: learners,
+          graduatedLearners: parentGraduated,
+          transferredLearners: parentTransferred,
           diaryEntries: diary,
           assessments: assessments,
           attendanceRecords: attendance,
@@ -1876,6 +2086,129 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         final remaining =
             state.learners.where((l) => l.classroomId != cleanClass).toList();
         state = state.copyWith(learners: [...remaining, ...fetched]);
+      },
+    );
+  }
+
+  /// Loads year-partitioned exited student cohorts from:
+  /// - `graduated/{year}/students/{learnerId}`
+  /// - `transferred/{year}/students/{learnerId}`
+  Future<void> ensureExitedLearnersLoaded({
+    String? year,
+    bool forceRefresh = false,
+  }) {
+    if (_currentUser?.role == PortalRole.parent) {
+      return Future.value();
+    }
+    final cleanYear =
+        year != null && isValidAcademicYearId(year.trim()) ? year.trim() : null;
+    final scope = cleanYear != null
+        ? 'exited_learners:$cleanYear'
+        : 'exited_learners:ALL';
+    return _loadScope(
+      scope: scope,
+      allScope: 'exited_learners:ALL',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        final targetYears = <String>{
+          if (cleanYear != null) cleanYear,
+          if (cleanYear == null) ...[
+            for (final y in state.academicYears) y.year,
+            state.activeAcademicYear,
+          ],
+        };
+
+        final warnings = <String>[];
+        if (cleanYear == null) {
+          final gradYearsSnap = await _optionalCatalogDocs(
+            db.collection('graduated'),
+            'graduated',
+            warnings,
+          );
+          final transYearsSnap = await _optionalCatalogDocs(
+            db.collection('transferred'),
+            'transferred',
+            warnings,
+          );
+          for (final d in gradYearsSnap) {
+            if (isValidAcademicYearId(d.id)) targetYears.add(d.id);
+          }
+          for (final d in transYearsSnap) {
+            if (isValidAcademicYearId(d.id)) targetYears.add(d.id);
+          }
+        }
+
+        final yearsList = targetYears.where(isValidAcademicYearId).toList()
+          ..sort((a, b) => b.compareTo(a));
+        if (yearsList.isEmpty) return;
+
+        final gradFetched = <ExitedLearnerRecord>[];
+        final transFetched = <ExitedLearnerRecord>[];
+
+        final results = await Future.wait([
+          for (final y in yearsList) ...[
+            _optionalCatalogDocs(
+              db.collection('graduated').doc(y).collection('students'),
+              'graduated/$y/students',
+              warnings,
+            ),
+            _optionalCatalogDocs(
+              db.collection('transferred').doc(y).collection('students'),
+              'transferred/$y/students',
+              warnings,
+            ),
+          ],
+        ]);
+
+        if (!mounted) return;
+        for (var i = 0; i < yearsList.length; i++) {
+          final y = yearsList[i];
+          final gDocs = results[i * 2];
+          final tDocs = results[i * 2 + 1];
+          for (final d in gDocs) {
+            gradFetched.add(
+              ExitedLearnerRecord.fromMap(
+                d.id,
+                d.data(),
+                defaultExitType: 'graduated',
+                defaultYear: y,
+              ),
+            );
+          }
+          for (final d in tDocs) {
+            transFetched.add(
+              ExitedLearnerRecord.fromMap(
+                d.id,
+                d.data(),
+                defaultExitType: 'transferred',
+                defaultYear: y,
+              ),
+            );
+          }
+        }
+
+        List<ExitedLearnerRecord> nextGrad;
+        List<ExitedLearnerRecord> nextTrans;
+        if (cleanYear == null) {
+          nextGrad = gradFetched;
+          nextTrans = transFetched;
+        } else {
+          nextGrad = [
+            ...state.graduatedLearners.where((g) => g.exitYear != cleanYear),
+            ...gradFetched,
+          ];
+          nextTrans = [
+            ...state.transferredLearners.where((t) => t.exitYear != cleanYear),
+            ...transFetched,
+          ];
+        }
+        nextGrad.sort((a, b) => b.exitedAt.compareTo(a.exitedAt));
+        nextTrans.sort((a, b) => b.exitedAt.compareTo(a.exitedAt));
+
+        state = state.copyWith(
+          graduatedLearners: nextGrad,
+          transferredLearners: nextTrans,
+        );
       },
     );
   }
@@ -2989,8 +3322,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         await db.collection('diary_entries').doc(entryId).update(payload);
       }
     });
-    final learner =
-        state.learners.where((l) => l.id == updatedEntry.learnerId).firstOrNull;
+    final learner = state.findAnyLearnerById(updatedEntry.learnerId);
     final commentSuffix =
         updatedEntry.parentComment != null && updatedEntry.parentComment!.isNotEmpty
             ? ' · Home observation: ${updatedEntry.parentComment}'
@@ -3033,8 +3365,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       );
       return batch.commit();
     });
-    final learner =
-        state.learners.where((l) => l.id == enriched.learnerId).firstOrNull;
+    final learner = state.findAnyLearnerById(enriched.learnerId);
     final teacher =
         state.teachers.where((t) => t.id == enriched.teacherId).firstOrNull;
     await _recordAudit(
@@ -3072,8 +3403,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       return batch.commit();
     });
     if (target != null) {
-      final learner =
-          state.learners.where((l) => l.id == target.learnerId).firstOrNull;
+      final learner = state.findAnyLearnerById(target.learnerId);
       await _recordAudit(
         action: 'deleted',
         entityType: 'diary_entry',
@@ -3106,8 +3436,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     String? cslActivity,
     String? academicYear,
   }) async {
-    final learners =
-        state.learners.where((l) => l.classroomId == classroomId).toList();
+    final learners = state.activeLearners
+        .where((l) => l.classroomId == classroomId)
+        .toList();
     if (learners.isEmpty) {
       return 0;
     }
@@ -4145,8 +4476,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     if (entries.isEmpty) return 0;
     final enriched = entries.map((e) {
       final yr = _resolveYear(explicitYear: e.academicYear, isoDate: e.date);
-      final lrn =
-          state.learners.where((l) => l.id == e.learnerId).firstOrNull;
+      final lrn = state.findAnyLearnerById(e.learnerId);
       final clsId = e.classroomId ?? lrn?.classroomId;
       return e.copyWith(
         academicYear: yr,
@@ -4190,8 +4520,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   }
 
   Future<void> addAssessmentEntry(AssessmentEntryEntity entry) async {
-    final learner =
-        state.learners.where((l) => l.id == entry.learnerId).firstOrNull;
+    final learner = state.findAnyLearnerById(entry.learnerId);
     final targetYear =
         _resolveYear(explicitYear: entry.academicYear, isoDate: entry.date);
     final clsId = entry.classroomId ?? learner?.classroomId;
@@ -4243,7 +4572,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     String? date,
     String? academicYear,
   }) async {
-    final learner = state.learners.where((l) => l.id == learnerId).firstOrNull;
+    final learner = state.findAnyLearnerById(learnerId);
     final substrand =
         state.substrands.where((s) => s.id == substrandId).firstOrNull;
     if (learner == null || substrand == null) {
@@ -4354,8 +4683,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       return 0;
     }
 
-    final learners = state.learners
-        .where((l) => l.classroomId == classroomId && l.enrollmentStatus != 'Alumni')
+    final learners = state.activeLearners
+        .where((l) => l.classroomId == classroomId)
         .toList();
     if (learners.isEmpty) {
       return 0;
@@ -4456,8 +4785,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       return false;
     }
 
-    final learner =
-        state.learners.where((l) => l.id == target.learnerId).firstOrNull;
+    final learner = state.findAnyLearnerById(target.learnerId);
     final substrand =
         state.substrands.where((s) => s.id == target.substrandId).firstOrNull;
     final targetYear = target.effectiveAcademicYear;
@@ -5179,8 +5507,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       );
       return batch.commit();
     });
-    final learner =
-        state.learners.where((l) => l.id == enriched.learnerId).firstOrNull;
+    final learner = state.findAnyLearnerById(enriched.learnerId);
     final teacher =
         state.teachers.where((t) => t.id == enriched.teacherId).firstOrNull;
     await _recordAudit(
@@ -5204,8 +5531,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     required String date,
     String? academicYear,
   }) async {
-    final learners =
-        state.learners.where((l) => l.classroomId == classroomId).toList();
+    final learners = state.activeLearners
+        .where((l) => l.classroomId == classroomId)
+        .toList();
     if (learners.isEmpty) {
       return 0;
     }
@@ -5275,7 +5603,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     String? academicYear,
   }) async {
     final learners =
-        state.learners.where((l) => l.classroomId == classroomId).toList();
+        state.activeLearners.where((l) => l.classroomId == classroomId).toList();
     if (learners.isEmpty) {
       return (
         count: 0,
@@ -6344,22 +6672,134 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     required Map<String, dynamic> customFields,
     String? locationId,
     bool clearLocation = false,
+    String? exitYear,
+    String? exitReason,
+    String? destinationSchool,
   }) async {
+    final activeExisting =
+        state.learners.where((l) => l.id == learnerId).firstOrNull;
+    final exitedExisting = state.findExitedLearnerById(learnerId);
+    final baseLearner = activeExisting ?? exitedExisting?.learner;
+    if (baseLearner == null) return;
+
+    final updatedFields = baseLearner.copyWith(
+      name: name.trim(),
+      locationId: locationId,
+      clearLocation: clearLocation,
+      enrollmentStatus: enrollmentStatus,
+      parentName: parentName.trim(),
+      guardianPhone: guardianPhone.trim(),
+      internalHealthNote: internalHealthNote.trim(),
+      customFields: Map<String, dynamic>.from(customFields),
+    );
+
+    final targetYear = (exitYear != null && isValidAcademicYearId(exitYear.trim()))
+        ? exitYear.trim()
+        : normalizeAcademicYear(state.activeAcademicYear);
+
+    if (LearnerEntity.isGraduatedStatus(enrollmentStatus)) {
+      if (activeExisting != null) {
+        await graduateLearner(
+          learnerId: learnerId,
+          year: targetYear,
+          reason: exitReason,
+          updatedFields: updatedFields.copyWith(enrollmentStatus: 'Graduated'),
+        );
+        return;
+      }
+      if (exitedExisting != null && exitedExisting.isGraduated) {
+        final nextRecord = exitedExisting.copyWith(
+          learner: updatedFields.copyWith(enrollmentStatus: 'Graduated'),
+          exitReason: exitReason?.trim().isNotEmpty == true
+              ? exitReason!.trim()
+              : exitedExisting.exitReason,
+          clearDestinationSchool: true,
+        );
+        state = state.copyWith(
+          graduatedLearners: state.graduatedLearners
+              .map((g) => g.id == learnerId ? nextRecord : g)
+              .toList(),
+        );
+        await _writeFirestore((db) {
+          return db
+              .collection('graduated')
+              .doc(exitedExisting.exitYear)
+              .collection('students')
+              .doc(learnerId)
+              .set(nextRecord.toMap());
+        });
+        await _recordAudit(
+          action: 'updated',
+          entityType: 'learner',
+          entityId: learnerId,
+          targetLabel: updatedFields.name,
+          detail: 'Updated graduated learner profile (${exitedExisting.exitYear})',
+          classroomId: updatedFields.classroomId,
+          learnerId: learnerId,
+        );
+        return;
+      }
+    }
+
+    if (LearnerEntity.isTransferredStatus(enrollmentStatus)) {
+      if (activeExisting != null) {
+        await transferLearner(
+          learnerId: learnerId,
+          year: targetYear,
+          reason: exitReason ?? 'Transferred to another school',
+          destinationSchool: destinationSchool,
+          updatedFields: updatedFields.copyWith(enrollmentStatus: 'Transferred'),
+        );
+        return;
+      }
+      if (exitedExisting != null && exitedExisting.isTransferred) {
+        final nextRecord = exitedExisting.copyWith(
+          learner: updatedFields.copyWith(enrollmentStatus: 'Transferred'),
+          exitReason: exitReason?.trim().isNotEmpty == true
+              ? exitReason!.trim()
+              : exitedExisting.exitReason,
+          destinationSchool: destinationSchool?.trim().isNotEmpty == true
+              ? destinationSchool!.trim()
+              : exitedExisting.destinationSchool,
+        );
+        state = state.copyWith(
+          transferredLearners: state.transferredLearners
+              .map((t) => t.id == learnerId ? nextRecord : t)
+              .toList(),
+        );
+        await _writeFirestore((db) {
+          return db
+              .collection('transferred')
+              .doc(exitedExisting.exitYear)
+              .collection('students')
+              .doc(learnerId)
+              .set(nextRecord.toMap());
+        });
+        await _recordAudit(
+          action: 'updated',
+          entityType: 'learner',
+          entityId: learnerId,
+          targetLabel: updatedFields.name,
+          detail: 'Updated transferred learner profile (${exitedExisting.exitYear})',
+          classroomId: updatedFields.classroomId,
+          learnerId: learnerId,
+        );
+        return;
+      }
+    }
+
+    // Switching from exited cohort back to Active / Probation
+    if (activeExisting == null && exitedExisting != null) {
+      await restoreExitedLearnerToActive(
+        learnerId: learnerId,
+        enrollmentStatus: enrollmentStatus,
+      );
+    }
+
     state = state.copyWith(
       learners: state.learners.map((l) {
-        if (l.id != learnerId) {
-          return l;
-        }
-        return l.copyWith(
-          name: name.trim(),
-          locationId: locationId,
-          clearLocation: clearLocation,
-          enrollmentStatus: enrollmentStatus,
-          parentName: parentName.trim(),
-          guardianPhone: guardianPhone.trim(),
-          internalHealthNote: internalHealthNote.trim(),
-          customFields: Map<String, dynamic>.from(customFields),
-        );
+        if (l.id != learnerId) return l;
+        return updatedFields;
       }).toList(),
     );
     final payload = <String, dynamic>{
@@ -6856,6 +7296,311 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   Future<void> deleteLearner(String learnerId) =>
       archiveLearner(learnerId, reason: 'Archived by administrator');
 
+  /// Moves a learner out of active `learners` into `graduated/{year}/students/{learnerId}`.
+  Future<void> graduateLearner({
+    required String learnerId,
+    required String year,
+    String? reason,
+    LearnerEntity? updatedFields,
+  }) async {
+    final active = state.learners.where((l) => l.id == learnerId).firstOrNull;
+    final exited = state.findExitedLearnerById(learnerId);
+    final source = updatedFields ?? active ?? exited?.learner;
+    if (source == null) return;
+
+    final cleanYear = isValidAcademicYearId(year.trim())
+        ? year.trim()
+        : normalizeAcademicYear(state.activeAcademicYear);
+    final cleanReason = reason != null && reason.trim().isNotEmpty
+        ? reason.trim()
+        : 'Graduated from ${state.classrooms.where((c) => c.id == source.classroomId).firstOrNull?.name ?? source.classroomId}';
+    final cls =
+        state.classrooms.where((c) => c.id == source.classroomId).firstOrNull;
+    final ts = _nowIso();
+    final graduatedEntity = source.copyWith(enrollmentStatus: 'Graduated');
+    final record = ExitedLearnerRecord(
+      id: learnerId,
+      learner: graduatedEntity,
+      exitType: 'graduated',
+      exitYear: cleanYear,
+      exitedAt: ts,
+      exitedBy: _actorName,
+      exitedByUid: _actorId,
+      exitReason: cleanReason,
+      fromGrade: cls?.gradeLevel,
+      previousClassroomName: cls?.name,
+    );
+    final lock = UniquenessRegistry.learnerAdmSpec(
+      graduatedEntity,
+      archived: true,
+      classrooms: state.classrooms,
+    );
+
+    state = state.copyWith(
+      learners: state.learners.where((l) => l.id != learnerId).toList(),
+      graduatedLearners: [
+        record,
+        ...state.graduatedLearners.where((g) => g.id != learnerId),
+      ],
+      transferredLearners:
+          state.transferredLearners.where((t) => t.id != learnerId).toList(),
+    );
+
+    await _writeFirestore((db) {
+      final batch = db.batch();
+      _touchYearDoc(batch, db, 'graduated', cleanYear);
+      batch.set(
+        db
+            .collection('graduated')
+            .doc(cleanYear)
+            .collection('students')
+            .doc(learnerId),
+        record.toMap(),
+      );
+      if (active != null) {
+        batch.delete(db.collection('learners').doc(learnerId));
+      }
+      if (exited != null && exited.isTransferred) {
+        batch.delete(
+          db
+              .collection('transferred')
+              .doc(exited.exitYear)
+              .collection('students')
+              .doc(learnerId),
+        );
+      } else if (exited != null &&
+          exited.isGraduated &&
+          exited.exitYear != cleanYear) {
+        batch.delete(
+          db
+              .collection('graduated')
+              .doc(exited.exitYear)
+              .collection('students')
+              .doc(learnerId),
+        );
+      }
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
+      return batch.commit();
+    });
+
+    await _recordAudit(
+      action: 'graduated',
+      entityType: 'learner',
+      entityId: learnerId,
+      targetLabel: graduatedEntity.name,
+      detail:
+          'Moved ${graduatedEntity.admissionNo} to graduated/$cleanYear/students · $cleanReason',
+      academicYear: cleanYear,
+      classroomId: graduatedEntity.classroomId,
+      learnerId: learnerId,
+    );
+  }
+
+  /// Moves a learner out of active `learners` into `transferred/{year}/students/{learnerId}`.
+  Future<void> transferLearner({
+    required String learnerId,
+    required String year,
+    required String reason,
+    String? destinationSchool,
+    LearnerEntity? updatedFields,
+  }) async {
+    final active = state.learners.where((l) => l.id == learnerId).firstOrNull;
+    final exited = state.findExitedLearnerById(learnerId);
+    final source = updatedFields ?? active ?? exited?.learner;
+    if (source == null) return;
+
+    final cleanYear = isValidAcademicYearId(year.trim())
+        ? year.trim()
+        : normalizeAcademicYear(state.activeAcademicYear);
+    final cleanReason = reason.trim().isEmpty
+        ? 'Transferred to another school'
+        : reason.trim();
+    final cleanDest = destinationSchool?.trim();
+    final cls =
+        state.classrooms.where((c) => c.id == source.classroomId).firstOrNull;
+    final ts = _nowIso();
+    final transferredEntity = source.copyWith(enrollmentStatus: 'Transferred');
+    final record = ExitedLearnerRecord(
+      id: learnerId,
+      learner: transferredEntity,
+      exitType: 'transferred',
+      exitYear: cleanYear,
+      exitedAt: ts,
+      exitedBy: _actorName,
+      exitedByUid: _actorId,
+      exitReason: cleanReason,
+      destinationSchool:
+          cleanDest != null && cleanDest.isNotEmpty ? cleanDest : null,
+      fromGrade: cls?.gradeLevel,
+      previousClassroomName: cls?.name,
+    );
+    final lock = UniquenessRegistry.learnerAdmSpec(
+      transferredEntity,
+      archived: true,
+      classrooms: state.classrooms,
+    );
+
+    state = state.copyWith(
+      learners: state.learners.where((l) => l.id != learnerId).toList(),
+      transferredLearners: [
+        record,
+        ...state.transferredLearners.where((t) => t.id != learnerId),
+      ],
+      graduatedLearners:
+          state.graduatedLearners.where((g) => g.id != learnerId).toList(),
+    );
+
+    await _writeFirestore((db) {
+      final batch = db.batch();
+      _touchYearDoc(batch, db, 'transferred', cleanYear);
+      batch.set(
+        db
+            .collection('transferred')
+            .doc(cleanYear)
+            .collection('students')
+            .doc(learnerId),
+        record.toMap(),
+      );
+      if (active != null) {
+        batch.delete(db.collection('learners').doc(learnerId));
+      }
+      if (exited != null && exited.isGraduated) {
+        batch.delete(
+          db
+              .collection('graduated')
+              .doc(exited.exitYear)
+              .collection('students')
+              .doc(learnerId),
+        );
+      } else if (exited != null &&
+          exited.isTransferred &&
+          exited.exitYear != cleanYear) {
+        batch.delete(
+          db
+              .collection('transferred')
+              .doc(exited.exitYear)
+              .collection('students')
+              .doc(learnerId),
+        );
+      }
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
+      return batch.commit();
+    });
+
+    final destSuffix = cleanDest != null && cleanDest.isNotEmpty
+        ? ' · Destination: $cleanDest'
+        : '';
+    await _recordAudit(
+      action: 'transferred',
+      entityType: 'learner',
+      entityId: learnerId,
+      targetLabel: transferredEntity.name,
+      detail:
+          'Moved ${transferredEntity.admissionNo} to transferred/$cleanYear/students$destSuffix · Reason: $cleanReason',
+      academicYear: cleanYear,
+      classroomId: transferredEntity.classroomId,
+      learnerId: learnerId,
+    );
+  }
+
+  /// Re-enrolls a graduated or transferred learner back into active `learners`.
+  Future<UniqueConflict?> restoreExitedLearnerToActive({
+    required String learnerId,
+    String? targetClassroomId,
+    String enrollmentStatus = 'Active',
+  }) async {
+    final record = state.findExitedLearnerById(learnerId);
+    if (record == null) {
+      return null;
+    }
+
+    final conflict = UniquenessRegistry.checkLearnerAdm(
+      state,
+      record.learner.admissionNo,
+      ignoreLearnerId: learnerId,
+    );
+    if (conflict != null) {
+      return conflict;
+    }
+
+    final resolvedClassroomId =
+        (targetClassroomId != null &&
+                state.classrooms.any((c) => c.id == targetClassroomId))
+            ? targetClassroomId
+            : (state.classrooms.any((c) => c.id == record.learner.classroomId)
+                ? record.learner.classroomId
+                : (state.classrooms.firstOrNull?.id ??
+                    record.learner.classroomId));
+
+    final restored = record.learner.copyWith(
+      classroomId: resolvedClassroomId,
+      enrollmentStatus: LearnerEntity.isTerminalStatus(enrollmentStatus)
+          ? 'Active'
+          : enrollmentStatus,
+    );
+    final lock = UniquenessRegistry.learnerAdmSpec(
+      restored,
+      archived: false,
+      classrooms: state.classrooms,
+    );
+    final ts = _nowIso();
+
+    state = state.copyWith(
+      graduatedLearners:
+          state.graduatedLearners.where((g) => g.id != learnerId).toList(),
+      transferredLearners:
+          state.transferredLearners.where((t) => t.id != learnerId).toList(),
+      learners: [
+        restored,
+        ...state.learners.where((l) => l.id != learnerId),
+      ],
+    );
+
+    await _writeFirestore((db) {
+      final batch = db.batch();
+      batch.set(
+        db.collection('learners').doc(learnerId),
+        restored.toMap(),
+      );
+      batch.delete(
+        db
+            .collection(record.isGraduated ? 'graduated' : 'transferred')
+            .doc(record.exitYear)
+            .collection('students')
+            .doc(learnerId),
+      );
+      if (lock != null) {
+        batch.set(
+          db.collection('unique_keys').doc(lock.keyId),
+          lock.toFirestoreMap(updatedAt: ts, updatedBy: _actorName),
+        );
+      }
+      return batch.commit();
+    });
+
+    await _recordAudit(
+      action: 'restored',
+      entityType: 'learner',
+      entityId: learnerId,
+      targetLabel: restored.name,
+      detail:
+          'Re-enrolled ${restored.admissionNo} from ${record.exitType}/${record.exitYear}/students to active learners',
+      classroomId: restored.classroomId,
+      learnerId: learnerId,
+    );
+    return null;
+  }
+
   Future<UniqueConflict?> upsertSubject(SubjectEntity subject) async {
     final normalized = SubjectEntity(
       id: subject.id,
@@ -7209,7 +7954,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     for (final doc in snaps[3].docs) {
       final a = AssessmentEntryEntity.fromMap(doc.id, doc.data());
       final yr = a.effectiveAcademicYear;
-      final lrn = state.learners.where((l) => l.id == a.learnerId).firstOrNull;
+      final lrn = state.findAnyLearnerById(a.learnerId);
       final clsId = a.classroomId ?? lrn?.classroomId;
       final enriched = a.copyWith(
         academicYear: yr,

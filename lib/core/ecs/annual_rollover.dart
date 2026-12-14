@@ -31,6 +31,7 @@ class LearnerPromotionSnapshot {
     required this.fromGrade,
     required this.toGrade,
     this.graduated = false,
+    this.graduatedYear,
   });
 
   final String learnerId;
@@ -43,6 +44,7 @@ class LearnerPromotionSnapshot {
   final String fromGrade;
   final String toGrade;
   final bool graduated;
+  final String? graduatedYear;
 
   factory LearnerPromotionSnapshot.fromMap(Map<String, dynamic> map) {
     return LearnerPromotionSnapshot(
@@ -57,6 +59,7 @@ class LearnerPromotionSnapshot {
       fromGrade: map['fromGrade'] as String? ?? '',
       toGrade: map['toGrade'] as String? ?? '',
       graduated: map['graduated'] as bool? ?? false,
+      graduatedYear: map['graduatedYear'] as String?,
     );
   }
 
@@ -71,6 +74,7 @@ class LearnerPromotionSnapshot {
     'fromGrade': fromGrade,
     'toGrade': toGrade,
     'graduated': graduated,
+    if (graduatedYear != null) 'graduatedYear': graduatedYear,
   };
 }
 
@@ -217,15 +221,8 @@ class AnnualRolloverPlan {
 }
 
 class AnnualRolloverPlanner {
-  static bool isTerminalEnrollmentStatus(String raw) {
-    final clean = raw.trim().toLowerCase();
-    return clean == 'graduated' ||
-        clean == 'alumni' ||
-        clean == 'transferred' ||
-        clean == 'withdrawn' ||
-        clean == 'archived' ||
-        clean == 'inactive';
-  }
+  static bool isTerminalEnrollmentStatus(String raw) =>
+      LearnerEntity.isTerminalStatus(raw);
 
   static String suggestNextYear(String currentYear) {
     final parsed = int.tryParse(currentYear.trim());
@@ -356,6 +353,7 @@ class AnnualRolloverPlanner {
             fromGrade: currentGrade.label,
             toGrade: 'Graduated',
             graduated: true,
+            graduatedYear: fromYear,
           ),
         );
         continue;

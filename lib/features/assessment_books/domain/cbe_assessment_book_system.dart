@@ -109,7 +109,7 @@ class LearnerCbeReport {
 }
 
 LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) {
-  final learner = state.learners.where((l) => l.id == learnerId).firstOrNull;
+  final learner = state.findAnyLearnerById(learnerId);
   if (learner == null) {
     return null;
   }
@@ -290,8 +290,8 @@ List<SchemeSubstrandAuditItem> buildSchemeAssessmentAudit(
   String classroomId,
   String subjectId,
 ) {
-  final learners = state.learners
-      .where((l) => l.classroomId == classroomId && l.enrollmentStatus != 'Alumni')
+  final learners = state.activeLearners
+      .where((l) => l.classroomId == classroomId)
       .toList();
   final totalLearners = learners.length;
   final learnerIds = learners.map((l) => l.id).toSet();

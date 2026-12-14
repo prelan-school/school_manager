@@ -124,7 +124,7 @@ class AdminAiService {
     final baseline = buildDeterministicAdminBriefing(state);
 
     final pseudo = SnapshotPseudonymizer(
-      state.learners.map((l) => l.name),
+      state.activeLearners.map((l) => l.name),
       staffNames: state.teachers.map((t) => t.name),
     );
     final maskedSnapshot = pseudo.pseudonymize(snapshot);

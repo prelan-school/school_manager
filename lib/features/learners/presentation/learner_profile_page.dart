@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
+import '../../../core/ecs/academic_year.dart';
 import '../../../core/ecs/dynamic_field_factory.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
@@ -62,10 +63,12 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
     bool forceRefresh = false,
   }) async {
     final notifier = ref.read(schoolEcsProvider.notifier);
-    await notifier.ensureLearnersLoaded(forceRefresh: forceRefresh);
+    await Future.wait([
+      notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
+      notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
+    ]);
     final current = ref.read(schoolEcsProvider);
-    final learner =
-        current.learners.where((l) => l.id == learnerId).firstOrNull;
+    final learner = current.findAnyLearnerById(learnerId);
     final clsId = learner?.classroomId;
     await Future.wait([
       notifier.ensureSchemesLoaded(
@@ -93,18 +96,17 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
   }
 
   Future<void> _pickCustomDateRange(LearnerEntity learner) async {
+    final todayStr = LearnerLongitudinalSystem.dynamicToday();
+    final nowDate = DateTime.tryParse(todayStr) ?? DateTime.now();
     final initialStart =
         DateTime.tryParse(_customFrom ?? learner.registeredAt) ??
-            DateTime(2026, 9, 1);
-    final initialEnd = DateTime.tryParse(
-          _customTo ?? LearnerLongitudinalSystem.referenceToday,
-        ) ??
-        DateTime(2026, 11, 25);
+            DateTime(nowDate.year, 1, 1);
+    final initialEnd = DateTime.tryParse(_customTo ?? todayStr) ?? nowDate;
 
     final picked = await showDateRangePicker(
       context: context,
       firstDate: DateTime(2020, 1, 1),
-      lastDate: DateTime(2030, 12, 31),
+      lastDate: DateTime(nowDate.year + 4, 12, 31),
       initialDateRange: DateTimeRange(
         start: initialStart.isAfter(initialEnd) ? initialEnd : initialStart,
         end: initialEnd,
@@ -186,10 +188,28 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
     LearnerEntity learner,
     List<DynamicFieldDefinition> learnerFields,
     PortalRole role,
-    List<LocationEntity> locations,
-  ) async {
+    List<LocationEntity> locations, {
+    ExitedLearnerRecord? exitedRecord,
+    required String defaultExitYear,
+  }) async {
     final nameCtrl = TextEditingController(text: learner.name);
     var status = learner.enrollmentStatus;
+    final statusOptions = <String>[
+      'Active',
+      'Probation',
+      'Graduated',
+      'Transferred',
+      if (status == 'Alumni') 'Alumni',
+    ];
+    final exitYearCtrl = TextEditingController(
+      text: exitedRecord?.exitYear ?? defaultExitYear,
+    );
+    final exitReasonCtrl = TextEditingController(
+      text: exitedRecord?.exitReason ?? '',
+    );
+    final destSchoolCtrl = TextEditingController(
+      text: exitedRecord?.destinationSchool ?? '',
+    );
     String? selectedLocationId = locations.any((l) => l.id == learner.locationId)
         ? learner.locationId
         : null;
@@ -205,6 +225,8 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final p = ctx.schola;
+          final isExitedStatus = LearnerEntity.isTerminalStatus(status);
+          final isTransferStatus = LearnerEntity.isTransferredStatus(status);
           return AlertDialog(
             title: const Text('Edit Learner Profile & Fields'),
             content: ConstrainedBox(
@@ -223,12 +245,14 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       key: ValueKey(('dd_23', status)),
-                      initialValue: status,
+                      initialValue: statusOptions.contains(status)
+                          ? status
+                          : 'Active',
                       isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'Enrollment Status',
                       ),
-                      items: const ['Active', 'Probation', 'Alumni']
+                      items: statusOptions
                           .map(
                             (s) => DropdownMenuItem(
                               value: s,
@@ -242,6 +266,62 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                               if (v != null) setModalState(() => status = v);
                             },
                     ),
+                    if (isExitedStatus) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: p.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              isTransferStatus
+                                  ? 'Moves learner to transferred/{year}/students'
+                                  : 'Moves learner to graduated/{year}/students',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: exitYearCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Cohort Year *',
+                                hintText: 'e.g. 2026',
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: exitReasonCtrl,
+                              decoration: InputDecoration(
+                                labelText: isTransferStatus
+                                    ? 'Transfer Reason *'
+                                    : 'Graduation Note / Reason',
+                                hintText: isTransferStatus
+                                    ? 'e.g. Family relocation'
+                                    : 'e.g. Completed Grade 12',
+                              ),
+                            ),
+                            if (isTransferStatus) ...[
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: destSchoolCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Destination School',
+                                  hintText: 'Optional receiving school name',
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                     if (locations.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String?>(
@@ -349,6 +429,21 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                           );
                           return;
                         }
+                        if (isExitedStatus &&
+                            !isValidAcademicYearId(exitYearCtrl.text.trim())) {
+                          setModalState(
+                            () => error =
+                                'Enter a valid 4-digit Cohort Year (2000 to 2099).',
+                          );
+                          return;
+                        }
+                        if (isTransferStatus &&
+                            exitReasonCtrl.text.trim().isEmpty) {
+                          setModalState(
+                            () => error = 'Enter a transfer reason.',
+                          );
+                          return;
+                        }
                         setModalState(() {
                           error = null;
                           isSubmitting = true;
@@ -366,6 +461,15 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                                 customFields: customValues,
                                 locationId: selectedLocationId,
                                 clearLocation: selectedLocationId == null,
+                                exitYear: isExitedStatus
+                                    ? exitYearCtrl.text.trim()
+                                    : null,
+                                exitReason: isExitedStatus
+                                    ? exitReasonCtrl.text.trim()
+                                    : null,
+                                destinationSchool: isTransferStatus
+                                    ? destSchoolCtrl.text.trim()
+                                    : null,
                               );
                           if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
                           if (mounted) {
@@ -590,6 +694,7 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
       );
     }
 
+    final exitedRecord = ecs.findExitedLearnerById(report.learner.id);
     final classroom = ecs.classrooms
         .where((c) => c.id == report.learner.classroomId)
         .firstOrNull;
@@ -667,7 +772,7 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '${report.learner.admissionNo} · ${classroom?.name ?? ''}${location != null ? ' · ${location.name}' : ''} · Class Teacher: ${classTeacher?.name ?? 'Unassigned'} · Reg ${report.learner.registeredAt}',
+                                '${report.learner.admissionNo} · ${classroom?.name ?? exitedRecord?.previousClassroomName ?? ''}${location != null ? ' · ${location.name}' : ''} · Class Teacher: ${classTeacher?.name ?? 'Unassigned'} · Reg ${report.learner.registeredAt}',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: p.textMuted,
@@ -682,7 +787,87 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                                   color: p.textPrimary,
                                 ),
                               ),
-                              if (role == PortalRole.admin && classroom != null)
+                              if (exitedRecord != null) ...[
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    ScholaBadge(
+                                      label: exitedRecord.isGraduated
+                                          ? 'Graduated · Class of ${exitedRecord.exitYear}'
+                                          : 'Transferred · ${exitedRecord.exitYear}',
+                                      foreground: exitedRecord.isGraduated
+                                          ? p.primary
+                                          : p.indigo,
+                                      background: exitedRecord.isGraduated
+                                          ? p.primarySoftBg
+                                          : p.indigoSoftBg,
+                                      borderColor: exitedRecord.isGraduated
+                                          ? p.primarySoftBorder
+                                          : p.indigoSoftBorder,
+                                      icon: exitedRecord.isGraduated
+                                          ? Icons.workspace_premium_outlined
+                                          : Icons.swap_horiz_outlined,
+                                    ),
+                                    if (exitedRecord.destinationSchool != null)
+                                      Text(
+                                        'Destination: ${exitedRecord.destinationSchool}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: p.textSecondary,
+                                        ),
+                                      ),
+                                    Text(
+                                      exitedRecord.exitReason,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: p.textMuted,
+                                      ),
+                                    ),
+                                    if (role == PortalRole.admin)
+                                      OutlinedButton.icon(
+                                        onPressed: isBusy
+                                            ? null
+                                            : () => runLockedAction(() async {
+                                                final conflict = await ref
+                                                    .read(
+                                                      schoolEcsProvider
+                                                          .notifier,
+                                                    )
+                                                    .restoreExitedLearnerToActive(
+                                                      learnerId:
+                                                          exitedRecord.id,
+                                                    );
+                                                if (!context.mounted) return;
+                                                if (conflict != null) {
+                                                  showActionSnackBar(
+                                                    context,
+                                                    kind: ActionFeedbackKind
+                                                        .warning,
+                                                    message: conflict.message,
+                                                  );
+                                                  return;
+                                                }
+                                                showActionSnackBar(
+                                                  context,
+                                                  kind: ActionFeedbackKind
+                                                      .success,
+                                                  message:
+                                                      '${report.learner.name} re-enrolled to active learners.',
+                                                );
+                                              }),
+                                        icon: const Icon(
+                                          Icons.restore_outlined,
+                                          size: 15,
+                                        ),
+                                        label: const Text('Re-enroll to Active'),
+                                      ),
+                                  ],
+                                ),
+                              ] else if (role == PortalRole.admin &&
+                                  classroom != null)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 6),
                                   child: InkWell(
@@ -735,6 +920,8 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                             learnerFields.where((f) => !f.archived).toList(),
                             role,
                             ecs.locations,
+                            exitedRecord: exitedRecord,
+                            defaultExitYear: ecs.activeAcademicYear,
                           ),
                           icon: const Icon(Icons.edit_outlined, size: 16),
                           label: const Text('Edit Learner Fields'),

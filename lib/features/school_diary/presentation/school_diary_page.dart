@@ -44,6 +44,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
         classroomId: cleanClass,
         forceRefresh: forceRefresh,
       ),
+      notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
       notifier.ensureSchemesLoaded(
         classroomId: cleanClass,
         forceRefresh: forceRefresh,
@@ -264,8 +265,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
           )
         else
           ...filtered.map((entry) {
-            final learner =
-                ecs.learners.where((l) => l.id == entry.learnerId).firstOrNull;
+            final learner = ecs.findAnyLearnerById(entry.learnerId);
             final teacher =
                 ecs.teachers.where((t) => t.id == entry.teacherId).firstOrNull;
             final classroom =

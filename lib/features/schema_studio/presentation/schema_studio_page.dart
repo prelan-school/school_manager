@@ -282,7 +282,13 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      ...ecs.learners.map(
+                      ...[
+                        ...ecs.activeLearners,
+                        for (final id in linkedIds)
+                          if (ecs.findExitedLearnerById(id) != null &&
+                              !ecs.activeLearners.any((l) => l.id == id))
+                            ecs.findExitedLearnerById(id)!.learner,
+                      ].map(
                         (l) => CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
                           dense: true,
@@ -1352,12 +1358,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   return users.map((u) {
                     final childNames = u.linkedLearnerIds
                         .map(
-                          (id) =>
-                              ecs.learners
-                                  .where((l) => l.id == id)
-                                  .firstOrNull
-                                  ?.name ??
-                              id,
+                          (id) => ecs.findAnyLearnerById(id)?.name ?? id,
                         )
                         .join(', ');
                     return Padding(

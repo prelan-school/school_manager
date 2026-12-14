@@ -171,7 +171,7 @@ Map<String, dynamic> buildAdminInsightSnapshot(
       SyllabusCoverageSystem.computeClassroomMatrix(state);
 
   String learnerName(String id) =>
-      state.learners.where((l) => l.id == id).firstOrNull?.name ?? id;
+      state.findAnyLearnerById(id)?.name ?? id;
   String subjectName(String id) =>
       state.subjects.where((s) => s.id == id).firstOrNull?.name ?? id;
   String teacherName(String? id) {
@@ -190,7 +190,7 @@ Map<String, dynamic> buildAdminInsightSnapshot(
   final eventList = state.activeYearSchoolEvents;
 
   final earlyWarnings = detectEarlyWarnings(
-    learners: state.learners,
+    learners: state.activeLearners,
     assessments: assessmentList,
     attendanceRecords: attendanceList,
     asOf: todayStr,
@@ -313,7 +313,7 @@ Map<String, dynamic> buildAdminInsightSnapshot(
     'academicYear': activeYear,
     'today': todayStr,
     'counts': {
-      'learners': state.learners.length,
+      'learners': state.activeLearners.length,
       'classrooms': state.classrooms.length,
       'teachers': state.teachers.length,
       'strands': strandList.length,
@@ -415,7 +415,7 @@ int _computeHealthScore(SchoolEcsState state, DateTime current) {
   final substrands = SyllabusCoverageSystem.computeSubstrandCoverage(state);
 
   final earlyWarnings = detectEarlyWarnings(
-    learners: state.learners,
+    learners: state.activeLearners,
     assessments: assessmentList,
     attendanceRecords: attendanceList,
     asOf: todayStr,
@@ -478,7 +478,7 @@ AdminBriefingReport buildDeterministicAdminBriefing(
 
   // 1. Early-warning learners (multi-signal risk: low mastery, score drops, repeated absences)
   final earlyWarnings = detectEarlyWarnings(
-    learners: state.learners,
+    learners: state.activeLearners,
     assessments: assessmentList,
     attendanceRecords: attendanceList,
     asOf: todayStr,
@@ -702,11 +702,7 @@ AdminBriefingReport buildDeterministicAdminBriefing(
     final sortedStrong = [...strongAssessments]
       ..sort((a, b) => b.scorePercent.compareTo(a.scorePercent));
     final top = sortedStrong.first;
-    final topName = state.learners
-            .where((l) => l.id == top.learnerId)
-            .firstOrNull
-            ?.name ??
-        top.learnerId;
+    final topName = state.findAnyLearnerById(top.learnerId)?.name ?? top.learnerId;
     highlights.add(
       AdminPositiveHighlight(
         area: 'Learner Mastery',
@@ -764,7 +760,7 @@ AdminBriefingReport buildDeterministicAdminBriefing(
     schoolHealthScore: healthScore,
     prioritySummary: 'Top Priority: $topFocus',
     executiveOverview:
-        'Academic Year $activeYear tracks ${state.learners.length} learners across ${state.classrooms.length} classrooms and ${state.teachers.length} educators. $taughtCount of $totalLessons lesson plans are taught, with ${earlyWarnings.length} early-warning learner flag${earlyWarnings.length == 1 ? '' : 's'} and ${pendingDiaries.length} pending parent diary sign-off${pendingDiaries.length == 1 ? '' : 's'}.',
+        'Academic Year $activeYear tracks ${state.activeLearners.length} enrolled learners across ${state.classrooms.length} classrooms and ${state.teachers.length} educators. $taughtCount of $totalLessons lesson plans are taught, with ${earlyWarnings.length} early-warning learner flag${earlyWarnings.length == 1 ? '' : 's'} and ${pendingDiaries.length} pending parent diary sign-off${pendingDiaries.length == 1 ? '' : 's'}.',
     urgentAlerts: alerts,
     positiveHighlights: highlights,
     generatedAt: current.toIso8601String(),

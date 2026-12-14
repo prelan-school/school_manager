@@ -69,10 +69,12 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
     );
 
     final learners = role == PortalRole.parent
-        ? ecs.learners
-            .where((l) => user?.linkedLearnerIds.contains(l.id) ?? false)
-            .toList()
-        : ecs.learners
+        ? [
+            for (final id in user?.linkedLearnerIds ?? const <String>[])
+              if (ecs.findAnyLearnerById(id) != null)
+                ecs.findAnyLearnerById(id)!,
+          ]
+        : ecs.activeLearners
             .where((l) => l.classroomId == effectiveClassroomId)
             .toList();
 

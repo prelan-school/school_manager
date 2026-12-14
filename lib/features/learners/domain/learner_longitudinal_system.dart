@@ -34,8 +34,23 @@ class LearnerLongitudinalReport {
 class LearnerLongitudinalSystem {
   const LearnerLongitudinalSystem._();
 
-  static const String currentTermStart = '2026-09-01';
-  static const String referenceToday = '2026-11-25';
+  static String _fmtDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  static String dynamicToday([DateTime? now]) => _fmtDate(now ?? DateTime.now());
+
+  static String dynamicTermStart({
+    DateTime? now,
+    String? activeAcademicYear,
+  }) {
+    final ref = now ?? DateTime.now();
+    final activeYr = int.tryParse((activeAcademicYear ?? '').trim());
+    if (activeYr != null && activeYr != ref.year) {
+      return '${activeYr.toString().padLeft(4, '0')}-01-01';
+    }
+    final termMonth = ref.month >= 9 ? 9 : (ref.month >= 5 ? 5 : 1);
+    return _fmtDate(DateTime(ref.year, termMonth, 1));
+  }
 
   static List<PageWidgetDefinition> getWidgetsForRole(
     SchoolEcsState state,
@@ -50,24 +65,56 @@ class LearnerLongitudinalSystem {
 
   static ({String from, String to}) resolveTimeframeBounds(
     LearnerEntity learner,
-    LearnerTimeframe timeframe,
-  ) {
+    LearnerTimeframe timeframe, {
+    String? activeAcademicYear,
+    String? latestRecordDate,
+    DateTime? now,
+  }) {
+    final today = dynamicToday(now);
+    final refNow = now ?? DateTime.now();
+    final parsedYear = int.tryParse((activeAcademicYear ?? '').trim());
+    final activeYearEnd =
+        parsedYear != null ? '${parsedYear.toString().padLeft(4, '0')}-12-31' : today;
+
+    var openUpper = today;
+    if (activeYearEnd.compareTo(openUpper) > 0) {
+      openUpper = activeYearEnd;
+    }
+    if (latestRecordDate != null &&
+        latestRecordDate.isNotEmpty &&
+        latestRecordDate.compareTo(openUpper) > 0) {
+      openUpper = latestRecordDate;
+    }
+    if (learner.registeredAt.compareTo(openUpper) > 0) {
+      openUpper = learner.registeredAt;
+    }
+
     switch (timeframe.preset) {
       case TimeframePreset.sinceRegistration:
-        return (from: learner.registeredAt, to: referenceToday);
+        return (from: learner.registeredAt, to: openUpper);
       case TimeframePreset.thisTerm:
+        final termStart = dynamicTermStart(
+          now: refNow,
+          activeAcademicYear: activeAcademicYear,
+        );
+        final termUpper = (parsedYear != null && parsedYear != refNow.year)
+            ? activeYearEnd
+            : openUpper;
+        final from = learner.registeredAt.compareTo(termStart) > 0 &&
+                learner.registeredAt.compareTo(termUpper) <= 0
+            ? learner.registeredAt
+            : termStart;
         return (
-          from: learner.registeredAt.compareTo(currentTermStart) > 0
-              ? learner.registeredAt
-              : currentTermStart,
-          to: referenceToday,
+          from: from.compareTo(termUpper) > 0 ? termUpper : from,
+          to: termUpper,
         );
       case TimeframePreset.last30Days:
-        return (from: '2026-10-26', to: referenceToday);
+        final start30 = _fmtDate(refNow.subtract(const Duration(days: 30)));
+        return (from: start30, to: today);
       case TimeframePreset.custom:
         return (
           from: timeframe.fromDate ?? learner.registeredAt,
-          to: timeframe.toDate ?? referenceToday,
+          to: timeframe.toDate ?? openUpper,
         );
     }
   }
@@ -78,12 +125,35 @@ class LearnerLongitudinalSystem {
     PortalRole role,
     LearnerTimeframe timeframe,
   ) {
-    final idx = state.learners.indexWhere((l) => l.id == learnerId);
-    if (idx < 0) {
+    final learner = state.findAnyLearnerById(learnerId);
+    if (learner == null) {
       return null;
     }
-    final learner = state.learners[idx];
-    final bounds = resolveTimeframeBounds(learner, timeframe);
+
+    String? latestRecordDate;
+    void trackDate(String date) {
+      if (date.trim().isEmpty) return;
+      if (latestRecordDate == null || date.compareTo(latestRecordDate!) > 0) {
+        latestRecordDate = date;
+      }
+    }
+
+    for (final d in state.diaryEntries) {
+      if (d.learnerId == learnerId) trackDate(d.date);
+    }
+    for (final a in state.assessments) {
+      if (a.learnerId == learnerId) trackDate(a.date);
+    }
+    for (final r in state.attendanceRecords) {
+      if (r.learnerId == learnerId) trackDate(r.date);
+    }
+
+    final bounds = resolveTimeframeBounds(
+      learner,
+      timeframe,
+      activeAcademicYear: state.activeAcademicYear,
+      latestRecordDate: latestRecordDate,
+    );
 
     bool inWindow(String date) =>
         date.compareTo(bounds.from) >= 0 && date.compareTo(bounds.to) <= 0;

@@ -450,7 +450,8 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
       UploadColumnSpec(
         header: 'status',
         requiredInUpload: false,
-        acceptedValues: 'Active, Transferred, or Alumni. Defaults to Active.',
+        acceptedValues:
+            'Active, Probation, Graduated, or Transferred. Defaults to Active.',
         aliases: ['enrollment_status'],
       ),
     ],
@@ -586,8 +587,7 @@ _FilteredReferenceData _collectReferenceData(
   final teachers = [...state.teachers]
     ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-  final learners = state.learners.where((l) {
-    if (l.enrollmentStatus == 'Alumni') return false;
+  final learners = state.activeLearners.where((l) {
     if (selectedClass != null && l.classroomId != selectedClass.id) {
       return false;
     }
