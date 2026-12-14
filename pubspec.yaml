@@ -24,6 +24,7 @@ dependencies:
   cupertino_icons:
   lottie: ^3.3.1
   firebase_ai: ^2.3.0
+  firebase_app_check: ^0.3.2+10
 
   cupertino_ui: any
   firebase_app_check: ^0.3.2+10

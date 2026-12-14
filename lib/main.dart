@@ -1,15 +1,20 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'app/app_theme.dart';
 import 'app/router.dart';
+import 'core/services/admin_ai_service.dart';
 import 'core/widgets/blocking_lottie_overlay.dart';
 import 'features/auth/data/firebase_auth_repository.dart';
 import 'firebase_options.dart';
+
+const String _recaptchaSiteKey = String.fromEnvironment('RECAPTCHA_SITE_KEY');
 
 bool _isValidOptions(FirebaseOptions options) {
   return options.apiKey.trim().isNotEmpty &&
@@ -99,6 +104,36 @@ Future<void> main() async {
       );
     } catch (_) {
       // Ignore IndexedDB persistence errors in multi-tab/incognito browsers so Auth stays active.
+    }
+
+    final isLocalWeb =
+        kIsWeb &&
+        (kDebugMode ||
+            Uri.base.host == 'localhost' ||
+            Uri.base.host == '127.0.0.1');
+    if (!kIsWeb || _recaptchaSiteKey.isNotEmpty || isLocalWeb) {
+      try {
+        await FirebaseAppCheck.instance.activate(
+          webProvider: ReCaptchaV3Provider(
+            _recaptchaSiteKey.isNotEmpty
+                ? _recaptchaSiteKey
+                : 'debug-recaptcha-placeholder',
+          ),
+          androidProvider: kDebugMode
+              ? AndroidProvider.debug
+              : AndroidProvider.playIntegrity,
+        );
+        AdminAiService.setAppCheckActivated(true);
+        // Trigger initial token fetch so localhost debug token UUID logs in DevTools immediately.
+        unawaited(
+          FirebaseAppCheck.instance.getToken(false).then<String?>(
+            (v) => v,
+            onError: (Object error, StackTrace stackTrace) => null,
+          ),
+        );
+      } catch (_) {
+        // Keep app startup resilient if App Check cannot activate in restricted browsers.
+      }
     }
   }
 
