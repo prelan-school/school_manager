@@ -16,7 +16,7 @@ final adminAiBriefingCacheProvider =
 class AdminAiService {
   const AdminAiService._();
 
-  static const String _modelName = 'gemini-2.5-flash';
+  static const String _modelName = 'gemini-3.5-flash-lite';
   static bool _appCheckActivated = false;
 
   static void setAppCheckActivated(bool active) {
