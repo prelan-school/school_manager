@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/academic_year.dart';
-import '../../../core/ecs/annual_rollover.dart';
 import '../../../core/ecs/archived_record.dart';
 import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
@@ -34,6 +33,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       0; // 0: Checklist, 1: Subjects, 2: Classrooms, 3: Teachers, 4: Learners, 5: Archive Vault
   bool _showAllStaticGrades = true;
   SchoolIntegrityReport? _lastIntegrityReport;
+  String _learnerCohort = 'enrolled';
+  String _exitedYearFilter = 'ALL';
 
   @override
   void initState() {
@@ -48,6 +49,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     await Future.wait([
       notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
       notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
+      notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
       notifier.ensureArchivesLoaded(forceRefresh: forceRefresh),
       notifier.ensureAnnualRolloversLoaded(forceRefresh: forceRefresh),
     ]);
@@ -69,7 +71,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     final hasSubjects = ecsState.subjects.isNotEmpty;
     final hasClassrooms = ecsState.classrooms.isNotEmpty;
     final hasTeachers = ecsState.teachers.isNotEmpty;
-    final hasLearners = ecsState.learners.isNotEmpty;
+    final hasLearners = ecsState.activeLearners.isNotEmpty;
     final hasLocations = ecsState.locations.isNotEmpty;
 
     final completedSteps = [
@@ -182,7 +184,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 ),
                 ScholaSegmentOption(
                   value: 4,
-                  label: 'Learners (${ecsState.learners.length})',
+                  label: 'Learners (${ecsState.activeLearners.length})',
                   icon: Icons.groups_outlined,
                 ),
                 ScholaSegmentOption(
@@ -262,7 +264,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           stepNumber: 4,
           title: 'Learner Enrollment & Parent Linking',
           subtitle: 'Add learners one by one or import in bulk via CSV format.',
-          isDone: ecs.learners.isNotEmpty,
+          isDone: ecs.activeLearners.isNotEmpty,
           actionLabel: 'Manage Learners',
           onTap: () => setState(() => _activeTab = 4),
         ),
@@ -333,8 +335,9 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         ? 'Clean · ${report.expectedLocks.length} Locks'
                         : '${report.duplicateGroups.length} Duplicate Group(s)',
                     foreground: report.isClean ? p.success : p.warning,
-                    background:
-                        report.isClean ? p.successSoftBg : p.warningSoftBg,
+                    background: report.isClean
+                        ? p.successSoftBg
+                        : p.warningSoftBg,
                   ),
                   FilledButton.icon(
                     onPressed: isBusy
@@ -343,6 +346,9 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                             await Future.wait([
                               notifier.ensureCatalogLoaded(forceRefresh: true),
                               notifier.ensureLearnersLoaded(forceRefresh: true),
+                              notifier.ensureExitedLearnersLoaded(
+                                forceRefresh: true,
+                              ),
                               notifier.ensureArchivesLoaded(forceRefresh: true),
                               notifier.ensureSchemesLoaded(
                                 academicYear: ecs.activeAcademicYear,
@@ -353,8 +359,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                 forceRefresh: true,
                               ),
                             ]);
-                            final syncedReport =
-                                await notifier.syncWorkspaceUniquenessLocks(
+                            final syncedReport = await notifier
+                                .syncWorkspaceUniquenessLocks(
                                   writeLocksToFirestore: true,
                                 );
                             if (!mounted) return;
@@ -456,10 +462,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                       const SizedBox(height: 4),
                       Text(
                         'Conflicting records: ${group.recordLabels.join('  |  ')}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: p.textSecondary,
-                        ),
+                        style: TextStyle(fontSize: 12, color: p.textSecondary),
                       ),
                     ],
                   ),
@@ -492,10 +495,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: 11, color: p.textMuted),
-          ),
+          Text(label, style: TextStyle(fontSize: 11, color: p.textMuted)),
           const SizedBox(height: 2),
           Text(
             value,
@@ -512,20 +512,20 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   }
 
   String _integrityEntityLabel(String entityType) => switch (entityType) {
-        'learner' => 'Learner ADM',
-        'subject' => 'Subject Code',
-        'learning_resource' => 'Learning Resource',
-        'assessment_method' => 'Assessment Method',
-        'teacher' => 'Staff Email',
-        'classroom' => 'Classroom Stream',
-        'location' => 'Catchment Zone',
-        'schedule_day' => 'Schedule Day',
-        'scheme_strand' => 'Scheme Strand',
-        'scheme_substrand' => 'Scheme Substrand',
-        'lesson_plan' => 'Lesson Plan',
-        'component_schema' => 'Custom Schema Field',
-        _ => entityType,
-      };
+    'learner' => 'Learner ADM',
+    'subject' => 'Subject Code',
+    'learning_resource' => 'Learning Resource',
+    'assessment_method' => 'Assessment Method',
+    'teacher' => 'Staff Email',
+    'classroom' => 'Classroom Stream',
+    'location' => 'Catchment Zone',
+    'schedule_day' => 'Schedule Day',
+    'scheme_strand' => 'Scheme Strand',
+    'scheme_substrand' => 'Scheme Substrand',
+    'lesson_plan' => 'Lesson Plan',
+    'component_schema' => 'Custom Schema Field',
+    _ => entityType,
+  };
 
   Widget _checkStep({
     required BuildContext context,
@@ -1149,6 +1149,13 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     SchoolEcsNotifier notifier,
   ) {
     final p = context.schola;
+    final activeLearners = ecs.activeLearners;
+    final exitedList = _learnerCohort == 'graduated'
+        ? ecs.graduatedLearnersForYear(_exitedYearFilter)
+        : _learnerCohort == 'transferred'
+        ? ecs.transferredLearnersForYear(_exitedYearFilter)
+        : const <ExitedLearnerRecord>[];
+
     return ScholaCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1159,13 +1166,22 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
             spacing: 12,
             runSpacing: 8,
             children: [
-              Text(
-                'Learners Directory',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: p.textPrimary,
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Learners Directory',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    'Enrolled learners persist globally across academic years. Graduated and transferred cohorts are stored by exit year.',
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  ),
+                ],
               ),
               Wrap(
                 spacing: 8,
@@ -1220,10 +1236,77 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
             ],
           ),
           const SizedBox(height: 12),
-          if (ecs.learners.isEmpty)
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: ScholaSegmentedSwitch<String>(
+                  compact: true,
+                  selected: _learnerCohort,
+                  onChanged: (next) => setState(() => _learnerCohort = next),
+                  options: [
+                    ScholaSegmentOption(
+                      value: 'enrolled',
+                      label: 'Enrolled (${activeLearners.length})',
+                      icon: Icons.school_outlined,
+                    ),
+                    ScholaSegmentOption(
+                      value: 'graduated',
+                      label: 'Graduated (${ecs.graduatedLearners.length})',
+                      icon: Icons.workspace_premium_outlined,
+                    ),
+                    ScholaSegmentOption(
+                      value: 'transferred',
+                      label: 'Transferred (${ecs.transferredLearners.length})',
+                      icon: Icons.swap_horiz_outlined,
+                    ),
+                  ],
+                ),
+              ),
+              if (_learnerCohort != 'enrolled')
+                SizedBox(
+                  width: 170,
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey((
+                      'setup_exit_yr',
+                      _exitedYearFilter,
+                      ecs.exitedYears.length,
+                    )),
+                    initialValue:
+                        _exitedYearFilter == 'ALL' ||
+                            ecs.exitedYears.contains(_exitedYearFilter)
+                        ? _exitedYearFilter
+                        : 'ALL',
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Cohort Year'),
+                    items: [
+                      const DropdownMenuItem(
+                        value: 'ALL',
+                        child: Text('All Years'),
+                      ),
+                      ...ecs.exitedYears.map(
+                        (y) =>
+                            DropdownMenuItem(value: y, child: Text('Year $y')),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) {
+                        setState(() => _exitedYearFilter = v);
+                      }
+                    },
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_learnerCohort == 'enrolled' && activeLearners.isEmpty)
             ScholaEmptyState(
               icon: Icons.groups_outlined,
-              title: 'No learners enrolled yet',
+              title: 'No learners currently enrolled',
               message:
                   'Download the Excel CSV template or enroll learners individually.',
               action: Wrap(
@@ -1268,8 +1351,116 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 ],
               ),
             )
+          else if (_learnerCohort != 'enrolled' && exitedList.isEmpty)
+            ScholaEmptyState(
+              icon: _learnerCohort == 'graduated'
+                  ? Icons.workspace_premium_outlined
+                  : Icons.swap_horiz_outlined,
+              title: _learnerCohort == 'graduated'
+                  ? 'No graduated learners found'
+                  : 'No transferred learners found',
+              message: _exitedYearFilter == 'ALL'
+                  ? 'Learners moved via Annual Rollover graduation or manual status transfer appear here by cohort year.'
+                  : 'No learners found in $_learnerCohort for $_exitedYearFilter.',
+            )
+          else if (_learnerCohort != 'enrolled')
+            ...exitedList.map((rec) {
+              final learner = rec.learner;
+              final cls = ecs.classrooms
+                  .where((c) => c.id == learner.classroomId)
+                  .firstOrNull;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ScholaCard(
+                  padding: const EdgeInsets.all(12),
+                  radius: 10,
+                  color: p.surfaceSubtle,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  learner.name,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                ScholaBadge(
+                                  label: learner.admissionNo,
+                                  foreground: p.textSecondary,
+                                  background: p.surfaceMuted,
+                                ),
+                                ScholaBadge(
+                                  label: rec.isGraduated
+                                      ? 'Class of ${rec.exitYear}'
+                                      : 'Transferred ${rec.exitYear}',
+                                  foreground: rec.isGraduated
+                                      ? p.primary
+                                      : p.indigo,
+                                  background: rec.isGraduated
+                                      ? p.primarySoftBg
+                                      : p.indigoSoftBg,
+                                  borderColor: rec.isGraduated
+                                      ? p.primarySoftBorder
+                                      : p.indigoSoftBorder,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Last Class: ${rec.previousClassroomName ?? cls?.name ?? learner.classroomId}${rec.destinationSchool != null ? ' · To: ${rec.destinationSchool}' : ''} · Reason: ${rec.exitReason}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: p.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: isBusy
+                            ? null
+                            : () => runLockedAction(() async {
+                                final conflict = await notifier
+                                    .restoreExitedLearnerToActive(
+                                      learnerId: rec.id,
+                                    );
+                                if (!context.mounted) return;
+                                if (conflict != null) {
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.warning,
+                                    message: conflict.message,
+                                  );
+                                  return;
+                                }
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.success,
+                                  message:
+                                      '${learner.name} re-enrolled to active learners.',
+                                );
+                              }),
+                        icon: const Icon(Icons.restore_outlined, size: 16),
+                        label: const Text('Re-enroll'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            })
           else
-            ...ecs.learners.map((learner) {
+            ...activeLearners.map((learner) {
               final cls = ecs.classrooms
                   .where((c) => c.id == learner.classroomId)
                   .firstOrNull;
@@ -1331,10 +1522,27 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                       ),
                       IconButton(
                         icon: Icon(
+                          Icons.swap_horiz_outlined,
+                          size: 18,
+                          color: p.indigo,
+                        ),
+                        tooltip: 'Graduate or Transfer Learner',
+                        onPressed: isBusy
+                            ? null
+                            : () => _showExitLearnerDialog(
+                                context,
+                                ecs,
+                                notifier,
+                                learner,
+                              ),
+                      ),
+                      IconButton(
+                        icon: Icon(
                           Icons.edit_outlined,
                           size: 18,
                           color: p.textSecondary,
                         ),
+                        tooltip: 'Edit Learner',
                         onPressed: isBusy
                             ? null
                             : () => _showLearnerDialog(
@@ -1388,6 +1596,162 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               );
             }),
         ],
+      ),
+    );
+  }
+
+  Future<void> _showExitLearnerDialog(
+    BuildContext context,
+    SchoolEcsState ecs,
+    SchoolEcsNotifier notifier,
+    LearnerEntity learner,
+  ) async {
+    var exitType = 'graduated';
+    final yearCtrl = TextEditingController(text: ecs.activeAcademicYear);
+    final reasonCtrl = TextEditingController();
+    final destCtrl = TextEditingController();
+    String? error;
+    var isSubmitting = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (modalCtx, setModalState) {
+          final dp = modalCtx.schola;
+          return AlertDialog(
+            title: Text('Graduate or Transfer · ${learner.name}'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Moves ${learner.name} (${learner.admissionNo}) out of the active school roster into the year-partitioned cohort collection while preserving full CBE history.',
+                      style: TextStyle(fontSize: 12, color: dp.textSecondary),
+                    ),
+                    const SizedBox(height: 12),
+                    ScholaSegmentedSwitch<String>(
+                      compact: true,
+                      selected: exitType,
+                      onChanged: (v) => setModalState(() => exitType = v),
+                      options: const [
+                        ScholaSegmentOption(
+                          value: 'graduated',
+                          label: 'Graduated',
+                        ),
+                        ScholaSegmentOption(
+                          value: 'transferred',
+                          label: 'Transferred',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: yearCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Cohort Year *',
+                        hintText: 'e.g. 2026',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: reasonCtrl,
+                      decoration: InputDecoration(
+                        labelText: exitType == 'transferred'
+                            ? 'Transfer Reason *'
+                            : 'Graduation Note / Reason',
+                        hintText: exitType == 'transferred'
+                            ? 'e.g. Family relocation'
+                            : 'e.g. Completed terminal grade',
+                      ),
+                    ),
+                    if (exitType == 'transferred') ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: destCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Destination School',
+                          hintText: 'Optional receiving school name',
+                        ),
+                      ),
+                    ],
+                    if (error != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        error!,
+                        style: TextStyle(color: dp.danger, fontSize: 12),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        final yr = yearCtrl.text.trim();
+                        if (!isValidAcademicYearId(yr)) {
+                          setModalState(
+                            () => error =
+                                'Enter a valid 4-digit cohort year (2000 to 2099).',
+                          );
+                          return;
+                        }
+                        if (exitType == 'transferred' &&
+                            reasonCtrl.text.trim().isEmpty) {
+                          setModalState(
+                            () => error = 'Enter a transfer reason.',
+                          );
+                          return;
+                        }
+                        setModalState(() {
+                          isSubmitting = true;
+                          error = null;
+                        });
+                        if (exitType == 'graduated') {
+                          await notifier.graduateLearner(
+                            learnerId: learner.id,
+                            year: yr,
+                            reason: reasonCtrl.text.trim(),
+                          );
+                        } else {
+                          await notifier.transferLearner(
+                            learnerId: learner.id,
+                            year: yr,
+                            reason: reasonCtrl.text.trim(),
+                            destinationSchool: destCtrl.text.trim(),
+                          );
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          showActionSnackBar(
+                            context,
+                            kind: ActionFeedbackKind.success,
+                            message: exitType == 'graduated'
+                                ? '${learner.name} moved to graduated/$yr/students.'
+                                : '${learner.name} moved to transferred/$yr/students.',
+                          );
+                        }
+                      },
+                child: Text(
+                  isSubmitting
+                      ? 'Moving...'
+                      : (exitType == 'graduated'
+                            ? 'Mark Graduated'
+                            : 'Mark Transferred'),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1486,7 +1850,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     required String Function(T entity) labelOf,
     required String Function(T entity) subtitleOf,
     required Future<UniqueConflict?> Function(ArchivedRecord<T> record)
-        onRestore,
+    onRestore,
   }) {
     if (records.isEmpty) {
       return const SizedBox.shrink();
@@ -1591,13 +1955,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     final appliedRollovers = ecs.annualRollovers
         .where((r) => r.isApplied)
         .toList();
-    final eligibleLearners = ecs.learners
-        .where(
-          (l) => !AnnualRolloverPlanner.isTerminalEnrollmentStatus(
-            l.enrollmentStatus,
-          ),
-        )
-        .length;
+    final eligibleLearners = ecs.activeLearners.length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1757,199 +2115,205 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
         ),
         const SizedBox(height: 16),
         ScholaCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 8,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Academic Years & Chronological Partitions',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    'Each year isolates audits, schemes, lesson plans, diaries, assessments, registers, events, and timetable slots under year-grouped collections.',
-                    style: TextStyle(fontSize: 12, color: p.textMuted),
-                  ),
-                ],
-              ),
               Wrap(
-                spacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
                 runSpacing: 8,
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: isBusy
-                        ? null
-                        : () => runLockedAction(() async {
-                            final res = await notifier
-                                .migrateLegacyRecordsToYearGroups();
-                            if (!context.mounted) return;
-                            showActionSnackBar(
-                              context,
-                              kind: res.migratedCount > 0
-                                  ? ActionFeedbackKind.success
-                                  : ActionFeedbackKind.info,
-                              message: res.migratedCount > 0
-                                  ? 'Migrated ${res.migratedCount} legacy records into year partitions (${res.yearsTouched.join(", ")}).'
-                                  : 'All legacy records are already synced into year collections.',
-                            );
-                          }),
-                    icon: const Icon(Icons.sync_alt_outlined, size: 16),
-                    label: const Text('Sync Legacy Records'),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Academic Years & Chronological Partitions',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        'Each year isolates audits, schemes, lesson plans, diaries, assessments, registers, events, and timetable slots under year-grouped collections.',
+                        style: TextStyle(fontSize: 12, color: p.textMuted),
+                      ),
+                    ],
                   ),
-                  FilledButton.icon(
-                    onPressed: isBusy
-                        ? null
-                        : () =>
-                              _showAcademicYearDialog(context, notifier, null),
-                    icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Add Academic Year'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: isBusy
+                            ? null
+                            : () => runLockedAction(() async {
+                                final res = await notifier
+                                    .migrateLegacyRecordsToYearGroups();
+                                if (!context.mounted) return;
+                                showActionSnackBar(
+                                  context,
+                                  kind: res.migratedCount > 0
+                                      ? ActionFeedbackKind.success
+                                      : ActionFeedbackKind.info,
+                                  message: res.migratedCount > 0
+                                      ? 'Migrated ${res.migratedCount} legacy records into year partitions (${res.yearsTouched.join(", ")}).'
+                                      : 'All legacy records are already synced into year collections.',
+                                );
+                              }),
+                        icon: const Icon(Icons.sync_alt_outlined, size: 16),
+                        label: const Text('Sync Legacy Records'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: isBusy
+                            ? null
+                            : () => _showAcademicYearDialog(
+                                context,
+                                notifier,
+                                null,
+                              ),
+                        icon: const Icon(Icons.add, size: 16),
+                        label: const Text('Add Academic Year'),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          ...years.map((yr) {
-            final isViewing = yr.year == ecs.activeAcademicYear;
-            final statusColor = yr.status == AcademicYearStatus.active
-                ? p.success
-                : (yr.status == AcademicYearStatus.planned
-                      ? p.primary
-                      : p.textMuted);
-            final statusBg = yr.status == AcademicYearStatus.active
-                ? p.successSoftBg
-                : (yr.status == AcademicYearStatus.planned
-                      ? p.primarySoftBg
-                      : p.surfaceMuted);
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: ScholaCard(
-                padding: const EdgeInsets.all(14),
-                radius: 10,
-                color: isViewing ? p.primarySoftBg : p.surfaceSubtle,
-                borderColor: isViewing ? p.primarySoftBorder : p.border,
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              const SizedBox(height: 14),
+              ...years.map((yr) {
+                final isViewing = yr.year == ecs.activeAcademicYear;
+                final statusColor = yr.status == AcademicYearStatus.active
+                    ? p.success
+                    : (yr.status == AcademicYearStatus.planned
+                          ? p.primary
+                          : p.textMuted);
+                final statusBg = yr.status == AcademicYearStatus.active
+                    ? p.successSoftBg
+                    : (yr.status == AcademicYearStatus.planned
+                          ? p.primarySoftBg
+                          : p.surfaceMuted);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: ScholaCard(
+                    padding: const EdgeInsets.all(14),
+                    radius: 10,
+                    color: isViewing ? p.primarySoftBg : p.surfaceSubtle,
+                    borderColor: isViewing ? p.primarySoftBorder : p.border,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 8,
                       children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  yr.label,
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                ScholaBadge(
+                                  label: yr.status.label,
+                                  foreground: statusColor,
+                                  background: statusBg,
+                                ),
+                                if (isViewing)
+                                  ScholaBadge(
+                                    label: 'Currently Viewing',
+                                    foreground: p.primary,
+                                    background: p.surface,
+                                    borderColor: p.primarySoftBorder,
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
                             Text(
-                              yr.label,
+                              'Partition ID: ${yr.year} · Default Term: ${yr.activeTerm}${yr.updatedBy != null ? ' · Updated by ${yr.updatedBy}' : ''}',
                               style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w700,
-                                color: p.textPrimary,
+                                fontSize: 11.5,
+                                color: p.textMuted,
                               ),
                             ),
-                            ScholaBadge(
-                              label: yr.status.label,
-                              foreground: statusColor,
-                              background: statusBg,
-                            ),
-                            if (isViewing)
-                              ScholaBadge(
-                                label: 'Currently Viewing',
-                                foreground: p.primary,
-                                background: p.surface,
-                                borderColor: p.primarySoftBorder,
-                              ),
                           ],
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Partition ID: ${yr.year} · Default Term: ${yr.activeTerm}${yr.updatedBy != null ? ' · Updated by ${yr.updatedBy}' : ''}',
-                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            if (!isViewing)
+                              OutlinedButton(
+                                onPressed: isBusy
+                                    ? null
+                                    : () => runLockedAction(() async {
+                                        await notifier.setActiveAcademicYear(
+                                          yr.year,
+                                        );
+                                        if (!context.mounted) return;
+                                        showActionSnackBar(
+                                          context,
+                                          kind: ActionFeedbackKind.info,
+                                          message:
+                                              'Switched workspace view to ${yr.year}.',
+                                        );
+                                      }),
+                                child: const Text('View Year'),
+                              ),
+                            if (yr.status != AcademicYearStatus.active)
+                              OutlinedButton(
+                                onPressed: isBusy
+                                    ? null
+                                    : () => runLockedAction(() async {
+                                        await notifier.upsertAcademicYear(
+                                          yr.copyWith(
+                                            status: AcademicYearStatus.active,
+                                          ),
+                                          setAsActive: true,
+                                        );
+                                        if (!context.mounted) return;
+                                        showActionSnackBar(
+                                          context,
+                                          kind: ActionFeedbackKind.success,
+                                          message:
+                                              '${yr.year} marked as Active Academic Year.',
+                                        );
+                                      }),
+                                child: const Text('Set Active'),
+                              ),
+                            IconButton(
+                              tooltip: 'Edit Academic Year',
+                              icon: Icon(
+                                Icons.edit_outlined,
+                                size: 18,
+                                color: p.textSecondary,
+                              ),
+                              onPressed: isBusy
+                                  ? null
+                                  : () => _showAcademicYearDialog(
+                                      context,
+                                      notifier,
+                                      yr,
+                                    ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        if (!isViewing)
-                          OutlinedButton(
-                            onPressed: isBusy
-                                ? null
-                                : () => runLockedAction(() async {
-                                    await notifier.setActiveAcademicYear(
-                                      yr.year,
-                                    );
-                                    if (!context.mounted) return;
-                                    showActionSnackBar(
-                                      context,
-                                      kind: ActionFeedbackKind.info,
-                                      message:
-                                          'Switched workspace view to ${yr.year}.',
-                                    );
-                                  }),
-                            child: const Text('View Year'),
-                          ),
-                        if (yr.status != AcademicYearStatus.active)
-                          OutlinedButton(
-                            onPressed: isBusy
-                                ? null
-                                : () => runLockedAction(() async {
-                                    await notifier.upsertAcademicYear(
-                                      yr.copyWith(
-                                        status: AcademicYearStatus.active,
-                                      ),
-                                      setAsActive: true,
-                                    );
-                                    if (!context.mounted) return;
-                                    showActionSnackBar(
-                                      context,
-                                      kind: ActionFeedbackKind.success,
-                                      message:
-                                          '${yr.year} marked as Active Academic Year.',
-                                    );
-                                  }),
-                            child: const Text('Set Active'),
-                          ),
-                        IconButton(
-                          tooltip: 'Edit Academic Year',
-                          icon: Icon(
-                            Icons.edit_outlined,
-                            size: 18,
-                            color: p.textSecondary,
-                          ),
-                          onPressed: isBusy
-                              ? null
-                              : () => _showAcademicYearDialog(
-                                  context,
-                                  notifier,
-                                  yr,
-                                ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-        ],
-      ),
-    ),
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -2430,9 +2794,10 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         onRestoreArchived: activeConflict.isArchived
                             ? () async {
                                 setModalState(() => isSubmitting = true);
-                                final restoreErr = await notifier.restoreClassroom(
-                                  activeConflict.conflictingEntityId,
-                                );
+                                final restoreErr = await notifier
+                                    .restoreClassroom(
+                                      activeConflict.conflictingEntityId,
+                                    );
                                 if (restoreErr != null) {
                                   if (ctx.mounted) {
                                     setModalState(() {
@@ -2700,9 +3065,10 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         onRestoreArchived: activeConflict.isArchived
                             ? () async {
                                 setModalState(() => isSubmitting = true);
-                                final restoreErr = await notifier.restoreTeacher(
-                                  activeConflict.conflictingEntityId,
-                                );
+                                final restoreErr = await notifier
+                                    .restoreTeacher(
+                                      activeConflict.conflictingEntityId,
+                                    );
                                 if (restoreErr != null) {
                                   if (ctx.mounted) {
                                     setModalState(() {
@@ -2776,24 +3142,24 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                           if (assignedClassroomId != null) {
                             homeroomDecision =
                                 await confirmHomeroomReassignment(
-                              context: ctx,
-                              ecs: ref.read(schoolEcsProvider),
-                              targetClassroomId: assignedClassroomId!,
-                              nextTeacherId:
-                                  existing?.id ?? '__pending_teacher__',
-                              nextTeacherName: name,
-                            );
+                                  context: ctx,
+                                  ecs: ref.read(schoolEcsProvider),
+                                  targetClassroomId: assignedClassroomId!,
+                                  nextTeacherId:
+                                      existing?.id ?? '__pending_teacher__',
+                                  nextTeacherName: name,
+                                );
                             if (!homeroomDecision.confirmed) {
                               return;
                             }
                           } else if (initialClassroomId != null) {
                             homeroomDecision =
                                 await confirmHomeroomReassignment(
-                              context: ctx,
-                              ecs: ref.read(schoolEcsProvider),
-                              targetClassroomId: initialClassroomId,
-                              nextTeacherId: null,
-                            );
+                                  context: ctx,
+                                  ecs: ref.read(schoolEcsProvider),
+                                  targetClassroomId: initialClassroomId,
+                                  nextTeacherId: null,
+                                );
                             if (!homeroomDecision.confirmed) {
                               return;
                             }
@@ -2876,10 +3242,15 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       return;
     }
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final totalSequence =
+        ecs.learners.length +
+        ecs.graduatedLearners.length +
+        ecs.transferredLearners.length +
+        1;
     final admCtrl = TextEditingController(
       text:
           existing?.admissionNo ??
-          'ADM-2026-${(ecs.learners.length + 1).toString().padLeft(3, "0")}',
+          'ADM-${ecs.activeAcademicYear}-${totalSequence.toString().padLeft(3, "0")}',
     );
     var selectedClassId = existing?.classroomId ?? ecs.classrooms.first.id;
     String? selectedLocationId = existing?.locationId;
@@ -2999,13 +3370,30 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                       UniqueConflictBanner(
                         conflict: activeConflict,
                         busy: isSubmitting,
-                        restoreLabel: 'Restore Archived Learner',
+                        restoreLabel:
+                            ecs.findExitedLearnerById(
+                                  activeConflict.conflictingEntityId,
+                                ) !=
+                                null
+                            ? 'Re-enroll Learner'
+                            : 'Restore Archived Learner',
                         onRestoreArchived: activeConflict.isArchived
                             ? () async {
                                 setModalState(() => isSubmitting = true);
-                                final restoreErr = await notifier.restoreLearner(
-                                  activeConflict.conflictingEntityId,
-                                );
+                                final isExited =
+                                    ecs.findExitedLearnerById(
+                                      activeConflict.conflictingEntityId,
+                                    ) !=
+                                    null;
+                                final restoreErr = isExited
+                                    ? await notifier
+                                          .restoreExitedLearnerToActive(
+                                            learnerId: activeConflict
+                                                .conflictingEntityId,
+                                          )
+                                    : await notifier.restoreLearner(
+                                        activeConflict.conflictingEntityId,
+                                      );
                                 if (restoreErr != null) {
                                   if (ctx.mounted) {
                                     setModalState(() {
@@ -3020,8 +3408,9 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                   showActionSnackBar(
                                     context,
                                     kind: ActionFeedbackKind.success,
-                                    message:
-                                        'Restored ${activeConflict.ownerLabel} from archive.',
+                                    message: isExited
+                                        ? 'Re-enrolled ${activeConflict.ownerLabel} to active learners.'
+                                        : 'Restored ${activeConflict.ownerLabel} from archive.',
                                   );
                                 }
                               }
@@ -3088,7 +3477,9 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                               ? 'parent@school.org'
                               : emailCtrl.text.trim(),
                           guardianPhone: phoneCtrl.text.trim(),
-                          registeredAt: existing?.registeredAt ?? '2026-09-01',
+                          registeredAt:
+                              existing?.registeredAt ??
+                              DateTime.now().toIso8601String().substring(0, 10),
                           enrollmentStatus:
                               existing?.enrollmentStatus ?? 'Active',
                           internalHealthNote:
@@ -3158,6 +3549,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       templateFileName: 'learners-roster-template.csv',
       prefilledTemplateCsv: prefilled != learnerCsvTemplate ? prefilled : null,
       prefilledTemplateFileName: 'learners-school-template.csv',
+      referenceState: ecs,
+      referenceFocusTemplateId: 'learners',
       supportsConflictResolution: true,
       onPreviewWithMode: (rawText, mode) {
         final latestEcs = ref.read(schoolEcsProvider);

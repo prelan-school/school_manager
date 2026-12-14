@@ -16,7 +16,7 @@ final adminAiBriefingCacheProvider =
 class AdminAiService {
   const AdminAiService._();
 
-  static const String _modelName = 'gemini-2.5-flash';
+  static const String _modelName = 'gemini-3.5-flash-lite';
   static bool _appCheckActivated = false;
 
   static void setAppCheckActivated(bool active) {
@@ -124,7 +124,7 @@ class AdminAiService {
     final baseline = buildDeterministicAdminBriefing(state);
 
     final pseudo = SnapshotPseudonymizer(
-      state.learners.map((l) => l.name),
+      state.activeLearners.map((l) => l.name),
       staffNames: state.teachers.map((t) => t.name),
     );
     final maskedSnapshot = pseudo.pseudonymize(snapshot);

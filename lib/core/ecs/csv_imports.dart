@@ -198,7 +198,12 @@ AssessmentImportPlan planAssessmentImport(
   }
 
   final learners = {
-    for (final l in state.learners) l.admissionNo.trim().toLowerCase(): l,
+    for (final t in state.transferredLearners)
+      t.learner.admissionNo.trim().toLowerCase(): t.learner,
+    for (final g in state.graduatedLearners)
+      g.learner.admissionNo.trim().toLowerCase(): g.learner,
+    for (final l in state.activeLearners)
+      l.admissionNo.trim().toLowerCase(): l,
   };
   final classGradeById = {
     for (final c in state.classrooms) c.id: normalizeGradeLevel(c.gradeLevel),
@@ -1536,6 +1541,12 @@ LearnerImportPlan planLearnerImport(
   final existingByAdm = <String, LearnerEntity>{
     for (final l in state.learners) canonicalCompactKey(l.admissionNo): l,
   };
+  final exitedByAdm = <String, ExitedLearnerRecord>{
+    for (final g in state.graduatedLearners)
+      canonicalCompactKey(g.learner.admissionNo): g,
+    for (final t in state.transferredLearners)
+      canonicalCompactKey(t.learner.admissionNo): t,
+  };
   final archivedByAdm = <String, ArchivedRecord<LearnerEntity>>{
     for (final a in state.archivedLearners)
       canonicalCompactKey(a.entity.admissionNo): a,
@@ -1583,6 +1594,29 @@ LearnerImportPlan planLearnerImport(
           message: msg,
         ),
       );
+      continue;
+    }
+
+    final exited = exitedByAdm[admKey];
+    if (exited != null) {
+      final cohortLabel = exited.isGraduated
+          ? 'Graduated (${exited.exitYear})'
+          : 'Transferred (${exited.exitYear})';
+      final msg =
+          'Row $line: admission_no "$adm" belongs to ${exited.learner.name} [$cohortLabel]. Re-enroll from the ${exited.isGraduated ? 'Graduated' : 'Transferred'} directory instead.';
+      errors.add(msg);
+      conflicts.add(
+        ImportConflictItem(
+          rowNumber: line,
+          kind: ImportConflictKind.existingArchived,
+          identifier: adm,
+          incomingLabel: name,
+          existingLabel:
+              '${exited.learner.name} (${exited.learner.admissionNo}) [$cohortLabel]',
+          message: msg,
+        ),
+      );
+      seenAdmRow[admKey] = line;
       continue;
     }
 
@@ -1944,12 +1978,8 @@ String buildAssessmentEntryTemplateCsv(
     return assessmentCsvTemplate;
   }
 
-  final classLearners = state.learners
-      .where(
-        (l) =>
-            l.classroomId == effectiveClass.id &&
-            l.enrollmentStatus != 'Alumni',
-      )
+  final classLearners = state.activeLearners
+      .where((l) => l.classroomId == effectiveClass.id)
       .toList();
   final yearStrands = state.activeYearStrands;
   final yearSubstrands = state.activeYearSubstrands;

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:material_ui/material_ui.dart';
@@ -96,6 +97,20 @@ Future<void> main() async {
   final firebaseInitialized = await initializeScholaFirebase();
 
   if (firebaseInitialized) {
+    final auth = FirebaseAuth.instance;
+    if (kIsWeb) {
+      try {
+        await auth.setPersistence(Persistence.LOCAL);
+      } catch (_) {
+        // Ignore persistence restriction in private/restricted browsers.
+      }
+    }
+    try {
+      await auth.authStateChanges().first.timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // Proceed cleanly even if IndexedDB/Auth takes longer or browser is offline.
+    }
+
     try {
       firestoreForDatabase(
         DefaultFirebaseOptions.defaultFirestoreDatabaseId,

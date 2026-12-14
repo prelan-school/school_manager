@@ -279,7 +279,7 @@ class SyllabusCoverageSystem {
     required TeacherEntity teacher,
     required ClassroomEntity classroom,
   }) {
-    final classLearnerIds = state.learners
+    final classLearnerIds = state.activeLearners
         .where((l) => l.classroomId == classroom.id)
         .map((l) => l.id)
         .toSet();
@@ -430,7 +430,7 @@ class SyllabusCoverageSystem {
               .where((t) => t.id == cls.classTeacherId)
               .firstOrNull;
       final learners =
-          state.learners.where((l) => l.classroomId == cls.id).toList();
+          state.activeLearners.where((l) => l.classroomId == cls.id).toList();
       final learnerIds = learners.map((l) => l.id).toSet();
 
       final lessons = yearLessons
@@ -517,7 +517,7 @@ class SyllabusCoverageSystem {
     final yearAttendance = state.activeYearAttendanceRecords;
     final yearDiary = state.activeYearDiaryEntries;
     final grouped = <String, List<LearnerEntity>>{};
-    for (final l in state.learners) {
+    for (final l in state.activeLearners) {
       final emailKey = l.parentEmail.trim().toLowerCase();
       final key = emailKey.isNotEmpty
           ? emailKey

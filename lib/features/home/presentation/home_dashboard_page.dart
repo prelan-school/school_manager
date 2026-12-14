@@ -62,7 +62,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     final isTeacher = role == PortalRole.teacher;
     final isParent = role == PortalRole.parent;
 
-    final totalLearners = ecsState.learners.length;
+    final totalLearners = ecsState.activeLearners.length;
     final totalClassrooms = ecsState.classrooms.length;
     final totalTeachers = ecsState.teachers.length;
     final totalEvents = ecsState.activeYearSchoolEvents.length;
@@ -121,14 +121,13 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
 
     // Parent linked children
     final linkedChildren = isParent
-        ? ecsState.learners
-              .where(
-                (l) =>
-                    user == null ||
-                    user.linkedLearnerIds.isEmpty ||
-                    user.linkedLearnerIds.contains(l.id),
-              )
-              .toList()
+        ? (user == null || user.linkedLearnerIds.isEmpty
+              ? ecsState.activeLearners
+              : [
+                  for (final id in user.linkedLearnerIds)
+                    if (ecsState.findAnyLearnerById(id) != null)
+                      ecsState.findAnyLearnerById(id)!,
+                ])
         : <LearnerEntity>[];
 
     final width = MediaQuery.sizeOf(context).width;
@@ -322,7 +321,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
 
         // Empty workspace setup prompt
         if (ecsState.isLiveSynced &&
-            ecsState.learners.isEmpty &&
+            ecsState.activeLearners.isEmpty &&
             ecsState.classrooms.isEmpty &&
             ecsState.subjects.isEmpty) ...[
           const SizedBox(height: 14),
@@ -593,8 +592,8 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
       ),
       (
         label: 'Enrolled Learners',
-        desc: '${ecsState.learners.length} learners registered',
-        done: ecsState.learners.isNotEmpty,
+        desc: '${ecsState.activeLearners.length} learners registered',
+        done: ecsState.activeLearners.isNotEmpty,
         route: '/learners',
       ),
     ];

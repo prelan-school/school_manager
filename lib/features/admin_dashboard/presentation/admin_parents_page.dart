@@ -258,7 +258,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
       0,
       (s, f) => s + f.children.length,
     );
-    final unassignedZoneCount = ecs.learners
+    final unassignedZoneCount = ecs.activeLearners
         .where((l) => l.locationId == null || l.locationId!.isEmpty)
         .length;
     final totalSigned = families.fold<int>(0, (s, f) => s + f.diarySigned);
@@ -396,7 +396,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                   spacing: 10,
                   runSpacing: 10,
                   children: ecs.locations.map((loc) {
-                    final learnerCount = ecs.learners
+                    final learnerCount = ecs.activeLearners
                         .where((l) => l.locationId == loc.id)
                         .length;
                     return Container(

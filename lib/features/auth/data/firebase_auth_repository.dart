@@ -347,23 +347,84 @@ class FirebaseAuthRepository implements AuthRepository {
     onFirestoreWarning?.call(msg);
   }
 
+  AuthUser? _lastResolvedUser;
+
   @override
   Stream<AuthUser?> watchSession() {
     return _auth.idTokenChanges().asyncMap((user) async {
       if (user == null) {
+        _lastResolvedUser = null;
         return null;
       }
+      var activeUser = user;
+      if (!activeUser.emailVerified) {
+        try {
+          await activeUser.reload();
+          activeUser = _auth.currentUser ?? activeUser;
+          if (activeUser.emailVerified) {
+            await activeUser.getIdToken(true);
+          }
+        } catch (_) {
+          // Ignore transient network reload errors so offline/cached sessions stay active.
+        }
+      }
       try {
-        return await _resolveUserProfile(user);
+        final resolved = await _resolveUserProfile(activeUser);
+        _lastResolvedUser = resolved;
+        return resolved;
       } on FormatException catch (e) {
+        _lastResolvedUser = null;
         _emitWarning(e.message);
+        return null;
+      } catch (e) {
+        // Do not drop an already signed-in Firebase user back to /login on transient Firestore/offline errors.
+        if (_lastResolvedUser != null && _lastResolvedUser!.uid == activeUser.uid) {
+          final fallback = _lastResolvedUser!.copyWith(
+            emailVerified: activeUser.emailVerified,
+          );
+          _lastResolvedUser = fallback;
+          return fallback;
+        }
+        final normalizedEmail = (activeUser.email ?? '').trim().toLowerCase();
+        final isOfflineOrTransient = e is FirebaseException &&
+            (e.code == 'unavailable' ||
+                e.code == 'deadline-exceeded' ||
+                e.code == 'aborted' ||
+                e.code == 'internal' ||
+                (e.message ?? '').toLowerCase().contains('offline'));
+        if (isOfflineOrTransient || isDefaultAdminEmail(normalizedEmail)) {
+          final fallbackRole = resolveBootstrapRole(
+            email: normalizedEmail,
+            emailVerified: activeUser.emailVerified,
+          );
+          final fallback = AuthUser(
+            uid: activeUser.uid,
+            email: normalizedEmail,
+            displayName: _safeDisplayName(activeUser, fallbackRole),
+            role: fallbackRole,
+            emailVerified: activeUser.emailVerified,
+            inviteStatus: activeUser.emailVerified ? 'active' : 'pending',
+          );
+          _lastResolvedUser = fallback;
+          return fallback;
+        }
         return null;
       }
     });
   }
 
+  Future<void> _ensureLocalWebPersistence() async {
+    if (!kIsWeb) return;
+    try {
+      await _auth.setPersistence(Persistence.LOCAL);
+    } catch (_) {
+      // Ignore in restricted/private browser contexts.
+    }
+  }
+
   @override
   Future<AuthUser> signInWithEmail(String email, String password) async {
+    await _ensureLocalWebPersistence();
     final cred = await _auth.signInWithEmailAndPassword(
       email: email.trim(),
       password: password,
@@ -442,6 +503,7 @@ class FirebaseAuthRepository implements AuthRepository {
 
   @override
   Future<AuthUser> signInWithGoogle() async {
+    await _ensureLocalWebPersistence();
     if (kIsWeb) {
       final provider = GoogleAuthProvider()
         ..addScope('email')
@@ -825,7 +887,19 @@ class FirebaseAuthRepository implements AuthRepository {
     final isBootstrapAdmin = isDefaultAdminEmail(normalizedEmail);
     try {
       final ref = _db.collection('users').doc(user.uid);
-      final doc = await ref.get();
+      DocumentSnapshot<Map<String, dynamic>> doc;
+      try {
+        doc = await ref.get();
+      } on FirebaseException catch (e) {
+        final msg = (e.message ?? '').toLowerCase();
+        if (e.code == 'unavailable' ||
+            e.code == 'deadline-exceeded' ||
+            msg.contains('offline')) {
+          doc = await ref.get(const GetOptions(source: Source.cache));
+        } else {
+          rethrow;
+        }
+      }
       if (!doc.exists) {
         if (isBootstrapAdmin) {
           final resolvedName = _safeDisplayName(user, PortalRole.admin);

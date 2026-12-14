@@ -507,6 +507,42 @@ abstract final class UniquenessRegistry {
       }
     }
 
+    for (final grad in state.graduatedLearners) {
+      if (grad.id == ignoreLearnerId) continue;
+      final l = grad.learner;
+      if (canonicalCompactKey(l.admissionNo) == norm) {
+        return UniqueConflict(
+          keyId: _capKeyId('learner_adm__$norm'),
+          entityType: 'learner',
+          conflictingEntityId: grad.id,
+          ownerLabel: '${l.name} (${l.admissionNo})',
+          displayValue: l.admissionNo,
+          isArchived: true,
+          archivedAt: grad.exitedAt,
+          message:
+              'Admission number "${admissionNo.trim()}" belongs to graduated learner ${l.name} (Class of ${grad.exitYear}). Re-enroll from the Graduated directory instead.',
+        );
+      }
+    }
+
+    for (final trans in state.transferredLearners) {
+      if (trans.id == ignoreLearnerId) continue;
+      final l = trans.learner;
+      if (canonicalCompactKey(l.admissionNo) == norm) {
+        return UniqueConflict(
+          keyId: _capKeyId('learner_adm__$norm'),
+          entityType: 'learner',
+          conflictingEntityId: trans.id,
+          ownerLabel: '${l.name} (${l.admissionNo})',
+          displayValue: l.admissionNo,
+          isArchived: true,
+          archivedAt: trans.exitedAt,
+          message:
+              'Admission number "${admissionNo.trim()}" belongs to transferred learner ${l.name} (Transferred ${trans.exitYear}). Re-enroll from the Transferred directory instead.',
+        );
+      }
+    }
+
     for (final arch in state.archivedLearners) {
       if (arch.id == ignoreLearnerId) continue;
       final l = arch.entity;
@@ -978,7 +1014,23 @@ abstract final class UniquenessRegistry {
     }
 
     for (final l in state.learners) {
-      collect(learnerAdmSpec(l, classrooms: state.classrooms));
+      collect(
+        learnerAdmSpec(
+          l,
+          archived: l.isExited,
+          classrooms: state.classrooms,
+        ),
+      );
+    }
+    for (final g in state.graduatedLearners) {
+      collect(
+        learnerAdmSpec(g.learner, archived: true, classrooms: state.classrooms),
+      );
+    }
+    for (final t in state.transferredLearners) {
+      collect(
+        learnerAdmSpec(t.learner, archived: true, classrooms: state.classrooms),
+      );
     }
     for (final a in state.archivedLearners) {
       collect(
