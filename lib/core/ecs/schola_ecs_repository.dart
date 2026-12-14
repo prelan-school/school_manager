@@ -877,6 +877,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         if (s.graduated) s.learnerId,
     };
 
+    final classById = {for (final c in state.classrooms) c.id: c};
     final promotedLearnersToWrite = <LearnerEntity>[];
     final newlyGraduatedRecords = <ExitedLearnerRecord>[];
     final updatedLearners = <LearnerEntity>[];
@@ -901,7 +902,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             exitReason:
                 'Graduated from ${snap.fromGrade} during $cleanFrom -> $cleanTo annual rollover',
             fromGrade: snap.fromGrade,
-            previousClassroomName: snap.previousClassroomName,
+            previousClassroomName: classById[snap.previousClassroomId]?.name,
           ),
         );
         // Removed from active learners collection so active roster stays clean.
