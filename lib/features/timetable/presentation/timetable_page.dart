@@ -8,10 +8,11 @@ import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/collision_confirm_dialogs.dart';
 import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../auth/data/firebase_auth_repository.dart';
+import '../../auth/domain/auth_user.dart';
 import '../../lesson_plans/domain/lesson_plan.dart';
 import '../domain/timetable_slot.dart';
 
-enum _TimetableViewMode { classView, allClassesMatrix }
+enum _TimetableViewMode { classView, allClassesMatrix, teacherMatrix }
 
 class TimetablePage extends ConsumerStatefulWidget {
   const TimetablePage({super.key});
@@ -23,6 +24,10 @@ class TimetablePage extends ConsumerStatefulWidget {
 class _TimetablePageState extends ConsumerState<TimetablePage> {
   String _classroomId = 'cls_5a';
   _TimetableViewMode _viewMode = _TimetableViewMode.classView;
+  bool _initializedDefaultMode = false;
+  String? _selectedTeacherId;
+  String _matrixSubjectFilter = 'ALL';
+  bool _matrixShowAllClasses = false;
 
   @override
   void initState() {
@@ -1575,6 +1580,12 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final isAdmin = role == PortalRole.admin;
+    if (!_initializedDefaultMode && user != null) {
+      _initializedDefaultMode = true;
+      if (role == PortalRole.teacher) {
+        _viewMode = _TimetableViewMode.teacherMatrix;
+      }
+    }
     final ecs = ref.watch(schoolEcsProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
 
@@ -1591,6 +1602,42 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
         .where((lp) => lp.timetableSlotId == null || lp.timetableSlotId!.isEmpty)
         .toList();
 
+    final viewOptions = role == PortalRole.teacher
+        ? const [
+            ScholaSegmentOption(
+              value: _TimetableViewMode.teacherMatrix,
+              label: 'My Teaching Matrix',
+              icon: Icons.table_chart_outlined,
+            ),
+            ScholaSegmentOption(
+              value: _TimetableViewMode.classView,
+              label: 'Single Class Schedule',
+              icon: Icons.calendar_view_week_outlined,
+            ),
+            ScholaSegmentOption(
+              value: _TimetableViewMode.allClassesMatrix,
+              label: 'School-Wide Day Matrix',
+              icon: Icons.grid_view_outlined,
+            ),
+          ]
+        : const [
+            ScholaSegmentOption(
+              value: _TimetableViewMode.classView,
+              label: 'Single Class Schedule',
+              icon: Icons.calendar_view_week_outlined,
+            ),
+            ScholaSegmentOption(
+              value: _TimetableViewMode.allClassesMatrix,
+              label: 'School-Wide Day Matrix',
+              icon: Icons.grid_view_outlined,
+            ),
+            ScholaSegmentOption(
+              value: _TimetableViewMode.teacherMatrix,
+              label: 'Teacher Coverage Matrix',
+              icon: Icons.table_chart_outlined,
+            ),
+          ];
+
     return ScholaPageContainer(
       children: [
         if (ecs.hasAnyLoadingScope) ...[
@@ -1599,8 +1646,9 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
         ],
         ScholaSectionHeader(
           title: 'Weekly Timetable & Day Mapping',
-          subtitle:
-              'Configure active school days per class stream, assign periods, and bind registered lesson plans.',
+          subtitle: role == PortalRole.teacher
+              ? 'View your marked teaching days across assigned classes and streams, scheduled times, and covered learning areas.'
+              : 'Configure active school days per class stream, assign periods, and bind registered lesson plans.',
           actions: [
             if (isAdmin) ...[
               OutlinedButton.icon(
@@ -1639,22 +1687,12 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                     selected: _viewMode,
                     onChanged: (v) {
                       setState(() => _viewMode = v);
-                      if (v == _TimetableViewMode.allClassesMatrix) {
+                      if (v == _TimetableViewMode.allClassesMatrix ||
+                          v == _TimetableViewMode.teacherMatrix) {
                         _loadTimetableData();
                       }
                     },
-                    options: const [
-                      ScholaSegmentOption(
-                        value: _TimetableViewMode.classView,
-                        label: 'Single Class Schedule',
-                        icon: Icons.calendar_view_week_outlined,
-                      ),
-                      ScholaSegmentOption(
-                        value: _TimetableViewMode.allClassesMatrix,
-                        label: 'School-Wide Day Matrix',
-                        icon: Icons.grid_view_outlined,
-                      ),
-                    ],
+                    options: viewOptions,
                   ),
                   if (_viewMode == _TimetableViewMode.classView)
                     ConstrainedBox(
@@ -1717,7 +1755,9 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
           ),
         ),
         const SizedBox(height: 16),
-        if (_viewMode == _TimetableViewMode.allClassesMatrix)
+        if (_viewMode == _TimetableViewMode.teacherMatrix)
+          _buildTeacherCoverageTable(p, ecs, user, role)
+        else if (_viewMode == _TimetableViewMode.allClassesMatrix)
           _buildAllClassesMatrix(p, ecs, isAdmin)
         else ...[
           if (mappedDays.isEmpty)
@@ -2219,6 +2259,926 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
           ),
         );
       }).toList(),
+    );
+  }
+
+  TeacherEntity? _resolveMatrixTeacher(
+    SchoolEcsState ecs,
+    AuthUser? user,
+    PortalRole role,
+  ) {
+    if (ecs.teachers.isEmpty) return null;
+    if (role == PortalRole.admin && _selectedTeacherId != null) {
+      final picked =
+          ecs.teachers.where((t) => t.id == _selectedTeacherId).firstOrNull;
+      if (picked != null) return picked;
+    }
+    if (user?.teacherId != null && user!.teacherId!.trim().isNotEmpty) {
+      final byId = ecs.teachers.where((t) => t.id == user.teacherId).firstOrNull;
+      if (byId != null) return byId;
+    }
+    final userEmail = (user?.email ?? '').trim().toLowerCase();
+    if (userEmail.isNotEmpty) {
+      final byEmail = ecs.teachers
+          .where((t) => t.email.trim().toLowerCase() == userEmail)
+          .firstOrNull;
+      if (byEmail != null) return byEmail;
+    }
+    final userName = (user?.displayName ?? '').trim().toLowerCase();
+    if (userName.isNotEmpty) {
+      final byName = ecs.teachers
+          .where((t) => t.name.trim().toLowerCase() == userName)
+          .firstOrNull;
+      if (byName != null) return byName;
+    }
+    return ecs.teachers.first;
+  }
+
+  Widget _buildTeacherCoverageTable(
+    ScholaPalette p,
+    SchoolEcsState ecs,
+    AuthUser? user,
+    PortalRole role,
+  ) {
+    final isAdmin = role == PortalRole.admin;
+    final teacher = _resolveMatrixTeacher(ecs, user, role);
+    final teacherIds = <String>{
+      if (teacher != null) teacher.id,
+      if (role == PortalRole.teacher &&
+          user?.teacherId != null &&
+          user!.teacherId!.trim().isNotEmpty)
+        user.teacherId!.trim(),
+    };
+
+    final days = [...ecs.scheduleDays]
+      ..sort((a, b) => a.order.compareTo(b.order));
+    final allClassrooms = sortClassroomsByGrade(ecs.classrooms);
+    final subjectById = {for (final s in ecs.subjects) s.id: s};
+
+    final allTeacherSlots = ecs.activeYearTimetableSlots
+        .where((s) => teacherIds.contains(s.teacherId))
+        .toList();
+
+    final coveredSubjectIds = <String>{
+      if (teacher != null) ...teacher.subjectIds,
+      for (final s in allTeacherSlots) s.subjectId,
+    };
+    final teacherSubjects = ecs.subjects
+        .where((s) => coveredSubjectIds.contains(s.id))
+        .toList()
+      ..sort((a, b) => a.code.compareTo(b.code));
+
+    final effectiveSubjectFilter = (_matrixSubjectFilter != 'ALL' &&
+            teacherSubjects.any((s) => s.id == _matrixSubjectFilter))
+        ? _matrixSubjectFilter
+        : 'ALL';
+
+    final filteredSlots = effectiveSubjectFilter == 'ALL'
+        ? allTeacherSlots
+        : allTeacherSlots
+            .where((s) => s.subjectId == effectiveSubjectFilter)
+            .toList();
+
+    final assignedClassroomIds = <String>{
+      for (final s in allTeacherSlots) s.classroomId,
+      for (final c in allClassrooms)
+        if (c.classTeacherId != null && teacherIds.contains(c.classTeacherId))
+          c.id,
+      for (final lp in ecs.activeYearLessonPlans)
+        if (teacherIds.contains(lp.effectiveTeacherId)) lp.classroomId,
+    };
+
+    final visibleClassrooms = (_matrixShowAllClasses ||
+            assignedClassroomIds.isEmpty)
+        ? allClassrooms
+        : allClassrooms
+            .where((c) => assignedClassroomIds.contains(c.id))
+            .toList();
+
+    final homeroomNames = allClassrooms
+        .where(
+          (c) =>
+              c.classTeacherId != null && teacherIds.contains(c.classTeacherId),
+        )
+        .map((c) => c.name)
+        .toList();
+
+    final markedDayCodes = <String>{
+      for (final s in filteredSlots) s.day.toLowerCase(),
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ScholaCard(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 10,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${teacher?.name ?? user?.displayName ?? 'Teacher'} — Days, Classes & Learning Areas',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.2,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        homeroomNames.isEmpty
+                            ? 'Green cells highlight your mapped days, time slots, and learning areas across classes and streams.'
+                            : 'Homeroom Class Teacher: ${homeroomNames.join(', ')} · Green cells mark your scheduled teaching periods and learning areas.',
+                        style: TextStyle(fontSize: 12, color: p.textSecondary),
+                      ),
+                    ],
+                  ),
+                  if (isAdmin && ecs.teachers.isNotEmpty)
+                    SizedBox(
+                      width: 240,
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey(('tt_matrix_tch', teacher?.id ?? '')),
+                        initialValue: teacher?.id,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Inspect Teacher',
+                        ),
+                        items: ecs.teachers
+                            .map(
+                              (t) => DropdownMenuItem(
+                                value: t.id,
+                                child: Text(
+                                  t.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (nextId) {
+                          if (nextId != null) {
+                            setState(() {
+                              _selectedTeacherId = nextId;
+                              _matrixSubjectFilter = 'ALL';
+                            });
+                          }
+                        },
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ScholaBadge(
+                    icon: Icons.event_available_outlined,
+                    label:
+                        '${markedDayCodes.length} Marked ${markedDayCodes.length == 1 ? 'Day' : 'Days'}',
+                    foreground: p.success,
+                    background: p.successSoftBg,
+                    borderColor: p.successBorder,
+                  ),
+                  ScholaBadge(
+                    icon: Icons.class_outlined,
+                    label:
+                        '${assignedClassroomIds.length} ${assignedClassroomIds.length == 1 ? 'Class / Stream' : 'Classes / Streams'}',
+                    foreground: p.primary,
+                    background: p.primarySoftBg,
+                    borderColor: p.primarySoftBorder,
+                  ),
+                  ScholaBadge(
+                    icon: Icons.menu_book_outlined,
+                    label:
+                        '${teacherSubjects.length} Learning ${teacherSubjects.length == 1 ? 'Area' : 'Areas'}',
+                    foreground: p.success,
+                    background: p.successSoftBg,
+                    borderColor: p.successBorder,
+                  ),
+                  ScholaBadge(
+                    icon: Icons.schedule_outlined,
+                    label: '${filteredSlots.length} Weekly Periods',
+                    foreground: p.textPrimary,
+                    background: p.surfaceMuted,
+                    borderColor: p.border,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Divider(height: 1, color: p.divider),
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 10,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        'Learning Area:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                      ChoiceChip(
+                        label: Text('All (${allTeacherSlots.length})'),
+                        selected: effectiveSubjectFilter == 'ALL',
+                        onSelected: (_) =>
+                            setState(() => _matrixSubjectFilter = 'ALL'),
+                      ),
+                      for (final subj in teacherSubjects)
+                        ChoiceChip(
+                          label: Text('${subj.code} · ${subj.name}'),
+                          selected: effectiveSubjectFilter == subj.id,
+                          selectedColor: p.successSoftBg,
+                          onSelected: (_) =>
+                              setState(() => _matrixSubjectFilter = subj.id),
+                        ),
+                    ],
+                  ),
+                  if (assignedClassroomIds.isNotEmpty &&
+                      assignedClassroomIds.length < allClassrooms.length)
+                    ScholaSegmentedSwitch<bool>(
+                      compact: true,
+                      selected: _matrixShowAllClasses,
+                      onChanged: (showAll) =>
+                          setState(() => _matrixShowAllClasses = showAll),
+                      options: [
+                        ScholaSegmentOption(
+                          value: false,
+                          label:
+                              'My Classes (${assignedClassroomIds.length})',
+                        ),
+                        ScholaSegmentOption(
+                          value: true,
+                          label: 'All Streams (${allClassrooms.length})',
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: p.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: p.border),
+                ),
+                child: Wrap(
+                  spacing: 14,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _matrixLegendItem(
+                      color: p.success,
+                      bg: p.successSoftBg,
+                      border: p.successBorder,
+                      label: 'Marked Teaching Slot (Learning Area & Time)',
+                      textColor: p.textPrimary,
+                    ),
+                    _matrixLegendItem(
+                      color: p.warning,
+                      bg: p.warningSoftBg,
+                      border: p.warningBorder,
+                      label: 'Homeroom / Active Day (No Period Yet)',
+                      textColor: p.textPrimary,
+                    ),
+                    _matrixLegendItem(
+                      color: p.textMuted,
+                      bg: p.surfaceMuted,
+                      border: p.border,
+                      label: 'Class Off Day / Unscheduled',
+                      textColor: p.textSecondary,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (days.isEmpty || visibleClassrooms.isEmpty)
+          const ScholaEmptyState(
+            icon: Icons.table_chart_outlined,
+            title: 'No classes or schedule days available',
+            message:
+                'Once classrooms and schedule days are mapped, your classes, teaching days, and learning areas will appear in this table.',
+          )
+        else
+          ScholaCard(
+            padding: EdgeInsets.zero,
+            child: LayoutBuilder(
+              builder: (ctx, box) {
+                final minTableWidth = 220.0 + (days.length * 195.0);
+                final tableWidth =
+                    box.maxWidth > minTableWidth ? box.maxWidth : minTableWidth;
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(
+                    width: tableWidth,
+                    child: Table(
+                      defaultVerticalAlignment:
+                          TableCellVerticalAlignment.middle,
+                      columnWidths: {
+                        0: const FixedColumnWidth(220),
+                        for (var i = 0; i < days.length; i++)
+                          i + 1: const FlexColumnWidth(1),
+                      },
+                      border: TableBorder(
+                        horizontalInside: BorderSide(color: p.border),
+                        verticalInside: BorderSide(color: p.border),
+                      ),
+                      children: [
+                        // Header row: Class/Stream + Days
+                        TableRow(
+                          decoration: BoxDecoration(color: p.surfaceSubtle),
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'CLASS / STREAM',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.7,
+                                      color: p.textMuted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${visibleClassrooms.length} ${visibleClassrooms.length == 1 ? 'stream' : 'streams'}',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            for (final day in days)
+                              _buildMatrixDayHeader(
+                                p: p,
+                                day: day,
+                                dayPeriodCount: filteredSlots
+                                    .where(
+                                      (s) =>
+                                          s.day.toLowerCase() ==
+                                          day.code.toLowerCase(),
+                                    )
+                                    .length,
+                              ),
+                          ],
+                        ),
+
+                        // Classroom / Stream rows
+                        for (final cls in visibleClassrooms)
+                          TableRow(
+                            children: [
+                              _buildMatrixClassHeaderCell(
+                                p: p,
+                                cls: cls,
+                                isHomeroom: teacherIds.contains(cls.classTeacherId),
+                                classSlotCount: filteredSlots
+                                    .where((s) => s.classroomId == cls.id)
+                                    .length,
+                              ),
+                              for (final day in days)
+                                _buildMatrixGridCell(
+                                  p: p,
+                                  ecs: ecs,
+                                  role: role,
+                                  cls: cls,
+                                  day: day,
+                                  isHomeroom:
+                                      teacherIds.contains(cls.classTeacherId),
+                                  daySlots: filteredSlots
+                                      .where(
+                                        (s) =>
+                                            s.classroomId == cls.id &&
+                                            s.day.toLowerCase() ==
+                                                day.code.toLowerCase(),
+                                      )
+                                      .toList()
+                                    ..sort((a, b) => a.period.compareTo(b.period)),
+                                  subjectById: subjectById,
+                                  hasUnscheduledPlan: ecs.activeYearLessonPlans.any(
+                                    (lp) =>
+                                        lp.classroomId == cls.id &&
+                                        teacherIds.contains(
+                                          lp.effectiveTeacherId,
+                                        ) &&
+                                        (lp.timetableSlotId == null ||
+                                            lp.timetableSlotId!.isEmpty),
+                                  ),
+                                ),
+                            ],
+                          ),
+
+                        // Summary footer row: Periods per day
+                        TableRow(
+                          decoration: BoxDecoration(color: p.surfaceSubtle),
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 11,
+                              ),
+                              child: Text(
+                                'DAILY TOTAL',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.7,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                            ),
+                            for (final day in days)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 9,
+                                ),
+                                child: Builder(
+                                  builder: (_) {
+                                    final daySlots = filteredSlots
+                                        .where(
+                                          (s) =>
+                                              s.day.toLowerCase() ==
+                                              day.code.toLowerCase(),
+                                        )
+                                        .toList();
+                                    final subjCodes = daySlots
+                                        .map(
+                                          (s) =>
+                                              subjectById[s.subjectId]?.code ??
+                                              s.subjectId,
+                                        )
+                                        .toSet()
+                                        .join(', ');
+                                    return daySlots.isEmpty
+                                        ? Text(
+                                            '0 periods',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: p.textMuted,
+                                            ),
+                                          )
+                                        : Wrap(
+                                            spacing: 6,
+                                            runSpacing: 4,
+                                            crossAxisAlignment:
+                                                WrapCrossAlignment.center,
+                                            children: [
+                                              ScholaBadge(
+                                                label:
+                                                    '${daySlots.length} ${daySlots.length == 1 ? 'period' : 'periods'}',
+                                                foreground: p.success,
+                                                background: p.successSoftBg,
+                                                borderColor: p.successBorder,
+                                              ),
+                                              Text(
+                                                subjCodes,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: p.success,
+                                                ),
+                                              ),
+                                            ],
+                                          );
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _matrixLegendItem({
+    required Color color,
+    required Color bg,
+    required Color border,
+    required String label,
+    required Color textColor,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 14,
+          height: 14,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: border, width: 1.4),
+          ),
+          child: Center(
+            child: Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 7),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: textColor,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMatrixDayHeader({
+    required ScholaPalette p,
+    required ScheduleDayEntity day,
+    required int dayPeriodCount,
+  }) {
+    final hasPeriods = dayPeriodCount > 0;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      color: hasPeriods ? p.successSoftBg.withValues(alpha: 0.45) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                day.code.toUpperCase(),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
+                  color: hasPeriods ? p.success : p.textPrimary,
+                ),
+              ),
+              if (hasPeriods)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.success,
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(
+                    '$dayPeriodCount',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            day.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              color: p.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMatrixClassHeaderCell({
+    required ScholaPalette p,
+    required ClassroomEntity cls,
+    required bool isHomeroom,
+    required int classSlotCount,
+  }) {
+    final stream = extractStreamName(cls);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            cls.name,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: p.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '${cls.gradeLevel}${stream.isNotEmpty ? ' · Stream $stream' : ''} · Room ${cls.roomCode}',
+            style: TextStyle(
+              fontSize: 11,
+              color: p.textMuted,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 5,
+            runSpacing: 4,
+            children: [
+              if (classSlotCount > 0)
+                ScholaBadge(
+                  label: '$classSlotCount ${classSlotCount == 1 ? 'period' : 'periods'}',
+                  foreground: p.success,
+                  background: p.successSoftBg,
+                  borderColor: p.successBorder,
+                ),
+              if (isHomeroom)
+                ScholaBadge(
+                  label: 'Homeroom',
+                  foreground: p.primary,
+                  background: p.primarySoftBg,
+                  borderColor: p.primarySoftBorder,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMatrixGridCell({
+    required ScholaPalette p,
+    required SchoolEcsState ecs,
+    required PortalRole role,
+    required ClassroomEntity cls,
+    required ScheduleDayEntity day,
+    required bool isHomeroom,
+    required List<TimetableSlotEntity> daySlots,
+    required Map<String, SubjectEntity> subjectById,
+    required bool hasUnscheduledPlan,
+  }) {
+    final classIsOn = day.classroomIds.contains(cls.id);
+
+    if (daySlots.isNotEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < daySlots.length; i++) ...[
+              if (i > 0) const SizedBox(height: 6),
+              _buildGreenSlotTile(
+                p: p,
+                ecs: ecs,
+                role: role,
+                slot: daySlots[i],
+                subject: subjectById[daySlots[i].subjectId],
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    if (!classIsOn) {
+      return Container(
+        margin: const EdgeInsets.all(8),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        decoration: BoxDecoration(
+          color: p.surfaceMuted,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: p.border),
+        ),
+        child: Text(
+          'Off Day',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: p.textMuted,
+          ),
+        ),
+      );
+    }
+
+    if (isHomeroom || hasUnscheduledPlan) {
+      return Container(
+        margin: const EdgeInsets.all(8),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          color: p.warningSoftBg,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: p.warningBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              isHomeroom ? 'Homeroom Active' : 'Plan Unassigned',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: p.warning,
+              ),
+            ),
+            Text(
+              isHomeroom
+                  ? 'Class day mapped · no period'
+                  : 'Lesson awaiting slot',
+              style: TextStyle(
+                fontSize: 10.5,
+                color: p.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+      child: Text(
+        '—',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 13,
+          color: p.textMuted,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGreenSlotTile({
+    required ScholaPalette p,
+    required SchoolEcsState ecs,
+    required PortalRole role,
+    required TimetableSlotEntity slot,
+    required SubjectEntity? subject,
+  }) {
+    final plan = ecs.activeYearLessonPlans
+        .where(
+          (lp) => lp.id == slot.lessonPlanId || lp.timetableSlotId == slot.id,
+        )
+        .firstOrNull;
+    final isTaught = plan?.status == LessonStatus.taught;
+    final subjCode = subject?.code ?? slot.subjectId;
+    final subjName = subject?.name ?? 'Learning Area';
+
+    return Material(
+      color: p.successSoftBg,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => _openSlotDialog(slot, role),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: p.successBorder, width: 1.2),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  width: 4,
+                  color: p.success,
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 8,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: p.success,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  subjCode,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.4,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'P${slot.period}',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: p.success,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          subjName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${slot.timeRange} · Rm ${slot.room}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: p.textSecondary,
+                            fontFeatures: const [
+                              FontFeature.tabularFigures(),
+                            ],
+                          ),
+                        ),
+                        if (plan != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            '${isTaught ? 'Taught' : plan.status.label}: ${plan.title}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: isTaught ? p.success : p.primary,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

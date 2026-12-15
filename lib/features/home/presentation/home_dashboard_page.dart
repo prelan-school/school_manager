@@ -778,11 +778,20 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     bool isWide,
     ScholaPalette p,
   ) {
-    final teacherId =
-        user?.teacherId ?? ecsState.teachers.firstOrNull?.id ?? 'tch_amara';
-    final teacher = ecsState.teachers
-        .where((t) => t.id == teacherId)
-        .firstOrNull;
+    final userEmail = (user?.email ?? '').trim().toLowerCase();
+    final matchedTeacher = (user?.teacherId != null &&
+            user!.teacherId!.trim().isNotEmpty)
+        ? ecsState.teachers.where((t) => t.id == user.teacherId).firstOrNull
+        : (userEmail.isNotEmpty
+            ? ecsState.teachers
+                .where((t) => t.email.trim().toLowerCase() == userEmail)
+                .firstOrNull
+            : null);
+    final teacher = matchedTeacher ?? ecsState.teachers.firstOrNull;
+    final teacherId = teacher?.id ??
+        ((user?.teacherId != null && user!.teacherId!.trim().isNotEmpty)
+            ? user.teacherId!.trim()
+            : 'tch_amara');
     final daySlots =
         ecsState.activeYearTimetableSlots
             .where(
@@ -827,16 +836,28 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   ),
                 ],
               ),
-              ScholaSegmentedSwitch<String>(
-                compact: true,
-                selected: _teacherDayFilter,
-                onChanged: (d) => setState(() => _teacherDayFilter = d),
-                options: const [
-                  ScholaSegmentOption(value: 'Mon', label: 'Mon'),
-                  ScholaSegmentOption(value: 'Tue', label: 'Tue'),
-                  ScholaSegmentOption(value: 'Wed', label: 'Wed'),
-                  ScholaSegmentOption(value: 'Thu', label: 'Thu'),
-                  ScholaSegmentOption(value: 'Fri', label: 'Fri'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => PortalNavigator.go(context, '/timetable'),
+                    icon: const Icon(Icons.table_chart_outlined, size: 15),
+                    label: const Text('My Teaching Matrix'),
+                  ),
+                  ScholaSegmentedSwitch<String>(
+                    compact: true,
+                    selected: _teacherDayFilter,
+                    onChanged: (d) => setState(() => _teacherDayFilter = d),
+                    options: const [
+                      ScholaSegmentOption(value: 'Mon', label: 'Mon'),
+                      ScholaSegmentOption(value: 'Tue', label: 'Tue'),
+                      ScholaSegmentOption(value: 'Wed', label: 'Wed'),
+                      ScholaSegmentOption(value: 'Thu', label: 'Thu'),
+                      ScholaSegmentOption(value: 'Fri', label: 'Fri'),
+                    ],
+                  ),
                 ],
               ),
             ],

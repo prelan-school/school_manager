@@ -8,6 +8,7 @@ import '../core/i18n/i18n.dart';
 import '../core/ecs/school_entity.dart';
 import '../core/widgets/action_feedback.dart';
 import '../core/widgets/blocking_lottie_overlay.dart';
+import '../core/widgets/user_guide_dialog.dart';
 import '../features/auth/data/firebase_auth_repository.dart';
 import '../features/auth/domain/auth_user.dart';
 import 'app_theme.dart';
@@ -618,6 +619,17 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 ),
               ),
 
+              IconButton(
+                tooltip: 'User Guide (Web & PDF)',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => showScholaUserGuideDialog(context),
+                icon: Icon(
+                  Icons.menu_book_outlined,
+                  size: 19,
+                  color: p.textSecondary,
+                ),
+              ),
+
               PopupMenuButton<_MenuItem>(
                 tooltip: 'Settings and Account',
                 color: p.surface,
@@ -636,6 +648,32 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 },
                 itemBuilder: (context) {
                   return <PopupMenuEntry<_MenuItem>>[
+                    PopupMenuItem<_MenuItem>(
+                      value: _MenuItem(
+                        'User Guide (Web & PDF)',
+                        () => showScholaUserGuideDialog(context),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.max,
+                        spacing: 8,
+                        children: [
+                          Icon(
+                            Icons.menu_book_outlined,
+                            size: 16,
+                            color: p.textSecondary,
+                          ),
+                          Text(
+                            'User Guide (Web & PDF)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    PopupMenuDivider(),
                     PopupMenuItem(
                       value: _MenuItem(
                         isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
