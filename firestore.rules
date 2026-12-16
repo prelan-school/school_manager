@@ -404,6 +404,12 @@ service cloud.firestore {
       allow delete: if isValidId(tagId) && isAdmin();
     }
 
+    match /rubric_descriptors/{rubricId} {
+      allow get, list: if signedIn();
+      allow create, update: if isValidId(rubricId) && isStaff();
+      allow delete: if isValidId(rubricId) && isAdmin();
+    }
+
     match /diary_entries/{entryId} {
       allow get, list: if isStaff() || isParentOf(resource.data.learnerId);
       allow create: if isValidId(entryId) && isStaff();
@@ -707,8 +713,9 @@ service cloud.firestore {
         ])
         && data.entityType in [
           'learner', 'subject', 'learning_resource', 'assessment_method',
-          'curriculum_tag', 'teacher', 'classroom', 'location', 'schedule_day',
-          'scheme_strand', 'scheme_substrand', 'lesson_plan', 'component_schema'
+          'curriculum_tag', 'rubric_descriptor', 'teacher', 'classroom',
+          'location', 'schedule_day', 'scheme_strand', 'scheme_substrand',
+          'lesson_plan', 'component_schema'
         ]
         && data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128
         && data.scopeKey is string && data.scopeKey.size() > 0 && data.scopeKey.size() <= 200
@@ -723,7 +730,7 @@ service cloud.firestore {
     function canManageUniqueKeyType(entityType) {
       return (entityType in [
         'learning_resource', 'assessment_method', 'curriculum_tag',
-        'scheme_strand', 'scheme_substrand', 'lesson_plan'
+        'rubric_descriptor', 'scheme_strand', 'scheme_substrand', 'lesson_plan'
       ])
         ? isStaff()
         : isAdmin();

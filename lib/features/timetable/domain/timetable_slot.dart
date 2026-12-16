@@ -88,7 +88,6 @@ class TimetableSlotEntity {
         'period': period,
         'timeRange': timeRange,
         'room': room,
-        'lessonPlanId': lessonPlanId,
         if (academicYear != null) 'academicYear': academicYear,
         if (gradeLevel != null) 'gradeLevel': gradeLevel,
       };

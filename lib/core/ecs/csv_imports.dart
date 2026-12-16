@@ -50,8 +50,8 @@ const String learnerCsvTemplate =
 
 const String schemeCsvTemplate =
     'grade,subject,term,week,strand_code,strand_title,substrand_code,substrand_title,learning_outcome,target_lessons,indicators,key_inquiry_questions,learning_experiences,learning_resources,assessment_methods,suggested_evidence,core_competencies,core_values,pci_focus,rubric_ee,rubric_me,rubric_ae,rubric_be\r\n'
-    'Grade 5,MATH,Term 1,Weeks 1-2,STR-M1,"Fractions, Decimals & Proportional Reasoning",1.1,Equivalent Fractions & Decimals,"Convert between fractions, decimals, and visual area models accurately.",6,"Identifies equivalent tenths;Matches fraction strips to decimal place value","How do fractions and decimals show the same part of a whole?","Learners fold paper strips into equal parts and record matching decimal values on number lines.","LR-FRC, LR-PVG, LR-WKB","OBS, ORL, WRT","Completed fraction-to-decimal equivalence chart","CC-CTP;CC-COM","CV-INT;CV-RSP","PCI-FIN","Converts and explains multi-step equivalent models fluently without support.","Converts common fractions and decimals accurately on number lines.","Matches simple halves and quarters with occasional teacher prompts.","Requires concrete manipulatives and step-by-step guidance to identify fractions."\r\n'
-    'Grade 5,MATH,Term 1,Weeks 3-4,STR-M1,"Fractions, Decimals & Proportional Reasoning",1.2,Comparing Ratios in Word Problems,"Solve two-step ratio word problems using bar models.",4,"Draws labelled ratio bars correctly;Finds missing quantities from ratio totals","How do visual bar models help compare two quantities fairly?","Learners work in pairs to model classroom sharing ratios using rectangular strip diagrams.","LR-CRD, LR-WKB, LR-RTO","OBS, WRT, PER","Two solved two-step ratio problems in exercise book","CC-CTP;CC-L2L","CV-SJU;CV-RSP","PCI-FIN","Creates and solves multi-step ratio comparisons independently and justifies steps.","Solves two-step ratio word problems accurately using bar models.","Sets up simple part-to-part bar models with guided prompts.","Requires step-by-step teacher modeling to draw proportional bars."\r\n';
+    'Grade 5,MATH,Term 1,Weeks 1-2,STR-M1,"Fractions, Decimals & Proportional Reasoning",1.1,Equivalent Fractions & Decimals,"Convert between fractions, decimals, and visual area models accurately.",6,"Identifies equivalent tenths;Matches fraction strips to decimal place value","How do fractions and decimals show the same part of a whole?","Learners fold paper strips into equal parts and record matching decimal values on number lines.","LR-FRC, LR-PVG, LR-WKB","OBS, ORL, WRT","Completed fraction-to-decimal equivalence chart","CC-CTP;CC-COM","CV-INT;CV-RSP","PCI-FIN",RUB-EE-NUM,RUB-ME-NUM,RUB-AE-NUM,RUB-BE-NUM\r\n'
+    'Grade 5,MATH,Term 1,Weeks 3-4,STR-M1,"Fractions, Decimals & Proportional Reasoning",1.2,Comparing Ratios in Word Problems,"Solve two-step ratio word problems using bar models.",4,"Draws labelled ratio bars correctly;Finds missing quantities from ratio totals","How do visual bar models help compare two quantities fairly?","Learners work in pairs to model classroom sharing ratios using rectangular strip diagrams.","LR-CRD, LR-WKB, LR-RTO","OBS, WRT, PER","Two solved two-step ratio problems in exercise book","CC-CTP;CC-L2L","CV-SJU;CV-RSP","PCI-FIN",RUB-EE-NUM,RUB-ME-NUM,RUB-AE-NUM,RUB-BE-NUM\r\n';
 
 const String lessonPlanCsvTemplate =
     'classroom,subject,substrand_code,week,lesson_title,scheduled_date,periods,status,lessons_delivered,teacher,specific_learning_outcomes,key_inquiry_questions,learning_experiences,learning_resources,assessment_methods,assessment_activity,reflection_note\r\n'
@@ -1058,15 +1058,43 @@ SchemeImportPlan planSchemeImport(
     }
     final normalizedWeek = normalizeWeekLabel(rec['week'] ?? '');
 
+    final eeCanon = canonicalizeRubricToken(
+      state.rubricDescriptors,
+      RubricLevel.ee,
+      rec['rubricEe'] ?? '',
+    );
+    final meCanon = canonicalizeRubricToken(
+      state.rubricDescriptors,
+      RubricLevel.me,
+      rec['rubricMe'] ?? '',
+    );
+    final aeCanon = canonicalizeRubricToken(
+      state.rubricDescriptors,
+      RubricLevel.ae,
+      rec['rubricAe'] ?? '',
+    );
+    final beCanon = canonicalizeRubricToken(
+      state.rubricDescriptors,
+      RubricLevel.be,
+      rec['rubricBe'] ?? '',
+    );
+    for (final entry in [
+      (RubricLevel.ee, eeCanon),
+      (RubricLevel.me, meCanon),
+      (RubricLevel.ae, aeCanon),
+      (RubricLevel.be, beCanon),
+    ]) {
+      if (entry.$2.canonical.isNotEmpty && entry.$2.looksLikeCode) {
+        warnings.add(
+          'Row $line: unregistered ${entry.$1.shortCode} rubric code "${entry.$2.canonical}" (stored as-is; register codes in Content Codes -> Rubrics for reuse).',
+        );
+      }
+    }
     final rubrics = <String, String>{
-      if ((rec['rubricEe'] ?? '').trim().isNotEmpty)
-        'EE': rec['rubricEe']!.trim(),
-      if ((rec['rubricMe'] ?? '').trim().isNotEmpty)
-        'ME': rec['rubricMe']!.trim(),
-      if ((rec['rubricAe'] ?? '').trim().isNotEmpty)
-        'AE': rec['rubricAe']!.trim(),
-      if ((rec['rubricBe'] ?? '').trim().isNotEmpty)
-        'BE': rec['rubricBe']!.trim(),
+      if (eeCanon.canonical.isNotEmpty) 'EE': eeCanon.canonical,
+      if (meCanon.canonical.isNotEmpty) 'ME': meCanon.canonical,
+      if (aeCanon.canonical.isNotEmpty) 'AE': aeCanon.canonical,
+      if (beCanon.canonical.isNotEmpty) 'BE': beCanon.canonical,
     };
 
     final resCanonical = canonicalizeLearningResourceTokens(
@@ -1615,7 +1643,6 @@ LessonPlanImportPlan planLessonPlanImport(
       subjectId: fallbackSub.subjectId,
       strandId: fallbackSub.strandId,
       substrandId: fallbackSub.id,
-      timetableSlotId: existing?.timetableSlotId,
       title: title,
       scheduledDate: date,
       lessonsDelivered: delivered,
@@ -2021,10 +2048,18 @@ String buildSchemeEntryTemplateCsv(
       'CC-CTP;CC-COM',
       'CV-RSP;CV-RES',
       'PCI-LSV',
-      'Applies concepts independently and explains reasoning accurately.',
-      'Completes standard tasks accurately with minimal guidance.',
-      'Completes basic tasks with structured teacher prompts.',
-      'Requires concrete modeling and step-by-step guidance.',
+      effectiveRubricDescriptors(state.rubricDescriptors, RubricLevel.ee)
+          .first
+          .code,
+      effectiveRubricDescriptors(state.rubricDescriptors, RubricLevel.me)
+          .first
+          .code,
+      effectiveRubricDescriptors(state.rubricDescriptors, RubricLevel.ae)
+          .first
+          .code,
+      effectiveRubricDescriptors(state.rubricDescriptors, RubricLevel.be)
+          .first
+          .code,
     ]);
   }
   return formatSpreadsheet(rows);

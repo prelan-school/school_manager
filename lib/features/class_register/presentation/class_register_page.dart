@@ -4,6 +4,7 @@ import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/attendance_record.dart';
@@ -51,15 +52,21 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final ecs = ref.watch(schoolEcsProvider);
+    final scope = TeacherScope.resolve(ecs, role: role, user: user);
+    final visibleClassrooms = scope.visibleClassrooms(ecs);
     final activeDate = '${ecs.activeAcademicYear}-$_monthDay';
     final yearAttendance = ecs.activeYearAttendanceRecords;
-    final canEdit = role == PortalRole.admin || role == PortalRole.teacher;
-    final teacherId =
-        user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default';
+    final teacherId = role == PortalRole.teacher
+        ? (scope.resolvedTeacherId ?? '')
+        : (user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default');
     final effectiveClassroomId =
-        ecs.classrooms.any((c) => c.id == _classroomId)
+        visibleClassrooms.any((c) => c.id == _classroomId)
             ? _classroomId
-            : (ecs.classrooms.firstOrNull?.id ?? '');
+            : (visibleClassrooms.firstOrNull?.id ?? '');
+    final canEdit = role == PortalRole.admin ||
+        (role == PortalRole.teacher &&
+            scope.hasTeacherProfile &&
+            effectiveClassroomId.isNotEmpty);
 
     final showUniform = ecs.dynamicFields.any(
       (f) =>
@@ -74,7 +81,8 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
               if (ecs.findAnyLearnerById(id) != null)
                 ecs.findAnyLearnerById(id)!,
           ]
-        : ecs.activeLearners
+        : scope
+            .visibleLearners(ecs.activeLearners)
             .where((l) => l.classroomId == effectiveClassroomId)
             .toList();
 
@@ -115,12 +123,21 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 210),
                 child: DropdownButtonFormField<String>(
-                  key: ValueKey(('dd_22', effectiveClassroomId.isEmpty ? null : effectiveClassroomId)),
+                  key: ValueKey((
+                    'dd_22',
+                    effectiveClassroomId.isEmpty ? null : effectiveClassroomId,
+                    visibleClassrooms.length,
+                  )),
                   initialValue: effectiveClassroomId.isEmpty
                       ? null
                       : effectiveClassroomId,
                   isExpanded: true,
-                  items: ecs.classrooms
+                  decoration: InputDecoration(
+                    hintText: visibleClassrooms.isEmpty
+                        ? 'No homeroom assigned'
+                        : null,
+                  ),
+                  items: visibleClassrooms
                       .map(
                         (c) => DropdownMenuItem(
                           value: c.id,
@@ -128,7 +145,7 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                         ),
                       )
                       .toList(),
-                  onChanged: isBusy
+                  onChanged: (isBusy || visibleClassrooms.isEmpty)
                       ? null
                       : (v) {
                           if (v != null) {
@@ -258,10 +275,14 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
         if (learners.isEmpty)
           ScholaEmptyState(
             icon: Icons.fact_check_outlined,
-            title: 'No learners in this register',
+            title: (role == PortalRole.teacher && visibleClassrooms.isEmpty)
+                ? 'No homeroom class assigned'
+                : 'No learners in this register',
             message: role == PortalRole.parent
                 ? 'No children are linked to this guardian account yet.'
-                : 'Select another classroom or enroll learners in School Setup.',
+                : (role == PortalRole.teacher && visibleClassrooms.isEmpty)
+                    ? 'Your teacher profile is not assigned as class teacher for any stream yet.'
+                    : 'Select another classroom or enroll learners in School Setup.',
             action: role == PortalRole.admin
                 ? OutlinedButton.icon(
                     onPressed: () => PortalNavigator.go(context, '/setup'),

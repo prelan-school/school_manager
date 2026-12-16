@@ -6,6 +6,7 @@ import '../../../core/ecs/dynamic_field_factory.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/widgets/action_feedback.dart';
@@ -59,7 +60,10 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     await notifier.ensureCatalogLoaded(forceRefresh: forceRefresh);
     final ecs = ref.read(schoolEcsProvider);
     final user = ref.read(currentUserProvider).value;
-    final isParent = user?.role == PortalRole.parent;
+    final role = user?.role ?? PortalRole.admin;
+    final isParent = role == PortalRole.parent;
+    final scope = TeacherScope.resolve(ecs, role: role, user: user);
+    final visibleClassrooms = scope.visibleClassrooms(ecs);
     final parentLearner = isParent
         ? [
             for (final id in user?.linkedLearnerIds ?? const <String>[])
@@ -67,14 +71,17 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                 ecs.findAnyLearnerById(id)!,
           ].firstOrNull
         : null;
+    final fallbackClassId = visibleClassrooms
+            .where((c) => c.id == _selectedClassroomId)
+            .firstOrNull
+            ?.id ??
+        visibleClassrooms.firstOrNull?.id;
     final effectiveClassId = allClassrooms
-        ? null
+        ? (scope.isTeacher && visibleClassrooms.length == 1
+            ? visibleClassrooms.first.id
+            : null)
         : (classroomId ??
-            (isParent
-                ? parentLearner?.classroomId
-                : (_selectedClassroomId.isNotEmpty
-                    ? _selectedClassroomId
-                    : ecs.classrooms.firstOrNull?.id)));
+            (isParent ? parentLearner?.classroomId : fallbackClassId));
     await Future.wait([
       notifier.ensureLearnersLoaded(
         classroomId: effectiveClassId,
@@ -162,6 +169,9 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     final isParent = role == PortalRole.parent;
     final ecs = ref.watch(schoolEcsProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
+    final scope = TeacherScope.resolve(ecs, role: role, user: user);
+    final visibleClassrooms = scope.visibleClassrooms(ecs);
+    final visibleSubjects = scope.visibleSubjects(ecs);
 
     if (!_tabInitialized) {
       _tabInitialized = true;
@@ -169,15 +179,15 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     }
 
     if (_selectedClassroomId.isEmpty ||
-        !ecs.classrooms.any((c) => c.id == _selectedClassroomId)) {
-      _selectedClassroomId = ecs.classrooms.firstOrNull?.id ?? '';
+        !visibleClassrooms.any((c) => c.id == _selectedClassroomId)) {
+      _selectedClassroomId = visibleClassrooms.firstOrNull?.id ?? '';
     }
     if (_selectedSubjectId.isEmpty ||
-        !ecs.subjects.any((s) => s.id == _selectedSubjectId)) {
-      _selectedSubjectId = ecs.subjects.firstOrNull?.id ?? '';
+        !visibleSubjects.any((s) => s.id == _selectedSubjectId)) {
+      _selectedSubjectId = visibleSubjects.firstOrNull?.id ?? '';
     }
 
-    final selectedCls = ecs.classrooms
+    final selectedCls = visibleClassrooms
         .where((c) => c.id == _selectedClassroomId)
         .firstOrNull;
     final classStrands = selectedCls == null
@@ -185,6 +195,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         : ecs.activeYearStrands
             .where(
               (s) =>
+                  scope.canViewSchemeStrand(s) &&
                   s.subjectId == _selectedSubjectId &&
                   s.appliesToClassroom(
                     selectedCls,
@@ -192,17 +203,27 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   ),
             )
             .toList();
-    final availableStrands = classStrands.isNotEmpty
-        ? classStrands
-        : ecs.activeYearStrands
-            .where((s) => s.subjectId == _selectedSubjectId)
-            .toList();
+    final availableStrands = _selectedSubjectId.isEmpty
+        ? const <SchemeStrandEntity>[]
+        : (classStrands.isNotEmpty
+            ? classStrands
+            : ecs.activeYearStrands
+                .where(
+                  (s) =>
+                      scope.canViewSchemeStrand(s) &&
+                      s.subjectId == _selectedSubjectId,
+                )
+                .toList());
     if (!availableStrands.any((s) => s.id == _selectedStrandId)) {
       _selectedStrandId = availableStrands.firstOrNull?.id ?? '';
     }
 
     final availableSubstrands = ecs.activeYearSubstrands
-        .where((sub) => sub.strandId == _selectedStrandId)
+        .where(
+          (sub) =>
+              scope.canViewSchemeSubstrand(sub) &&
+              sub.strandId == _selectedStrandId,
+        )
         .toList();
     if (!availableSubstrands.any((sub) => sub.id == _selectedSubstrandId)) {
       _selectedSubstrandId = availableSubstrands.firstOrNull?.id ?? '';
@@ -211,8 +232,14 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     final activeSubstrand = availableSubstrands
         .where((sub) => sub.id == _selectedSubstrandId)
         .firstOrNull;
-    final teacherIdToUse =
-        user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default';
+    final teacherIdToUse = role == PortalRole.teacher
+        ? (scope.resolvedTeacherId ?? '')
+        : (user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default');
+    final canRecord = !isParent &&
+        (role != PortalRole.teacher ||
+            (scope.hasTeacherProfile &&
+                visibleClassrooms.isNotEmpty &&
+                visibleSubjects.isNotEmpty));
 
     final parentLearners = isParent
         ? [
@@ -220,7 +247,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
               if (ecs.findAnyLearnerById(id) != null)
                 ecs.findAnyLearnerById(id)!,
           ]
-        : ecs.activeLearners;
+        : scope.visibleLearners(ecs.activeLearners);
     if (_selectedStudentId.isEmpty ||
         !parentLearners.any((l) => l.id == _selectedStudentId)) {
       _selectedStudentId = parentLearners.firstOrNull?.id ?? '';
@@ -295,6 +322,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                     : () => showDataEntryTemplatesDialog(
                           context: context,
                           ecs: ecs,
+                          teacherScope: scope,
                           initialClassroomId: _selectedClassroomId,
                           initialSubjectId: _selectedSubjectId,
                           initialSubstrandId: _selectedSubstrandId,
@@ -304,11 +332,12 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
               ),
             if (!isParent)
               OutlinedButton.icon(
-                onPressed: isBusy
+                onPressed: (isBusy || !canRecord)
                     ? null
                     : () {
+                        final scopedState = _scopedAssessmentEcs(ecs, scope);
                         final prefilled = buildAssessmentEntryTemplateCsv(
-                          ecs,
+                          scopedState,
                           classroomId: _selectedClassroomId,
                           substrandId: _selectedSubstrandId,
                         );
@@ -336,12 +365,17 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                               : null,
                           prefilledTemplateFileName:
                               'assessment-class-sheet.csv',
-                          referenceState: ecs,
+                          referenceState: scopedState,
                           referenceFocusTemplateId: 'assessments',
                           onPreview: (raw) {
                             final latestEcs = ref.read(schoolEcsProvider);
-                            final plan = planAssessmentImport(
+                            final latestScope = TeacherScope.resolve(
                               latestEcs,
+                              role: role,
+                              user: ref.read(currentUserProvider).value,
+                            );
+                            final plan = planAssessmentImport(
+                              _scopedAssessmentEcs(latestEcs, latestScope),
                               raw,
                               teacherId: teacherIdToUse,
                             );
@@ -357,15 +391,30 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                           },
                           onImport: (csv) async {
                             final latestEcs = ref.read(schoolEcsProvider);
-                            final plan = planAssessmentImport(
+                            final latestScope = TeacherScope.resolve(
                               latestEcs,
+                              role: role,
+                              user: ref.read(currentUserProvider).value,
+                            );
+                            final plan = planAssessmentImport(
+                              _scopedAssessmentEcs(latestEcs, latestScope),
                               csv,
                               teacherId: teacherIdToUse,
                             );
-                            final saved = plan.entries.isEmpty
+                            final allowedEntries = plan.entries
+                                .where(
+                                  (e) =>
+                                      !latestScope.isTeacher ||
+                                      latestScope.canViewAssessment(
+                                        e,
+                                        latestEcs,
+                                      ),
+                                )
+                                .toList();
+                            final saved = allowedEntries.isEmpty
                                 ? 0
                                 : await notifier.importAssessmentEntries(
-                                    plan.entries,
+                                    allowedEntries,
                                   );
                             return CsvImportOutcome(saved, plan.errors);
                           },
@@ -376,7 +425,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
               ),
             if (!isParent)
               FilledButton.icon(
-                onPressed: isBusy
+                onPressed: (isBusy || !canRecord)
                     ? null
                     : () => showAssessmentEntryDialog(
                         context: context,
@@ -415,9 +464,13 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
             context: context,
             p: p,
             ecs: ecs,
+            scope: scope,
+            visibleClassrooms: visibleClassrooms,
+            visibleSubjects: visibleSubjects,
             notifier: notifier,
             role: role,
             teacherId: teacherIdToUse,
+            canRecord: canRecord,
             availableStrands: availableStrands,
             availableSubstrands: availableSubstrands,
             activeSubstrand: activeSubstrand,
@@ -427,16 +480,27 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
             context: context,
             p: p,
             ecs: ecs,
+            scope: scope,
             isParent: isParent,
             parentLearners: parentLearners,
           ),
         if (_activeTab == 2 && !isParent)
-          _buildSchemeAuditTab(context: context, p: p, ecs: ecs),
+          _buildSchemeAuditTab(
+            context: context,
+            p: p,
+            ecs: ecs,
+            scope: scope,
+            visibleClassrooms: visibleClassrooms,
+            visibleSubjects: visibleSubjects,
+          ),
         if (_activeTab == 3)
           _buildEvaluationsLogTab(
             context: context,
             p: p,
             ecs: ecs,
+            scope: scope,
+            visibleClassrooms: visibleClassrooms,
+            visibleSubjects: visibleSubjects,
             role: role,
             isParent: isParent,
             parentLearners: parentLearners,
@@ -445,20 +509,43 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     );
   }
 
+  SchoolEcsState _scopedAssessmentEcs(SchoolEcsState ecs, TeacherScope scope) {
+    if (!scope.isTeacher) return ecs;
+    return ecs.copyWith(
+      classrooms: scope.visibleClassrooms(ecs),
+      subjects: scope.visibleSubjects(ecs),
+      learners: scope.visibleLearners(ecs.learners),
+      graduatedLearners: const [],
+      transferredLearners: const [],
+      strands: ecs.strands.where(scope.canViewSchemeStrand).toList(),
+      substrands: ecs.substrands.where(scope.canViewSchemeSubstrand).toList(),
+      assessments: ecs.assessments
+          .where((a) => scope.canViewAssessment(a, ecs))
+          .toList(),
+    );
+  }
+
   Widget _buildClassMatrixTab({
     required BuildContext context,
     required ScholaPalette p,
     required SchoolEcsState ecs,
+    required TeacherScope scope,
+    required List<ClassroomEntity> visibleClassrooms,
+    required List<SubjectEntity> visibleSubjects,
     required dynamic notifier,
     required PortalRole role,
     required String teacherId,
+    required bool canRecord,
     required List<SchemeStrandEntity> availableStrands,
     required List<SchemeSubstrandEntity> availableSubstrands,
     required SchemeSubstrandEntity? activeSubstrand,
   }) {
-    final matrixLearners = ecs.activeLearners
-        .where((l) => l.classroomId == _selectedClassroomId)
-        .toList();
+    final matrixLearners = _selectedClassroomId.isEmpty
+        ? const <dynamic>[]
+        : scope
+            .visibleLearners(ecs.activeLearners)
+            .where((l) => l.classroomId == _selectedClassroomId)
+            .toList();
 
     final learnerIds = matrixLearners.map((l) => l.id).toSet();
     final currentAssessments = activeSubstrand == null
@@ -511,13 +598,19 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   key: ValueKey((
                     'dd_4',
                     _selectedClassroomId.isEmpty ? null : _selectedClassroomId,
+                    visibleClassrooms.length,
                   )),
                   initialValue: _selectedClassroomId.isEmpty
                       ? null
                       : _selectedClassroomId,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Classroom'),
-                  items: ecs.classrooms
+                  decoration: InputDecoration(
+                    labelText: 'Classroom',
+                    hintText: visibleClassrooms.isEmpty
+                        ? 'No homeroom assigned'
+                        : null,
+                  ),
+                  items: visibleClassrooms
                       .map(
                         (c) => DropdownMenuItem(
                           value: c.id,
@@ -528,14 +621,16 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                         ),
                       )
                       .toList(),
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() {
-                        _selectedClassroomId = v;
-                      });
-                      _loadAssessmentBooksData(classroomId: v);
-                    }
-                  },
+                  onChanged: visibleClassrooms.isEmpty
+                      ? null
+                      : (v) {
+                          if (v != null) {
+                            setState(() {
+                              _selectedClassroomId = v;
+                            });
+                            _loadAssessmentBooksData(classroomId: v);
+                          }
+                        },
                 ),
               ),
               SizedBox(
@@ -544,15 +639,19 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   key: ValueKey((
                     'dd_5',
                     _selectedSubjectId.isEmpty ? null : _selectedSubjectId,
+                    visibleSubjects.length,
                   )),
                   initialValue: _selectedSubjectId.isEmpty
                       ? null
                       : _selectedSubjectId,
                   isExpanded: true,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Learning Area / Subject',
+                    hintText: visibleSubjects.isEmpty
+                        ? 'No subjects assigned'
+                        : null,
                   ),
-                  items: ecs.subjects
+                  items: visibleSubjects
                       .map(
                         (s) => DropdownMenuItem(
                           value: s.id,
@@ -563,13 +662,15 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                         ),
                       )
                       .toList(),
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() {
-                        _selectedSubjectId = v;
-                      });
-                    }
-                  },
+                  onChanged: visibleSubjects.isEmpty
+                      ? null
+                      : (v) {
+                          if (v != null) {
+                            setState(() {
+                              _selectedSubjectId = v;
+                            });
+                          }
+                        },
                 ),
               ),
               SizedBox(
@@ -740,7 +841,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                           ],
                         ),
                         OutlinedButton.icon(
-                          onPressed: isBusy
+                          onPressed: (isBusy || !canRecord || teacherId.isEmpty)
                               ? null
                               : () => runLockedAction(() async {
                                   final count = await notifier
@@ -779,7 +880,11 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                     runSpacing: 8,
                     children: [
                       for (final level in MasteryLevel.values)
-                        if (activeSubstrand.rubricFor(level.shortCode) != null)
+                        if (activeSubstrand.resolvedRubricFor(
+                              level.shortCode,
+                              ecs.rubricDescriptors,
+                            ) !=
+                            null)
                           Container(
                             constraints: const BoxConstraints(
                               minWidth: 180,
@@ -809,7 +914,10 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  activeSubstrand.rubricFor(level.shortCode)!,
+                                  activeSubstrand.resolvedRubricFor(
+                                    level.shortCode,
+                                    ecs.rubricDescriptors,
+                                  )!,
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: p.textSecondary,
@@ -1006,7 +1114,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                 final isSelected = entry?.mastery == m;
                                 return InkWell(
                                   borderRadius: BorderRadius.circular(6),
-                                  onTap: isBusy
+                                  onTap: (isBusy || !canRecord || teacherId.isEmpty)
                                       ? null
                                       : () => runLockedAction(() async {
                                           await notifier.quickRateAssessment(
@@ -1062,61 +1170,72 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                 size: 18,
                                 color: p.textSecondary,
                               ),
-                              onPressed: isBusy
-                                  ? null
-                                  : () => showAssessmentEntryDialog(
-                                      context: context,
-                                      ref: ref,
-                                      role: role,
-                                      teacherId: teacherId,
-                                      initialLearnerId: learner.id,
-                                      initialSubjectId: _selectedSubjectId,
-                                      initialStrandId: _selectedStrandId,
-                                      initialSubstrandId: _selectedSubstrandId,
-                                      existingEntry: entry,
-                                    ),
-                            ),
-                            if (entry != null)
-                              IconButton(
-                                tooltip: 'Delete assessment record',
-                                icon: Icon(
-                                  Icons.delete_outline,
-                                  size: 18,
-                                  color: p.danger,
-                                ),
-                                onPressed: isBusy
+                                onPressed: (isBusy || !canRecord || teacherId.isEmpty)
                                     ? null
-                                    : () => runLockedAction(() async {
-                                        await notifier.deleteAssessmentEntry(
-                                          entry.id,
-                                        );
-                                        if (!context.mounted) {
-                                          return;
-                                        }
-                                        showActionSnackBar(
-                                          context,
-                                          kind: ActionFeedbackKind.info,
-                                          message: 'Assessment record removed.',
-                                        );
-                                      }),
+                                    : () => showAssessmentEntryDialog(
+                                        context: context,
+                                        ref: ref,
+                                        role: role,
+                                        teacherId: teacherId,
+                                        initialLearnerId: learner.id,
+                                        initialSubjectId: _selectedSubjectId,
+                                        initialStrandId: _selectedStrandId,
+                                        initialSubstrandId: _selectedSubstrandId,
+                                        existingEntry: entry,
+                                      ),
                               ),
-                          ],
+                              if (entry != null)
+                                IconButton(
+                                  tooltip: 'Delete assessment record',
+                                  icon: Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                    color: p.danger,
+                                  ),
+                                  onPressed: (isBusy || !canRecord)
+                                      ? null
+                                      : () => runLockedAction(() async {
+                                          await notifier.deleteAssessmentEntry(
+                                            entry.id,
+                                          );
+                                          if (!context.mounted) {
+                                            return;
+                                          }
+                                          showActionSnackBar(
+                                            context,
+                                            kind: ActionFeedbackKind.info,
+                                            message: 'Assessment record removed.',
+                                          );
+                                        }),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      if (entry != null &&
+                          entry.performanceComment.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          entry.performanceComment,
+                          style: TextStyle(fontSize: 12, color: p.textSecondary),
                         ),
                       ],
-                    ),
-                    if (entry != null &&
-                        entry.performanceComment.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        entry.performanceComment,
-                        style: TextStyle(fontSize: 12, color: p.textSecondary),
-                      ),
                     ],
-                  ],
-                ),
-              );
-            }),
-        ] else
+                  ),
+                );
+              }),
+        ] else if (scope.isTeacher &&
+            (visibleClassrooms.isEmpty || visibleSubjects.isEmpty))
+          ScholaEmptyState(
+            icon: Icons.school_outlined,
+            title: visibleClassrooms.isEmpty
+                ? 'No homeroom class assigned'
+                : 'No learning areas assigned',
+            message: visibleClassrooms.isEmpty
+                ? 'Your teacher profile must be assigned as class teacher for at least one stream to record assessments here.'
+                : 'No learning areas are assigned to your teacher profile yet.',
+          )
+        else
           ScholaEmptyState(
             icon: Icons.account_tree_outlined,
             title: 'No substrands registered for this scheme',
@@ -1136,12 +1255,17 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     required BuildContext context,
     required ScholaPalette p,
     required SchoolEcsState ecs,
+    required TeacherScope scope,
     required bool isParent,
     required List<dynamic> parentLearners,
   }) {
     final report = _selectedStudentId.isEmpty
         ? null
-        : buildLearnerCbeReport(ecs, _selectedStudentId);
+        : buildLearnerCbeReport(
+            ecs,
+            _selectedStudentId,
+            allowedSubjectIds: scope.isTeacher ? scope.assignedSubjectIds : null,
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1217,7 +1341,9 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
             title: 'No learner selected',
             message: isParent
                 ? 'No children are linked to this guardian account yet.'
-                : 'Select a learner above to view their CBE Portfolio Book.',
+                : (scope.isTeacher && parentLearners.isEmpty)
+                    ? 'No homeroom learners assigned to your teacher profile yet.'
+                    : 'Select a learner above to view their CBE Portfolio Book.',
           )
         else ...[
           ScholaCard(
@@ -1431,14 +1557,15 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                                                     ),
                                                   ],
                                                   if (asm != null &&
-                                                      (sub.rubrics[asm.mastery
-                                                                  .shortCode]
-                                                              ?.trim()
-                                                              .isNotEmpty ??
-                                                          false)) ...[
+                                                      (sub.resolvedRubricFor(
+                                                            asm.mastery
+                                                                .shortCode,
+                                                            ecs.rubricDescriptors,
+                                                          ) !=
+                                                          null)) ...[
                                                     const SizedBox(height: 3),
                                                     Text(
-                                                      '${asm.mastery.shortCode} Rubric: ${sub.rubrics[asm.mastery.shortCode]!}',
+                                                      '${asm.mastery.shortCode} Rubric: ${sub.resolvedRubricFor(asm.mastery.shortCode, ecs.rubricDescriptors)!}',
                                                       style: TextStyle(
                                                         fontSize: 11,
                                                         color: p.textSecondary,
@@ -1527,12 +1654,18 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     required BuildContext context,
     required ScholaPalette p,
     required SchoolEcsState ecs,
+    required TeacherScope scope,
+    required List<ClassroomEntity> visibleClassrooms,
+    required List<SubjectEntity> visibleSubjects,
   }) {
-    final auditItems = buildSchemeAssessmentAudit(
-      ecs,
-      _selectedClassroomId,
-      _selectedSubjectId,
-    );
+    final auditItems = (_selectedClassroomId.isEmpty ||
+            _selectedSubjectId.isEmpty)
+        ? const <SchemeSubstrandAuditItem>[]
+        : buildSchemeAssessmentAudit(
+            ecs,
+            _selectedClassroomId,
+            _selectedSubjectId,
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1549,13 +1682,19 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   key: ValueKey((
                     'dd_9',
                     _selectedClassroomId.isEmpty ? null : _selectedClassroomId,
+                    visibleClassrooms.length,
                   )),
                   initialValue: _selectedClassroomId.isEmpty
                       ? null
                       : _selectedClassroomId,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Classroom'),
-                  items: ecs.classrooms
+                  decoration: InputDecoration(
+                    labelText: 'Classroom',
+                    hintText: visibleClassrooms.isEmpty
+                        ? 'No homeroom assigned'
+                        : null,
+                  ),
+                  items: visibleClassrooms
                       .map(
                         (c) => DropdownMenuItem(
                           value: c.id,
@@ -1563,14 +1702,16 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                         ),
                       )
                       .toList(),
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() {
-                        _selectedClassroomId = v;
-                      });
-                      _loadAssessmentBooksData(classroomId: v);
-                    }
-                  },
+                  onChanged: visibleClassrooms.isEmpty
+                      ? null
+                      : (v) {
+                          if (v != null) {
+                            setState(() {
+                              _selectedClassroomId = v;
+                            });
+                            _loadAssessmentBooksData(classroomId: v);
+                          }
+                        },
                 ),
               ),
               SizedBox(
@@ -1579,13 +1720,19 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   key: ValueKey((
                     'dd_10',
                     _selectedSubjectId.isEmpty ? null : _selectedSubjectId,
+                    visibleSubjects.length,
                   )),
                   initialValue: _selectedSubjectId.isEmpty
                       ? null
                       : _selectedSubjectId,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Subject'),
-                  items: ecs.subjects
+                  decoration: InputDecoration(
+                    labelText: 'Subject',
+                    hintText: visibleSubjects.isEmpty
+                        ? 'No subjects assigned'
+                        : null,
+                  ),
+                  items: visibleSubjects
                       .map(
                         (s) => DropdownMenuItem(
                           value: s.id,
@@ -1593,13 +1740,15 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                         ),
                       )
                       .toList(),
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() {
-                        _selectedSubjectId = v;
-                      });
-                    }
-                  },
+                  onChanged: visibleSubjects.isEmpty
+                      ? null
+                      : (v) {
+                          if (v != null) {
+                            setState(() {
+                              _selectedSubjectId = v;
+                            });
+                          }
+                        },
                 ),
               ),
             ],
@@ -1609,9 +1758,14 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         if (auditItems.isEmpty)
           ScholaEmptyState(
             icon: Icons.verified_outlined,
-            title: 'No substrands found for this audit',
-            message:
-                'No scheme substrands match this classroom and subject yet.',
+            title: scope.isTeacher &&
+                    (visibleClassrooms.isEmpty || visibleSubjects.isEmpty)
+                ? 'No assigned homeroom or learning area to audit'
+                : 'No substrands found for this audit',
+            message: scope.isTeacher &&
+                    (visibleClassrooms.isEmpty || visibleSubjects.isEmpty)
+                ? 'Ensure your teacher profile has a homeroom stream and assigned learning areas.'
+                : 'No scheme substrands match this classroom and subject yet.',
             action: OutlinedButton.icon(
               onPressed: () => PortalNavigator.go(context, '/schemes'),
               icon: const Icon(Icons.menu_book_outlined, size: 15),
@@ -1721,6 +1875,9 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     required BuildContext context,
     required ScholaPalette p,
     required SchoolEcsState ecs,
+    required TeacherScope scope,
+    required List<ClassroomEntity> visibleClassrooms,
+    required List<SubjectEntity> visibleSubjects,
     required PortalRole role,
     required bool isParent,
     required List<dynamic> parentLearners,
@@ -1733,6 +1890,14 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         )
         .toList();
 
+    final effectiveLogClassFilter = (_logClassFilter == 'all' ||
+            visibleClassrooms.any((c) => c.id == _logClassFilter))
+        ? _logClassFilter
+        : 'all';
+    final effectiveLogSubjectFilter = (_logSubjectFilter == 'all' ||
+            visibleSubjects.any((s) => s.id == _logSubjectFilter))
+        ? _logSubjectFilter
+        : 'all';
     final parentIds = parentLearners.map((l) => l.id).toSet();
     final q = _searchQuery.trim().toLowerCase();
 
@@ -1740,13 +1905,17 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
       if (isParent && !parentIds.contains(entry.learnerId)) {
         return false;
       }
-      final learner = ecs.findAnyLearnerById(entry.learnerId);
-      if (!isParent &&
-          _logClassFilter != 'all' &&
-          learner?.classroomId != _logClassFilter) {
+      if (scope.isTeacher && !scope.canViewAssessment(entry, ecs)) {
         return false;
       }
-      if (_logSubjectFilter != 'all' && entry.subjectId != _logSubjectFilter) {
+      final learner = ecs.findAnyLearnerById(entry.learnerId);
+      if (!isParent &&
+          effectiveLogClassFilter != 'all' &&
+          learner?.classroomId != effectiveLogClassFilter) {
+        return false;
+      }
+      if (effectiveLogSubjectFilter != 'all' &&
+          entry.subjectId != effectiveLogSubjectFilter) {
         return false;
       }
       if (_logMasteryFilter != 'all' &&
@@ -1806,16 +1975,24 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                 SizedBox(
                   width: 180,
                   child: DropdownButtonFormField<String>(
-                    key: ValueKey(('dd_11', _logClassFilter)),
-                    initialValue: _logClassFilter,
+                    key: ValueKey((
+                      'dd_11',
+                      effectiveLogClassFilter,
+                      visibleClassrooms.length,
+                    )),
+                    initialValue: effectiveLogClassFilter,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Classroom'),
                     items: [
-                      const DropdownMenuItem(
+                      DropdownMenuItem(
                         value: 'all',
-                        child: Text('All Classrooms'),
+                        child: Text(
+                          scope.isTeacher
+                              ? 'All My Classes'
+                              : 'All Classrooms',
+                        ),
                       ),
-                      ...ecs.classrooms.map(
+                      ...visibleClassrooms.map(
                         (c) => DropdownMenuItem(
                           value: c.id,
                           child: Text(c.name, overflow: TextOverflow.ellipsis),
@@ -1839,16 +2016,24 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
               SizedBox(
                 width: 180,
                 child: DropdownButtonFormField<String>(
-                  key: ValueKey(('dd_12', _logSubjectFilter)),
-                  initialValue: _logSubjectFilter,
+                  key: ValueKey((
+                    'dd_12',
+                    effectiveLogSubjectFilter,
+                    visibleSubjects.length,
+                  )),
+                  initialValue: effectiveLogSubjectFilter,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Subject'),
                   items: [
-                    const DropdownMenuItem(
+                    DropdownMenuItem(
                       value: 'all',
-                      child: Text('All Subjects'),
+                      child: Text(
+                        scope.isTeacher
+                            ? 'All Assigned Subjects'
+                            : 'All Subjects',
+                      ),
                     ),
-                    ...ecs.subjects.map(
+                    ...visibleSubjects.map(
                       (s) => DropdownMenuItem(
                         value: s.id,
                         child: Text(s.name, overflow: TextOverflow.ellipsis),
@@ -1907,8 +2092,8 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                 : 'Adjust your search query or filter selections to view recorded evaluations.',
             action:
                 (_searchQuery.trim().isNotEmpty ||
-                    _logClassFilter != 'all' ||
-                    _logSubjectFilter != 'all' ||
+                    effectiveLogClassFilter != 'all' ||
+                    effectiveLogSubjectFilter != 'all' ||
                     _logMasteryFilter != 'all')
                 ? OutlinedButton.icon(
                     onPressed: () {

@@ -299,6 +299,23 @@ abstract final class UniquenessRegistry {
     );
   }
 
+  static UniqueKeyLockSpec? rubricDescriptorSpec(
+    RubricDescriptorEntity rubric,
+  ) {
+    final norm = canonicalCompactKey(rubric.code);
+    if (norm.isEmpty) return null;
+    final codeDisplay = normalizeCatalogCode(rubric.code);
+    return UniqueKeyLockSpec(
+      keyId: _capKeyId('rubric_code__$norm'),
+      entityType: 'rubric_descriptor',
+      entityId: rubric.id,
+      scopeKey: 'global',
+      normalizedValue: norm,
+      displayValue: codeDisplay.isEmpty ? rubric.code.trim() : codeDisplay,
+      ownerLabel: '$codeDisplay (${rubric.level.shortCode}): ${rubric.displayHeading}',
+    );
+  }
+
   static UniqueKeyLockSpec? teacherEmailSpec(
     TeacherEntity teacher, {
     bool archived = false,
@@ -708,6 +725,30 @@ abstract final class UniquenessRegistry {
     return null;
   }
 
+  static UniqueConflict? checkRubricDescriptor(
+    SchoolEcsState state,
+    String code, {
+    String? ignoreId,
+  }) {
+    final norm = canonicalCompactKey(code);
+    if (norm.isEmpty) return null;
+    for (final r in state.rubricDescriptors) {
+      if (r.id == ignoreId) continue;
+      if (canonicalCompactKey(r.code) == norm) {
+        return UniqueConflict(
+          keyId: _capKeyId('rubric_code__$norm'),
+          entityType: 'rubric_descriptor',
+          conflictingEntityId: r.id,
+          ownerLabel: '${r.code}: ${r.displayHeading}',
+          displayValue: r.code,
+          message:
+              'Rubric code "${normalizeCatalogCode(code)}" is already assigned to ${r.level.shortCode} "${r.displayHeading}".',
+        );
+      }
+    }
+    return null;
+  }
+
   static UniqueConflict? checkTeacherEmail(
     SchoolEcsState state,
     String email, {
@@ -1080,6 +1121,9 @@ abstract final class UniquenessRegistry {
     }
     for (final t in state.curriculumTags) {
       collect(curriculumTagSpec(t));
+    }
+    for (final r in state.rubricDescriptors) {
+      collect(rubricDescriptorSpec(r));
     }
     for (final t in state.teachers) {
       collect(teacherEmailSpec(t));

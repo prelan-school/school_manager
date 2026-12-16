@@ -125,25 +125,25 @@ const List<GuideSection> scholaUserGuideSections = [
         [
           'Timetable & Class Register',
           'Configure days, streams, periods, and take roll call',
-          'View schedules and record daily class attendance',
+          'View My Teaching Matrix timetable; record daily attendance for assigned classes',
           'View linked child timetable & attendance on Child Details',
         ],
         [
           'Learners & Reports',
           'All enrolled, graduated, and transferred cohorts',
-          'All learner profiles, growth charts, and PDF reports',
+          'View learners and reports for assigned class teacher streams',
           'Linked children only (switch children in sidebar)',
         ],
         [
           'Diary & Assessment Books',
           'Write notes, review sign-offs, and record/audit scores',
-          'Send daily diary entries and grade mastery levels',
+          'Send diary notes to assigned classes; grade assigned subjects',
           'Read diary notes, sign off homework, and view mastery',
         ],
         [
           'Schemes & Lesson Plans',
           'Manage school-wide schemes, rubrics, and lesson plans',
-          'Author and update schemes and taught lessons',
+          'View and manage schemes and lesson plans for assigned subjects',
           'Not shown',
         ],
         [
@@ -205,11 +205,11 @@ const List<GuideSection> scholaUserGuideSections = [
         id: 'sec-04-timetable',
         title: 'Weekly Timetable, My Teaching Matrix & Day Mapping',
         summary:
-            'Teachers open straight to a green-highlighted Days by Classes and Learning Areas table, and can switch to Single Class or School-Wide views.',
+            'Teachers open directly to their own green-highlighted Days by Classes and Learning Areas table, while administrators configure school-wide schedules and day mapping.',
         steps: [
-          'Open Timetable & Days from Daily Operations. Teachers automatically see My Teaching Matrix, showing classes/streams as rows, mapped days as columns, and every scheduled period and learning area highlighted in green.',
-          'Filter My Teaching Matrix by a specific learning area or toggle between My Classes and All Streams. Click any green cell to open the lesson plan or update its delivery status.',
-          'Switch to Single Class Schedule to inspect one stream, or School-Wide Day Matrix to compare all classrooms on a selected day. Administrators can also inspect any teacher or configure Day Mapping, Class Streams, and Period Slots.',
+          'Open Timetable & Days from Daily Operations. Teachers automatically see My Teaching Matrix showing only their mapped days, classes/streams, periods, time slots, and learning areas highlighted in green.',
+          'Filter My Teaching Matrix by a specific assigned learning area or review your scheduled classes across mapped school days.',
+          'Administrators can switch between My Teaching Matrix, Single Class Schedule, and School-Wide Day Matrix, or configure Day Mapping, Class Streams, Teacher, Learning Area, Time Range, and Room assignments.',
         ],
       ),
       GuideSubsection(
@@ -312,7 +312,7 @@ const List<GuideSection> scholaUserGuideSections = [
             'Build clear term structures for each grade and subject, shared automatically across all streams in that grade.',
         bullets: [
           'Select the Grade, Subject, and Term (Term 1, Term 2, or Term 3).',
-          'Create Strands (broad topic headings) and Substrands (specific units with a unique substrand code, week range, learning outcomes, target lessons, teaching resources, assessment methods, and EE/ME/AE/BE rubrics). Every stream in the grade shares and teaches from the same scheme.',
+          'Create Strands (broad topic headings) and Substrands (specific units with a unique substrand code, week range, learning outcomes, target lessons, teaching resources, assessment methods, and registered EE/ME/AE/BE rubric codes). Every stream in the grade shares and teaches from the same scheme.',
           'To upload many rows at once, download the Schemes template (which uses the grade column) and Upload Support Guide from Templates.',
         ],
       ),
@@ -374,7 +374,7 @@ const List<GuideSection> scholaUserGuideSections = [
         summary:
             'Work through the 5-step checklist in School Setup when onboarding your school or starting a new term.',
         bullets: [
-          'Manage Subjects, Classrooms, Teachers, Learners, Learning Resources & Assessment Methods, and Academic Years (Planned, Active, or Archived) from dedicated tabs.',
+          'Manage Subjects, Classrooms, Teachers, Learners, Content Codes (Learning Resources, Assessment Methods, Competencies, Core Values, PCIs, and Rubrics), and Academic Years (Planned, Active, or Archived) from dedicated tabs.',
           'Use the Archive Vault tab to inspect or restore deleted or archived records whenever needed.',
         ],
       ),
@@ -386,7 +386,7 @@ const List<GuideSection> scholaUserGuideSections = [
         steps: [
           'Recommended Import Order: (1) Subjects, Classrooms & Teachers -> (2) Learners Roster -> (3) Schemes of Work -> (4) Lesson Plans -> (5) Assessment Scores.',
           'Open Templates in School Setup (or Schemes / Lessons / Assessments) and download the Upload Support Guide (.html or PDF) alongside your template.',
-          'Copy exact grade labels (for Schemes), subject codes, classroom names (for Lesson Plans and Learners), substrand codes, resource codes, and admission numbers directly from the guide into your spreadsheet before uploading.',
+          'Copy exact grade labels (for Schemes), subject codes, classroom names (for Lesson Plans and Learners), substrand codes, resource/method/rubric codes, and admission numbers directly from the guide into your spreadsheet before uploading.',
         ],
       ),
       GuideSubsection(

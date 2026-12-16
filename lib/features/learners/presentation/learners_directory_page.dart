@@ -4,6 +4,7 @@ import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/i18n/i18n.dart';
 import '../../../core/platform/web_io.dart';
 import '../../../core/utils/csv.dart';
@@ -84,14 +85,31 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final ecs = ref.watch(schoolEcsProvider);
+    final scope = TeacherScope.resolve(ecs, role: role, user: user);
+    final visibleClassrooms = scope.visibleClassrooms(ecs);
+    final effectiveClassroomId = (_classroomId == 'all' ||
+            visibleClassrooms.any((c) => c.id == _classroomId))
+        ? _classroomId
+        : 'all';
     final selectedParentLearnerId = ref.watch(selectedParentLearnerIdProvider);
 
-    final activeLearners = ecs.activeLearners;
-    final exitedRecords = _cohort == 'graduated'
-        ? ecs.graduatedLearnersForYear(_exitedYear)
-        : _cohort == 'transferred'
-            ? ecs.transferredLearnersForYear(_exitedYear)
-            : const <ExitedLearnerRecord>[];
+    bool canViewExited(ExitedLearnerRecord r) =>
+        !scope.isTeacher ||
+        scope.homeroomClassroomIds.contains(r.learner.classroomId) ||
+        scope.homeroomClassrooms
+            .any((c) => c.name == r.previousClassroomName);
+
+    final activeLearners = scope.visibleLearners(ecs.activeLearners);
+    final scopedGraduatedAll = ecs.graduatedLearners.where(canViewExited).toList();
+    final scopedTransferredAll =
+        ecs.transferredLearners.where(canViewExited).toList();
+    final exitedRecords = (_cohort == 'graduated'
+            ? ecs.graduatedLearnersForYear(_exitedYear)
+            : _cohort == 'transferred'
+                ? ecs.transferredLearnersForYear(_exitedYear)
+                : const <ExitedLearnerRecord>[])
+        .where(canViewExited)
+        .toList();
 
     final q = _search.trim().toLowerCase();
 
@@ -102,7 +120,8 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
     ];
 
     final filteredActive = activeLearners.where((l) {
-      final matchClass = _classroomId == 'all' || l.classroomId == _classroomId;
+      final matchClass = effectiveClassroomId == 'all' ||
+          l.classroomId == effectiveClassroomId;
       final matchSearch = q.isEmpty ||
           l.name.toLowerCase().contains(q) ||
           l.admissionNo.toLowerCase().contains(q);
@@ -226,21 +245,27 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                 SizedBox(
                   width: 210,
                   child: DropdownButtonFormField<String>(
-                    key: ValueKey(('dd_25', _classroomId)),
-                    initialValue: _classroomId,
+                    key: ValueKey((
+                      'dd_25',
+                      effectiveClassroomId,
+                      visibleClassrooms.length,
+                    )),
+                    initialValue: effectiveClassroomId,
                     isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Classroom',
                     ),
                     items: [
-                      const DropdownMenuItem(
+                      DropdownMenuItem(
                         value: 'all',
                         child: Text(
-                          'All Classrooms',
+                          role == PortalRole.teacher
+                              ? 'All My Classes'
+                              : 'All Classrooms',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      ...ecs.classrooms.map(
+                      ...visibleClassrooms.map(
                         (c) => DropdownMenuItem(
                           value: c.id,
                           child: Text(c.name, overflow: TextOverflow.ellipsis),
@@ -299,17 +324,17 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
               options: [
                 ScholaSegmentOption(
                   value: 'enrolled',
-                  label: 'Enrolled (${ecs.activeLearners.length})',
+                  label: 'Enrolled (${activeLearners.length})',
                   icon: Icons.school_outlined,
                 ),
                 ScholaSegmentOption(
                   value: 'graduated',
-                  label: 'Graduated (${ecs.graduatedLearners.length})',
+                  label: 'Graduated (${scopedGraduatedAll.length})',
                   icon: Icons.workspace_premium_outlined,
                 ),
                 ScholaSegmentOption(
                   value: 'transferred',
-                  label: 'Transferred (${ecs.transferredLearners.length})',
+                  label: 'Transferred (${scopedTransferredAll.length})',
                   icon: Icons.swap_horiz_outlined,
                 ),
               ],
@@ -322,19 +347,23 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
             icon: Icons.groups_outlined,
             title: role == PortalRole.parent
                 ? 'No linked children yet'
-                : _cohort == 'enrolled'
-                    ? 'No matching enrolled learners'
-                    : _cohort == 'graduated'
-                        ? 'No graduated learners found'
-                        : 'No transferred learners found',
+                : (role == PortalRole.teacher && visibleClassrooms.isEmpty)
+                    ? 'No homeroom class assigned'
+                    : _cohort == 'enrolled'
+                        ? 'No matching enrolled learners'
+                        : _cohort == 'graduated'
+                            ? 'No graduated learners found'
+                            : 'No transferred learners found',
             message: role == PortalRole.parent
                 ? 'Ask your school administrator to link your guardian account to a learner profile in Schema Studio.'
-                : _cohort == 'enrolled'
-                    ? 'Try adjusting your classroom filter or search query.'
-                    : _exitedYear == 'ALL'
-                        ? 'Graduated and transferred learners appear here once recorded.'
-                        : 'No learners recorded in $_cohort for $_exitedYear.',
-            action: (_classroomId != 'all' ||
+                : (role == PortalRole.teacher && visibleClassrooms.isEmpty)
+                    ? 'No stream lists you as class teacher yet.'
+                    : _cohort == 'enrolled'
+                        ? 'Try adjusting your classroom filter or search query.'
+                        : _exitedYear == 'ALL'
+                            ? 'Graduated and transferred learners appear here once recorded.'
+                            : 'No learners recorded in $_cohort for $_exitedYear.',
+            action: (effectiveClassroomId != 'all' ||
                         _search.trim().isNotEmpty ||
                         _exitedYear != 'ALL') &&
                     role != PortalRole.parent
@@ -385,6 +414,8 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                     const LearnerTimeframe(
                       preset: TimeframePreset.sinceRegistration,
                     ),
+                    allowedSubjectIds:
+                        role == PortalRole.teacher ? scope.assignedSubjectIds : null,
                   );
                   final isSelectedChild = role == PortalRole.parent &&
                       selectedParentLearnerId == learner.id;

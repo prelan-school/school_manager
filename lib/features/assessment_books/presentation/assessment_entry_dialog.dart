@@ -4,7 +4,9 @@ import '../../../app/app_theme.dart';
 import '../../../core/ecs/dynamic_field_factory.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/assessment_entry.dart';
 
 Future<void> showAssessmentEntryDialog({
@@ -19,21 +21,44 @@ Future<void> showAssessmentEntryDialog({
   AssessmentEntryEntity? existingEntry,
 }) async {
   final state = ref.read(schoolEcsProvider);
-  final preselectedId = existingEntry?.learnerId ?? initialLearnerId;
-  final preselectedLearner =
-      preselectedId != null ? state.findAnyLearnerById(preselectedId) : null;
-  final selectableLearners = [
-    ...state.activeLearners,
-    if (preselectedLearner != null &&
-        !state.activeLearners.any((l) => l.id == preselectedLearner.id))
-      preselectedLearner,
-  ];
-  if (selectableLearners.isEmpty || state.subjects.isEmpty) {
+  final scope = TeacherScope.resolve(
+    state,
+    role: role,
+    user: ref.read(currentUserProvider).value,
+  );
+  if (scope.isTeacher && (!scope.hasTeacherProfile || teacherId.trim().isEmpty)) {
     if (context.mounted) {
       showActionSnackBar(
         context,
         kind: ActionFeedbackKind.warning,
-        message: 'Add at least one active learner and subject in School Setup before recording assessments.',
+        message: 'No teacher profile linked to record assessments.',
+      );
+    }
+    return;
+  }
+  final preselectedId = existingEntry?.learnerId ?? initialLearnerId;
+  final preselectedLearner =
+      preselectedId != null ? state.findAnyLearnerById(preselectedId) : null;
+  final scopedActiveLearners = scope.visibleLearners(state.activeLearners);
+  final allowedPreselected =
+      (preselectedLearner != null && scope.canViewLearner(preselectedLearner))
+          ? preselectedLearner
+          : null;
+  final selectableLearners = [
+    ...scopedActiveLearners,
+    if (allowedPreselected != null &&
+        !scopedActiveLearners.any((l) => l.id == allowedPreselected.id))
+      allowedPreselected,
+  ];
+  final selectableSubjects = scope.visibleSubjects(state);
+  if (selectableLearners.isEmpty || selectableSubjects.isEmpty) {
+    if (context.mounted) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message: scope.isTeacher
+            ? 'You need an assigned homeroom stream and learning area before recording assessments.'
+            : 'Add at least one active learner and subject in School Setup before recording assessments.',
       );
     }
     return;
@@ -43,20 +68,29 @@ Future<void> showAssessmentEntryDialog({
           selectableLearners.any((l) => l.id == preselectedId))
       ? preselectedId
       : selectableLearners.first.id;
-  var selectedSubjectId = existingEntry?.subjectId ??
-      initialSubjectId ??
-      state.subjects.first.id;
+  final preferredSubjectId = existingEntry?.subjectId ?? initialSubjectId;
+  var selectedSubjectId = (preferredSubjectId != null &&
+          selectableSubjects.any((s) => s.id == preferredSubjectId))
+      ? preferredSubjectId
+      : selectableSubjects.first.id;
   var selectedStrandId = existingEntry?.strandId ??
       initialStrandId ??
       state.activeYearStrands
-          .where((s) => s.subjectId == selectedSubjectId)
+          .where(
+            (s) =>
+                scope.canViewSchemeStrand(s) && s.subjectId == selectedSubjectId,
+          )
           .firstOrNull
           ?.id ??
       '';
   var selectedSubstrandId = existingEntry?.substrandId ??
       initialSubstrandId ??
       state.activeYearSubstrands
-          .where((sub) => sub.strandId == selectedStrandId)
+          .where(
+            (sub) =>
+                scope.canViewSchemeSubstrand(sub) &&
+                sub.strandId == selectedStrandId,
+          )
           .firstOrNull
           ?.id ??
       '';
@@ -96,6 +130,7 @@ Future<void> showAssessmentEntryDialog({
           final classStrands = state.activeYearStrands
               .where(
                 (s) =>
+                    scope.canViewSchemeStrand(s) &&
                     s.subjectId == selectedSubjectId &&
                     (learnerCls == null ||
                         s.appliesToClassroom(
@@ -107,13 +142,21 @@ Future<void> showAssessmentEntryDialog({
           final strands = classStrands.isNotEmpty
               ? classStrands
               : state.activeYearStrands
-                  .where((s) => s.subjectId == selectedSubjectId)
+                  .where(
+                    (s) =>
+                        scope.canViewSchemeStrand(s) &&
+                        s.subjectId == selectedSubjectId,
+                  )
                   .toList();
           if (!strands.any((s) => s.id == selectedStrandId)) {
             selectedStrandId = strands.firstOrNull?.id ?? '';
           }
           final substrands = state.activeYearSubstrands
-              .where((sub) => sub.strandId == selectedStrandId)
+              .where(
+                (sub) =>
+                    scope.canViewSchemeSubstrand(sub) &&
+                    sub.strandId == selectedStrandId,
+              )
               .toList();
           if (!substrands.any((sub) => sub.id == selectedSubstrandId)) {
             selectedSubstrandId = substrands.firstOrNull?.id ?? '';
@@ -177,7 +220,7 @@ Future<void> showAssessmentEntryDialog({
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
-                      items: state.subjects
+                      items: selectableSubjects
                           .map(
                             (s) => DropdownMenuItem(
                               value: s.id,
@@ -408,7 +451,10 @@ Future<void> showAssessmentEntryDialog({
                       ],
                     ),
                     if (activeSubstrand != null &&
-                        activeSubstrand.rubricFor(mastery.shortCode) !=
+                        activeSubstrand.resolvedRubricFor(
+                              mastery.shortCode,
+                              state.rubricDescriptors,
+                            ) !=
                             null) ...[
                       const SizedBox(height: 8),
                       Container(
@@ -419,7 +465,7 @@ Future<void> showAssessmentEntryDialog({
                           border: Border.all(color: ctx.schola.border),
                         ),
                         child: Text(
-                          'Scheme Rubric (${mastery.shortCode}): ${activeSubstrand.rubricFor(mastery.shortCode)!}',
+                          'Scheme Rubric (${mastery.shortCode}): ${activeSubstrand.resolvedRubricFor(mastery.shortCode, state.rubricDescriptors)!}',
                           style: TextStyle(
                             fontSize: 11.5,
                             color: ctx.schola.textSecondary,

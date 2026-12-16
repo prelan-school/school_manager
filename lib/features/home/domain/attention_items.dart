@@ -54,56 +54,46 @@ List<AttentionItem> computeAttentionItems({
 
   switch (role) {
     case PortalRole.teacher:
-      final mySlots = state.activeYearTimetableSlots
-          .where((s) =>
-              s.day == dayCode && (teacherId == null || s.teacherId == teacherId))
-          .toList();
-      if (mySlots.isNotEmpty) {
-        items.add(AttentionItem(
-          message:
-              'You have ${mySlots.length} ${_plural(mySlots.length, 'period', 'periods')} today.',
-          route: '/timetable',
-          actionLabel: 'View timetable',
-        ));
-        final unplanned =
-            mySlots.where((s) => (s.lessonPlanId ?? '').isEmpty).length;
-        if (unplanned > 0) {
+      if (teacherId != null && teacherId.isNotEmpty) {
+        final mySlots = state.activeYearTimetableSlots
+            .where((s) => s.day == dayCode && s.teacherId == teacherId)
+            .toList();
+        if (mySlots.isNotEmpty) {
           items.add(AttentionItem(
             message:
-                '$unplanned of today\'s ${_plural(unplanned, 'period has', 'periods have')} no lesson plan yet.',
-            route: '/lessons',
-            level: AttentionLevel.warning,
-            actionLabel: 'Plan lessons',
+                'You have ${mySlots.length} ${_plural(mySlots.length, 'period', 'periods')} today.',
+            route: '/timetable',
+            actionLabel: 'View timetable',
           ));
         }
-      }
-      final due = state.activeYearLessonPlans
-          .where((p) =>
-              (teacherId == null || p.effectiveTeacherId == teacherId) &&
-              p.status != LessonStatus.taught &&
-              p.scheduledDate.compareTo(todayStr) <= 0)
-          .length;
-      if (due > 0) {
-        items.add(AttentionItem(
-          message:
-              '$due ${_plural(due, 'lesson plan is', 'lesson plans are')} due but not marked taught.',
-          route: '/lessons',
-          level: AttentionLevel.warning,
-          actionLabel: 'Review',
-        ));
-      }
-      final myClassrooms = state.classrooms.where(
-          (c) => teacherId == null || c.classTeacherId == teacherId);
-      for (final c in myClassrooms) {
-        final marked = state.activeYearAttendanceRecords
-            .any((r) => r.classroomId == c.id && r.date == todayStr);
-        if (!marked) {
+        final due = state.activeYearLessonPlans
+            .where((p) =>
+                p.effectiveTeacherId == teacherId &&
+                p.status != LessonStatus.taught &&
+                p.scheduledDate.compareTo(todayStr) <= 0)
+            .length;
+        if (due > 0) {
           items.add(AttentionItem(
-            message: 'Register not taken yet today for ${c.name}.',
-            route: '/register',
+            message:
+                '$due ${_plural(due, 'lesson plan is', 'lesson plans are')} due but not marked taught.',
+            route: '/lessons',
             level: AttentionLevel.warning,
-            actionLabel: 'Take register',
+            actionLabel: 'Review',
           ));
+        }
+        final myClassrooms = state.classrooms
+            .where((c) => c.classTeacherId == teacherId);
+        for (final c in myClassrooms) {
+          final marked = state.activeYearAttendanceRecords
+              .any((r) => r.classroomId == c.id && r.date == todayStr);
+          if (!marked) {
+            items.add(AttentionItem(
+              message: 'Register not taken yet today for ${c.name}.',
+              route: '/register',
+              level: AttentionLevel.warning,
+              actionLabel: 'Take register',
+            ));
+          }
         }
       }
       break;

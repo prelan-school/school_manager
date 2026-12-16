@@ -5,6 +5,7 @@ import '../../../app/router.dart';
 import '../../../core/ecs/dynamic_field_factory.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/cbe_curriculum_reference.dart';
@@ -62,6 +63,19 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final ecs = ref.watch(schoolEcsProvider);
+    final scope = TeacherScope.resolve(ecs, role: role, user: user);
+    final visibleClassrooms = scope.visibleClassrooms(ecs);
+    final effectiveClassroomId = (_selectedClassroomId == 'all' ||
+            visibleClassrooms.any((c) => c.id == _selectedClassroomId))
+        ? _selectedClassroomId
+        : 'all';
+    final teacherId = role == PortalRole.teacher
+        ? (scope.resolvedTeacherId ?? '')
+        : (user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? '');
+    final canTeacherLog = role == PortalRole.admin ||
+        (role == PortalRole.teacher &&
+            scope.hasTeacherProfile &&
+            visibleClassrooms.isNotEmpty);
 
     final diaryFields = ecs.dynamicFields
         .where(
@@ -77,11 +91,13 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
         ? yearDiary
             .where((d) => user?.linkedLearnerIds.contains(d.learnerId) ?? false)
             .toList()
-        : yearDiary;
+        : (role == PortalRole.teacher
+            ? yearDiary.where((d) => scope.canViewDiaryEntry(d, ecs)).toList()
+            : yearDiary);
 
     final filtered = scopedEntries.where((entry) {
-      if (_selectedClassroomId != 'all' &&
-          entry.classroomId != _selectedClassroomId) {
+      if (effectiveClassroomId != 'all' &&
+          entry.classroomId != effectiveClassroomId) {
         return false;
       }
       if (_selectedCompetency != 'all' &&
@@ -132,25 +148,25 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
               ),
             if (role != PortalRole.parent) ...[
               OutlinedButton.icon(
-                onPressed: isBusy || ecs.teachers.isEmpty
+                onPressed: isBusy || !canTeacherLog || teacherId.isEmpty
                     ? null
                     : () => showBroadcastDiaryDialog(
                           context: context,
                           ref: ref,
                           role: role,
-                          teacherId: user?.teacherId ?? ecs.teachers.first.id,
+                          teacherId: teacherId,
                         ),
                 icon: const Icon(Icons.campaign_outlined, size: 16),
                 label: const Text('Broadcast to Class'),
               ),
               FilledButton.icon(
-                onPressed: isBusy || ecs.teachers.isEmpty
+                onPressed: isBusy || !canTeacherLog || teacherId.isEmpty
                     ? null
                     : () => showDiaryEntryDialog(
                           context: context,
                           ref: ref,
                           role: role,
-                          teacherId: user?.teacherId ?? ecs.teachers.first.id,
+                          teacherId: teacherId,
                         ),
                 icon: const Icon(Icons.edit_note, size: 16),
                 label: const Text('Log CBE Entry'),
@@ -169,13 +185,24 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
               SizedBox(
                 width: 210,
                 child: DropdownButtonFormField<String>(
-                  key: ValueKey(('diary_cls_filter', _selectedClassroomId)),
-                  initialValue: _selectedClassroomId,
+                  key: ValueKey((
+                    'diary_cls_filter',
+                    effectiveClassroomId,
+                    visibleClassrooms.length,
+                  )),
+                  initialValue: effectiveClassroomId,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Classroom'),
                   items: [
-                    const DropdownMenuItem(value: 'all', child: Text('All Classrooms')),
-                    ...ecs.classrooms.map(
+                    DropdownMenuItem(
+                      value: 'all',
+                      child: Text(
+                        role == PortalRole.teacher
+                            ? 'All My Classes'
+                            : 'All Classrooms',
+                      ),
+                    ),
+                    ...visibleClassrooms.map(
                       (c) => DropdownMenuItem(
                         value: c.id,
                         child: Text(c.name, overflow: TextOverflow.ellipsis),
@@ -237,14 +264,18 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
           ScholaEmptyState(
             icon: Icons.book_outlined,
             title: scopedEntries.isEmpty
-                ? 'No diary entries yet'
+                ? (role == PortalRole.teacher && visibleClassrooms.isEmpty
+                    ? 'No homeroom class assigned'
+                    : 'No diary entries yet')
                 : 'No matching diary entries',
             message: scopedEntries.isEmpty
                 ? (role == PortalRole.parent
                     ? 'Teachers have not logged any CBE diary entries for your linked children yet.'
-                    : 'Log a CBE homework task or home-link activity to share with families.')
+                    : (role == PortalRole.teacher && visibleClassrooms.isEmpty
+                        ? 'Your teacher profile is not assigned as class teacher for any stream yet.'
+                        : 'Log a CBE homework task or home-link activity to share with families.'))
                 : 'Try adjusting your classroom, competency, or sign-off filter.',
-            action: (_selectedClassroomId != 'all' ||
+            action: (effectiveClassroomId != 'all' ||
                     _selectedCompetency != 'all' ||
                     _ackFilter != 'all')
                 ? OutlinedButton.icon(
@@ -258,13 +289,15 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                     icon: const Icon(Icons.filter_alt_off_outlined, size: 15),
                     label: const Text('Clear Filters'),
                   )
-                : (role != PortalRole.parent && ecs.teachers.isNotEmpty
+                : (canTeacherLog &&
+                        role != PortalRole.parent &&
+                        teacherId.isNotEmpty
                     ? FilledButton.icon(
                         onPressed: () => showDiaryEntryDialog(
                           context: context,
                           ref: ref,
                           role: role,
-                          teacherId: user?.teacherId ?? ecs.teachers.first.id,
+                          teacherId: teacherId,
                         ),
                         icon: const Icon(Icons.edit_note, size: 16),
                         label: const Text('Log CBE Entry'),
@@ -364,22 +397,25 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                                   ? p.successBorder
                                   : p.warningBorder,
                             ),
-                            const SizedBox(width: 4),
-                            IconButton(
-                              tooltip: 'Delete Diary Entry',
-                              visualDensity: VisualDensity.compact,
-                              icon: Icon(
-                                Icons.delete_outline,
-                                size: 17,
-                                color: p.danger,
+                            if (role == PortalRole.admin ||
+                                scope.canViewDiaryEntry(entry, ecs)) ...[
+                              const SizedBox(width: 4),
+                              IconButton(
+                                tooltip: 'Delete Diary Entry',
+                                visualDensity: VisualDensity.compact,
+                                icon: Icon(
+                                  Icons.delete_outline,
+                                  size: 17,
+                                  color: p.danger,
+                                ),
+                                onPressed: isBusy
+                                    ? null
+                                    : () => _confirmDeleteDiaryEntry(
+                                          context,
+                                          entry,
+                                        ),
                               ),
-                              onPressed: isBusy
-                                  ? null
-                                  : () => _confirmDeleteDiaryEntry(
-                                        context,
-                                        entry,
-                                      ),
-                            ),
+                            ],
                           ],
                         ),
                     ],

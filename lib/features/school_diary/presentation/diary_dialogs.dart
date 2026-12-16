@@ -4,10 +4,12 @@ import '../../../app/app_theme.dart';
 import '../../../core/ecs/dynamic_field_factory.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../../core/widgets/unique_conflict_banner.dart';
+import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/cbe_curriculum_reference.dart';
 import '../domain/diary_entry.dart';
 
@@ -19,25 +21,63 @@ Future<void> showDiaryEntryDialog({
   String? initialLearnerId,
 }) async {
   final state = ref.read(schoolEcsProvider);
+  final scope = TeacherScope.resolve(
+    state,
+    role: role,
+    user: ref.read(currentUserProvider).value,
+  );
+  if (scope.isTeacher && (!scope.hasTeacherProfile || teacherId.trim().isEmpty)) {
+    if (context.mounted) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message: 'No teacher profile linked to publish a diary entry.',
+      );
+    }
+    return;
+  }
   final preselectedLearner = initialLearnerId != null
       ? state.findAnyLearnerById(initialLearnerId)
       : null;
+  final scopedActiveLearners = scope.visibleLearners(state.activeLearners);
+  final allowedPreselected =
+      (preselectedLearner != null && scope.canViewLearner(preselectedLearner))
+          ? preselectedLearner
+          : null;
   final selectableLearners = [
-    ...state.activeLearners,
-    if (preselectedLearner != null &&
-        !state.activeLearners.any((l) => l.id == preselectedLearner.id))
-      preselectedLearner,
+    ...scopedActiveLearners,
+    if (allowedPreselected != null &&
+        !scopedActiveLearners.any((l) => l.id == allowedPreselected.id))
+      allowedPreselected,
   ];
   if (selectableLearners.isEmpty) {
+    if (context.mounted) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message: scope.isTeacher
+            ? 'No homeroom learners assigned to your teacher profile.'
+            : 'No learners available for a diary entry.',
+      );
+    }
     return;
   }
+  final selectableSubjects = scope.visibleSubjects(state);
+  final scopedTemplates = CbeCurriculumReference.preexistingDiaryTemplates
+      .where(
+        (tpl) =>
+            !scope.isTeacher ||
+            tpl.subjectId == null ||
+            scope.canViewSubject(tpl.subjectId),
+      )
+      .toList();
   var selectedLearnerId = (initialLearnerId != null &&
           selectableLearners.any((l) => l.id == initialLearnerId))
       ? initialLearnerId
       : selectableLearners.first.id;
   String? selectedTemplateId;
   String? selectedSubjectId =
-      state.subjects.isNotEmpty ? state.subjects.first.id : null;
+      selectableSubjects.isNotEmpty ? selectableSubjects.first.id : null;
   String? selectedStrandId;
   String? selectedSubstrandId;
   var selectedCompetency = defaultCurriculumTagCode(
@@ -54,8 +94,10 @@ Future<void> showDiaryEntryDialog({
     CurriculumTagKind.pci,
   );
 
-  final yearStrands = state.activeYearStrands;
-  final yearSubstrands = state.activeYearSubstrands;
+  final yearStrands =
+      state.activeYearStrands.where(scope.canViewSchemeStrand).toList();
+  final yearSubstrands =
+      state.activeYearSubstrands.where(scope.canViewSchemeSubstrand).toList();
 
   final initialLearner = selectableLearners
       .where((l) => l.id == selectedLearnerId)
@@ -173,7 +215,7 @@ Future<void> showDiaryEntryDialog({
                           value: null,
                           child: Text('Custom Entry (No Template)'),
                         ),
-                        ...CbeCurriculumReference.preexistingDiaryTemplates.map(
+                        ...scopedTemplates.map(
                           (tpl) => DropdownMenuItem<String?>(
                             value: tpl.id,
                             child: Text(
@@ -189,14 +231,13 @@ Future<void> showDiaryEntryDialog({
                           if (tplId == null) {
                             return;
                           }
-                          final tpl = CbeCurriculumReference
-                              .preexistingDiaryTemplates
+                          final tpl = scopedTemplates
                               .where((t) => t.id == tplId)
                               .firstOrNull;
                           if (tpl == null) {
                             return;
                           }
-                          if (state.subjects.any((s) => s.id == tpl.subjectId)) {
+                          if (selectableSubjects.any((s) => s.id == tpl.subjectId)) {
                             selectedSubjectId = tpl.subjectId;
                             final str = resolveStrandsFor(
                               selectedSubjectId,
@@ -310,7 +351,7 @@ Future<void> showDiaryEntryDialog({
                                 value: null,
                                 child: Text('General'),
                               ),
-                              ...state.subjects.map(
+                              ...selectableSubjects.map(
                                 (s) => DropdownMenuItem<String?>(
                                   value: s.id,
                                   child: Text(s.name, overflow: TextOverflow.ellipsis),
@@ -852,13 +893,47 @@ Future<void> showBroadcastDiaryDialog({
   required String teacherId,
 }) async {
   final state = ref.read(schoolEcsProvider);
-  if (state.classrooms.isEmpty) {
+  final scope = TeacherScope.resolve(
+    state,
+    role: role,
+    user: ref.read(currentUserProvider).value,
+  );
+  if (scope.isTeacher && (!scope.hasTeacherProfile || teacherId.trim().isEmpty)) {
+    if (context.mounted) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message: 'No teacher profile linked to broadcast a diary entry.',
+      );
+    }
     return;
   }
-  var selectedClassroomId = state.classrooms.first.id;
+  final selectableClassrooms = scope.visibleClassrooms(state);
+  if (selectableClassrooms.isEmpty) {
+    if (context.mounted) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message: scope.isTeacher
+            ? 'No homeroom class assigned to your teacher profile.'
+            : 'No classrooms available for broadcast.',
+      );
+    }
+    return;
+  }
+  final selectableSubjects = scope.visibleSubjects(state);
+  final scopedTemplates = CbeCurriculumReference.preexistingDiaryTemplates
+      .where(
+        (tpl) =>
+            !scope.isTeacher ||
+            tpl.subjectId == null ||
+            scope.canViewSubject(tpl.subjectId),
+      )
+      .toList();
+  var selectedClassroomId = selectableClassrooms.first.id;
   String? selectedTemplateId;
   String? selectedSubjectId =
-      state.subjects.isNotEmpty ? state.subjects.first.id : null;
+      selectableSubjects.isNotEmpty ? selectableSubjects.first.id : null;
   String? selectedStrandId;
   String? selectedSubstrandId;
   var selectedCompetency = defaultCurriculumTagCode(
@@ -875,8 +950,10 @@ Future<void> showBroadcastDiaryDialog({
     CurriculumTagKind.pci,
   );
 
-  final yearStrands = state.activeYearStrands;
-  final yearSubstrands = state.activeYearSubstrands;
+  final yearStrands =
+      state.activeYearStrands.where(scope.canViewSchemeStrand).toList();
+  final yearSubstrands =
+      state.activeYearSubstrands.where(scope.canViewSchemeSubstrand).toList();
 
   final initialBroadcastClass = state.classrooms
       .where((c) => c.id == selectedClassroomId)
@@ -990,7 +1067,7 @@ Future<void> showBroadcastDiaryDialog({
                           value: null,
                           child: Text('Custom Broadcast (No Template)'),
                         ),
-                        ...CbeCurriculumReference.preexistingDiaryTemplates.map(
+                        ...scopedTemplates.map(
                           (tpl) => DropdownMenuItem<String?>(
                             value: tpl.id,
                             child: Text(
@@ -1006,14 +1083,13 @@ Future<void> showBroadcastDiaryDialog({
                           if (tplId == null) {
                             return;
                           }
-                          final tpl = CbeCurriculumReference
-                              .preexistingDiaryTemplates
+                          final tpl = scopedTemplates
                               .where((t) => t.id == tplId)
                               .firstOrNull;
                           if (tpl == null) {
                             return;
                           }
-                          if (state.subjects.any((s) => s.id == tpl.subjectId)) {
+                          if (selectableSubjects.any((s) => s.id == tpl.subjectId)) {
                             selectedSubjectId = tpl.subjectId;
                             final str = resolveBroadcastStrandsFor(
                               selectedSubjectId,
@@ -1058,7 +1134,7 @@ Future<void> showBroadcastDiaryDialog({
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
-                      items: state.classrooms
+                      items: selectableClassrooms
                           .map(
                             (c) => DropdownMenuItem(
                               value: c.id,
@@ -1124,7 +1200,7 @@ Future<void> showBroadcastDiaryDialog({
                                 value: null,
                                 child: Text('General'),
                               ),
-                              ...state.subjects.map(
+                              ...selectableSubjects.map(
                                 (s) => DropdownMenuItem<String?>(
                                   value: s.id,
                                   child: Text(s.name, overflow: TextOverflow.ellipsis),

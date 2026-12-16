@@ -123,8 +123,9 @@ class LearnerLongitudinalSystem {
     SchoolEcsState state,
     String learnerId,
     PortalRole role,
-    LearnerTimeframe timeframe,
-  ) {
+    LearnerTimeframe timeframe, {
+    Set<String>? allowedSubjectIds,
+  }) {
     final learner = state.findAnyLearnerById(learnerId);
     if (learner == null) {
       return null;
@@ -142,7 +143,11 @@ class LearnerLongitudinalSystem {
       if (d.learnerId == learnerId) trackDate(d.date);
     }
     for (final a in state.assessments) {
-      if (a.learnerId == learnerId) trackDate(a.date);
+      if (a.learnerId == learnerId &&
+          (allowedSubjectIds == null ||
+              allowedSubjectIds.contains(a.subjectId))) {
+        trackDate(a.date);
+      }
     }
     for (final r in state.attendanceRecords) {
       if (r.learnerId == learnerId) trackDate(r.date);
@@ -164,7 +169,13 @@ class LearnerLongitudinalSystem {
       ..sort((a, b) => b.date.compareTo(a.date));
 
     final assessments = state.assessments
-        .where((a) => a.learnerId == learnerId && inWindow(a.date))
+        .where(
+          (a) =>
+              a.learnerId == learnerId &&
+              inWindow(a.date) &&
+              (allowedSubjectIds == null ||
+                  allowedSubjectIds.contains(a.subjectId)),
+        )
         .toList()
       ..sort((a, b) => b.date.compareTo(a.date));
 
@@ -292,13 +303,16 @@ class LearnerLongitudinalSystem {
     SchoolEcsState state,
     String learnerId,
     String fromDate,
-    String toDate,
-  ) {
+    String toDate, {
+    Set<String>? allowedSubjectIds,
+  }) {
     final assessments = state.assessments
         .where((a) =>
             a.learnerId == learnerId &&
             a.date.compareTo(fromDate) >= 0 &&
-            a.date.compareTo(toDate) <= 0)
+            a.date.compareTo(toDate) <= 0 &&
+            (allowedSubjectIds == null ||
+                allowedSubjectIds.contains(a.subjectId)))
         .toList()
       ..sort((a, b) => a.date.compareTo(b.date));
 
@@ -373,8 +387,9 @@ class LearnerReportFormatter {
 
   static String toMarkdown(
     SchoolEcsState state,
-    LearnerLongitudinalReport report,
-  ) {
+    LearnerLongitudinalReport report, {
+    Set<String>? allowedSubjectIds,
+  }) {
     final classroom = state.classrooms
         .where((c) => c.id == report.learner.classroomId)
         .firstOrNull;
@@ -383,6 +398,7 @@ class LearnerReportFormatter {
       report.learner.id,
       report.fromDate,
       report.toDate,
+      allowedSubjectIds: allowedSubjectIds,
     );
 
     final buf = StringBuffer()

@@ -5,6 +5,7 @@ import '../../../app/router.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/i18n/i18n.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/admin_ai_briefing_card.dart';
 import '../../../core/widgets/analytics_charts.dart';
@@ -17,6 +18,7 @@ import '../../../features/class_register/domain/attendance_record.dart';
 import '../../../features/learners/domain/learner.dart';
 import '../../../features/learners/domain/learner_longitudinal_system.dart';
 import '../../../features/lesson_plans/domain/lesson_plan.dart';
+import '../domain/school_event.dart';
 import 'school_calendar_card.dart';
 
 class HomeDashboardPage extends ConsumerStatefulWidget {
@@ -61,23 +63,60 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     final isAdmin = role == PortalRole.admin;
     final isTeacher = role == PortalRole.teacher;
     final isParent = role == PortalRole.parent;
+    final scope = TeacherScope.resolve(ecsState, role: role, user: user);
+    final visibleClassrooms = scope.visibleClassrooms(ecsState);
+    final visibleSubjects = scope.visibleSubjects(ecsState);
+    final visibleLearners = scope.visibleLearners(ecsState.activeLearners);
 
-    final totalLearners = ecsState.activeLearners.length;
-    final totalClassrooms = ecsState.classrooms.length;
+    final totalLearners =
+        isTeacher ? visibleLearners.length : ecsState.activeLearners.length;
+    final totalClassrooms =
+        isTeacher ? visibleClassrooms.length : ecsState.classrooms.length;
     final totalTeachers = ecsState.teachers.length;
-    final totalEvents = ecsState.activeYearSchoolEvents.length;
+    final totalEvents = visibleEventsForPortal(
+      events: ecsState.activeYearSchoolEvents,
+      role: role,
+      learners: [
+        ...ecsState.activeLearners,
+        if (isParent)
+          for (final id in user?.linkedLearnerIds ?? const <String>[])
+            if (ecsState.findExitedLearnerById(id) != null)
+              ecsState.findExitedLearnerById(id)!.learner,
+      ],
+      user: user,
+      allowedClassroomIds: isTeacher ? scope.homeroomClassroomIds : null,
+    ).length;
 
     // Live curriculum, attendance & lesson delivery metrics
     final coverageReports = SyllabusCoverageSystem.computeSubstrandCoverage(
       ecsState,
     );
-    final avgCoverage = coverageReports.isEmpty
+    final teacherGrades = visibleClassrooms
+        .map((c) => normalizeGradeLevel(c.gradeLevel))
+        .where((g) => g.isNotEmpty)
+        .toSet();
+    final scopedCoverageReports = isTeacher
+        ? coverageReports.where((r) {
+            if (!scope.canViewSubject(r.substrand.subjectId)) return false;
+            if (teacherGrades.isEmpty) return true;
+            return r.gradeLevel.isEmpty ||
+                teacherGrades.contains(normalizeGradeLevel(r.gradeLevel));
+          }).toList()
+        : coverageReports;
+    final avgCoverage = scopedCoverageReports.isEmpty
         ? 0
-        : (coverageReports.fold<int>(0, (sum, r) => sum + r.coveragePercent) /
-                  coverageReports.length)
+        : (scopedCoverageReports.fold<int>(
+                    0,
+                    (sum, r) => sum + r.coveragePercent,
+                  ) /
+                  scopedCoverageReports.length)
               .round();
 
-    final yearAttendance = ecsState.activeYearAttendanceRecords;
+    final yearAttendance = isTeacher
+        ? ecsState.activeYearAttendanceRecords
+              .where(scope.canViewAttendance)
+              .toList()
+        : ecsState.activeYearAttendanceRecords;
     final presentCount = yearAttendance
         .where(
           (a) =>
@@ -86,10 +125,14 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
         )
         .length;
     final attendanceRate = yearAttendance.isEmpty
-        ? 100
+        ? (isTeacher ? 0 : 100)
         : ((presentCount / yearAttendance.length) * 100).round();
 
-    final yearPlans = ecsState.activeYearLessonPlans;
+    final yearPlans = isTeacher
+        ? ecsState.activeYearLessonPlans
+              .where(scope.canViewLessonPlan)
+              .toList()
+        : ecsState.activeYearLessonPlans;
     final taughtCount = yearPlans
         .where((l) => l.status == LessonStatus.taught)
         .length;
@@ -103,6 +146,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     var approaching = 0;
     var developing = 0;
     for (final a in ecsState.activeYearAssessments) {
+      if (isTeacher && !scope.canViewAssessment(a, ecsState)) continue;
       switch (a.mastery) {
         case MasteryLevel.exceeding:
           exceeding++;
@@ -239,12 +283,14 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                           : () => showDataEntryTemplatesDialog(
                               context: context,
                               ecs: ecsState,
+                              teacherScope: scope,
                             ),
                       icon: const Icon(Icons.download_outlined, size: 16),
                       label: const Text('Data Templates'),
                     ),
                     FilledButton.icon(
-                      onPressed: isBusy
+                      onPressed: isBusy ||
+                              (isTeacher && visibleClassrooms.isEmpty)
                           ? null
                           : () => showDayEventsCrudDialog(
                               context: context,
@@ -320,7 +366,8 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
         ],
 
         // Empty workspace setup prompt
-        if (ecsState.isLiveSynced &&
+        if (isAdmin &&
+            ecsState.isLiveSynced &&
             ecsState.activeLearners.isEmpty &&
             ecsState.classrooms.isEmpty &&
             ecsState.subjects.isEmpty) ...[
@@ -379,6 +426,10 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
         _buildKpiStrip(
           context: context,
           isParent: isParent,
+          isTeacher: isTeacher,
+          scope: scope,
+          visibleClassrooms: visibleClassrooms,
+          visibleSubjects: visibleSubjects,
           ecsState: ecsState,
           linkedChildren: linkedChildren,
           totalLearners: totalLearners,
@@ -412,7 +463,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
               rolePriorityPanel = _buildTeacherWorkspace(
                 context,
                 ecsState,
-                user,
+                scope,
                 false,
                 p,
               );
@@ -471,9 +522,12 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
         if (!isParent) ...[
           const SizedBox(height: 18),
           ScholaCollapsibleSection(
-            title: 'Mastery & Curriculum Health',
-            subtitle:
-                'Learner mastery distribution, syllabus coverage, and attendance pulse.',
+            title: isTeacher
+                ? 'My Mastery & Curriculum Health'
+                : 'Mastery & Curriculum Health',
+            subtitle: isTeacher
+                ? 'Learner mastery in your homerooms, assigned syllabus coverage, and attendance pulse.'
+                : 'Learner mastery distribution, syllabus coverage, and attendance pulse.',
             icon: Icons.insights_outlined,
             badgeText: '$avgCoverage% Coverage · $attendanceRate% Attendance',
             initiallyExpanded: true,
@@ -774,36 +828,33 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
   Widget _buildTeacherWorkspace(
     BuildContext context,
     SchoolEcsState ecsState,
-    AuthUser? user,
+    TeacherScope scope,
     bool isWide,
     ScholaPalette p,
   ) {
-    final userEmail = (user?.email ?? '').trim().toLowerCase();
-    final matchedTeacher = (user?.teacherId != null &&
-            user!.teacherId!.trim().isNotEmpty)
-        ? ecsState.teachers.where((t) => t.id == user.teacherId).firstOrNull
-        : (userEmail.isNotEmpty
-            ? ecsState.teachers
-                .where((t) => t.email.trim().toLowerCase() == userEmail)
-                .firstOrNull
-            : null);
-    final teacher = matchedTeacher ?? ecsState.teachers.firstOrNull;
-    final teacherId = teacher?.id ??
-        ((user?.teacherId != null && user!.teacherId!.trim().isNotEmpty)
-            ? user.teacherId!.trim()
-            : 'tch_amara');
-    final daySlots =
-        ecsState.activeYearTimetableSlots
-            .where(
-              (s) =>
-                  s.teacherId == teacherId &&
-                  s.day.toLowerCase() == _teacherDayFilter.toLowerCase(),
-            )
-            .toList()
-          ..sort((a, b) => a.period.compareTo(b.period));
+    if (!scope.hasTeacherProfile) {
+      return ScholaCard(
+        padding: const EdgeInsets.all(20),
+        child: const ScholaEmptyState(
+          icon: Icons.person_off_outlined,
+          title: 'No Teacher Profile Linked',
+          message:
+              'Ask your school administrator to link your account to a teacher profile to unlock your timetable, homeroom register, and lesson plans.',
+        ),
+      );
+    }
+    final teacher = scope.teacher;
+    final teacherId = scope.resolvedTeacherId ?? '';
+    final daySlots = scope.timetableSlots
+        .where(
+          (s) => s.day.toLowerCase() == _teacherDayFilter.toLowerCase(),
+        )
+        .toList()
+      ..sort((a, b) => a.period.compareTo(b.period));
     final pendingPlans = ecsState.activeYearLessonPlans
         .where(
-          (lp) => lp.teacherId == teacherId && lp.status != LessonStatus.taught,
+          (lp) =>
+              scope.canViewLessonPlan(lp) && lp.status != LessonStatus.taught,
         )
         .toList();
 
@@ -831,7 +882,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Open a period lesson plan or jump directly to that class register.',
+                    'Your weekly timetable assignments. Jump to a homeroom register where you are class teacher.',
                     style: TextStyle(fontSize: 12, color: p.textMuted),
                   ),
                 ],
@@ -870,7 +921,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
               icon: Icons.schedule_outlined,
               title: 'No Periods on $_teacherDayFilter',
               message:
-                  'Select another weekday above or check the full weekly timetable.',
+                  'Select another weekday above or check your weekly teaching matrix.',
               action: OutlinedButton(
                 onPressed: () => PortalNavigator.go(context, '/timetable'),
                 child: const Text('Open Timetable'),
@@ -884,13 +935,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
               final cls = ecsState.classrooms
                   .where((c) => c.id == slot.classroomId)
                   .firstOrNull;
-              final plan = ecsState.activeYearLessonPlans
-                  .where(
-                    (lp) =>
-                        lp.id == slot.lessonPlanId ||
-                        lp.timetableSlotId == slot.id,
-                  )
-                  .firstOrNull;
+              final isHomeroom = scope.canViewClassroom(slot.classroomId);
               return Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(12),
@@ -925,39 +970,24 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                             color: p.textPrimary,
                           ),
                         ),
-                        Text(
-                          plan != null
-                              ? 'Lesson: ${plan.title} (${plan.status.label})'
-                              : 'No lesson plan linked yet',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: p.textSecondary,
-                          ),
-                        ),
                       ],
                     ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        OutlinedButton(
-                          onPressed: () =>
-                              PortalNavigator.go(context, '/lessons'),
-                          child: Text(
-                            plan != null ? 'Open Lesson' : 'Plan Lesson',
-                            style: const TextStyle(fontSize: 12),
-                          ),
+                    if (isHomeroom)
+                      FilledButton(
+                        onPressed: () =>
+                            PortalNavigator.go(context, '/register'),
+                        child: const Text(
+                          'Take Register',
+                          style: TextStyle(fontSize: 12),
                         ),
-                        FilledButton(
-                          onPressed: () =>
-                              PortalNavigator.go(context, '/register'),
-                          child: const Text(
-                            'Take Register',
-                            style: TextStyle(fontSize: 12),
-                          ),
-                        ),
-                      ],
-                    ),
+                      )
+                    else
+                      ScholaBadge(
+                        label: 'Subject Period',
+                        foreground: p.textSecondary,
+                        background: p.surface,
+                        borderColor: p.border,
+                      ),
                   ],
                 ),
               );
@@ -1047,7 +1077,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton(
-                      onPressed: isBusy
+                      onPressed: isBusy || teacherId.isEmpty
                           ? null
                           : () => runLockedAction(() async {
                               await ref
@@ -1378,6 +1408,10 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
   Widget _buildKpiStrip({
     required BuildContext context,
     required bool isParent,
+    required bool isTeacher,
+    required TeacherScope scope,
+    required List<ClassroomEntity> visibleClassrooms,
+    required List<SubjectEntity> visibleSubjects,
     required SchoolEcsState ecsState,
     required List<LearnerEntity> linkedChildren,
     required int totalLearners,
@@ -1447,39 +1481,81 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
               icon: Icons.fact_check_outlined,
             ),
           ]
-        : [
-            ScholaKpiCard(
-              label: 'Total Learners',
-              value: '$totalLearners Enrolled',
-              subtitle: 'Active student registry',
-              icon: Icons.people_outline,
-              cardColor: p.isDark ? null : const Color(0xFF1D4ED8),
-              textColor: p.isDark ? null : Colors.white,
-              onTap: () => PortalNavigator.go(context, '/learners'),
-            ),
-            ScholaKpiCard(
-              label: 'Active Classrooms',
-              value: '$totalClassrooms Streams',
-              subtitle: 'Homerooms & grade levels',
-              icon: Icons.class_outlined,
-              cardColor: p.isDark ? null : const Color(0xFFFEF08A),
-              textColor: p.isDark ? null : const Color(0xFF0F172A),
-              onTap: () => PortalNavigator.go(context, '/classrooms'),
-            ),
-            ScholaKpiCard(
-              label: 'Faculty Staff',
-              value: '$totalTeachers Teachers',
-              subtitle: 'Educators & department leads',
-              icon: Icons.school_outlined,
-              onTap: () => PortalNavigator.go(context, '/classrooms'),
-            ),
-            ScholaKpiCard(
-              label: 'Calendar Dates',
-              value: '$totalEvents Events',
-              subtitle: 'Active term dates & holidays',
-              icon: Icons.event_note_outlined,
-            ),
-          ];
+        : (isTeacher
+              ? [
+                  ScholaKpiCard(
+                    label: 'My Class Learners',
+                    value: '$totalLearners Enrolled',
+                    subtitle: visibleClassrooms.isEmpty
+                        ? 'No homeroom assigned'
+                        : 'In my homeroom streams',
+                    icon: Icons.people_outline,
+                    cardColor: p.isDark ? null : const Color(0xFF1D4ED8),
+                    textColor: p.isDark ? null : Colors.white,
+                    onTap: () => PortalNavigator.go(context, '/learners'),
+                  ),
+                  ScholaKpiCard(
+                    label: 'My Homerooms',
+                    value:
+                        '$totalClassrooms ${totalClassrooms == 1 ? 'Stream' : 'Streams'}',
+                    subtitle: visibleClassrooms.isEmpty
+                        ? 'Unassigned'
+                        : visibleClassrooms.map((c) => c.name).join(', '),
+                    icon: Icons.class_outlined,
+                    cardColor: p.isDark ? null : const Color(0xFFFEF08A),
+                    textColor: p.isDark ? null : const Color(0xFF0F172A),
+                    onTap: () => PortalNavigator.go(context, '/register'),
+                  ),
+                  ScholaKpiCard(
+                    label: 'Assigned Subjects',
+                    value: '${visibleSubjects.length} Areas',
+                    subtitle: visibleSubjects.isEmpty
+                        ? 'No learning areas assigned'
+                        : 'Schemes & assessment books',
+                    icon: Icons.menu_book_outlined,
+                    onTap: () => PortalNavigator.go(context, '/schemes'),
+                  ),
+                  ScholaKpiCard(
+                    label: 'My Timetable',
+                    value: '${scope.timetableSlots.length} Periods',
+                    subtitle: '$totalEvents calendar dates',
+                    icon: Icons.schedule_outlined,
+                    onTap: () => PortalNavigator.go(context, '/timetable'),
+                  ),
+                ]
+              : [
+                  ScholaKpiCard(
+                    label: 'Total Learners',
+                    value: '$totalLearners Enrolled',
+                    subtitle: 'Active student registry',
+                    icon: Icons.people_outline,
+                    cardColor: p.isDark ? null : const Color(0xFF1D4ED8),
+                    textColor: p.isDark ? null : Colors.white,
+                    onTap: () => PortalNavigator.go(context, '/learners'),
+                  ),
+                  ScholaKpiCard(
+                    label: 'Active Classrooms',
+                    value: '$totalClassrooms Streams',
+                    subtitle: 'Homerooms & grade levels',
+                    icon: Icons.class_outlined,
+                    cardColor: p.isDark ? null : const Color(0xFFFEF08A),
+                    textColor: p.isDark ? null : const Color(0xFF0F172A),
+                    onTap: () => PortalNavigator.go(context, '/classrooms'),
+                  ),
+                  ScholaKpiCard(
+                    label: 'Faculty Staff',
+                    value: '$totalTeachers Teachers',
+                    subtitle: 'Educators & department leads',
+                    icon: Icons.school_outlined,
+                    onTap: () => PortalNavigator.go(context, '/classrooms'),
+                  ),
+                  ScholaKpiCard(
+                    label: 'Calendar Dates',
+                    value: '$totalEvents Events',
+                    subtitle: 'Active term dates & holidays',
+                    icon: Icons.event_note_outlined,
+                  ),
+                ]);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1534,7 +1610,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           ),
           (
             title: 'Timetable',
-            subtitle: 'Weekly schedules & room conflicts',
+            subtitle: 'Class, teacher & room schedules',
             icon: Icons.schedule_outlined,
             accent: const Color(0xFF0891B2),
             bg: p.isDark ? p.surfaceMuted : const Color(0xFFECFEFF),

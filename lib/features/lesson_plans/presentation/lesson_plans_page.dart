@@ -4,17 +4,16 @@ import '../../../app/app_theme.dart';
 import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/analytics_charts.dart';
-import '../../../core/widgets/collision_confirm_dialogs.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../school_diary/presentation/diary_dialogs.dart';
-import '../../timetable/domain/timetable_slot.dart';
 import '../domain/lesson_plan.dart';
 
 class LessonPlansPage extends ConsumerStatefulWidget {
@@ -25,7 +24,7 @@ class LessonPlansPage extends ConsumerStatefulWidget {
 }
 
 class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
-  String _filterMode = 'all'; // 'all' | 'unassigned'
+  String _filterMode = 'all'; // 'all' | 'planned' | 'in_progress' | 'taught'
   String _classroomFilter = 'ALL';
 
   @override
@@ -53,17 +52,41 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
         classroomId: cleanClass,
         forceRefresh: forceRefresh,
       ),
-      notifier.ensureTimetableLoaded(
-        classroomId: cleanClass,
-        forceRefresh: forceRefresh,
-      ),
     ]);
   }
 
-  Future<void> _openLessonImportDialog(String defaultTeacherId) async {
+  SchoolEcsState _scopedEcsFor(SchoolEcsState rawEcs, TeacherScope scope) {
+    if (!scope.isTeacher) return rawEcs;
+    return rawEcs.copyWith(
+      subjects: scope.visibleSubjects(rawEcs),
+      classrooms: scope.visibleClassrooms(rawEcs),
+      teachers: scope.visibleTeachers(rawEcs),
+      strands: rawEcs.strands.where(scope.canViewSchemeStrand).toList(),
+      substrands: rawEcs.substrands.where(scope.canViewSchemeSubstrand).toList(),
+      lessonPlans: rawEcs.lessonPlans.where(scope.canViewLessonPlan).toList(),
+    );
+  }
+
+  Future<void> _openLessonImportDialog(
+    String defaultTeacherId,
+    TeacherScope scope,
+  ) async {
     final initialEcs = ref.read(schoolEcsProvider);
+    final scopedInitial = _scopedEcsFor(initialEcs, scope);
+    if (scope.isTeacher &&
+        (!scope.hasTeacherProfile ||
+            scopedInitial.classrooms.isEmpty ||
+            scopedInitial.subjects.isEmpty)) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message:
+            'Assign at least one homeroom class and learning area before importing lesson plans.',
+      );
+      return;
+    }
     final prefilled = buildLessonPlanEntryTemplateCsv(
-      initialEcs,
+      scopedInitial,
       classroomId: _classroomFilter,
     );
     await showSpreadsheetImportDialog(
@@ -100,11 +123,11 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       prefilledTemplateFileName: 'lesson-plans-from-scheme.csv',
       normalizationNote:
           'learning_resources and assessment_methods accept comma-separated reusable codes (e.g. "LR-FRC, LR-PVG" and "OBS, ORL, WRT"). Blank instructional fields inherit automatically from the linked Scheme Substrand.',
-      referenceState: initialEcs,
+      referenceState: scopedInitial,
       referenceFocusTemplateId: 'lessons',
       supportsConflictResolution: true,
       onPreviewWithMode: (rawText, mode) {
-        final ecs = ref.read(schoolEcsProvider);
+        final ecs = _scopedEcsFor(ref.read(schoolEcsProvider), scope);
         final plan = planLessonPlanImport(
           ecs,
           rawText,
@@ -146,7 +169,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
         );
       },
       onImportWithMode: (rawText, mode) async {
-        final ecs = ref.read(schoolEcsProvider);
+        final ecs = _scopedEcsFor(ref.read(schoolEcsProvider), scope);
         final plan = planLessonPlanImport(
           ecs,
           rawText,
@@ -180,23 +203,43 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
   Future<void> _openLessonDialog({
     required PortalRole role,
     required String defaultTeacherId,
+    required TeacherScope scope,
     LessonPlanEntity? existing,
   }) async {
     final ecs = ref.read(schoolEcsProvider);
-    final yearSubstrands = ecs.activeYearSubstrands;
-    final yearStrands = ecs.activeYearStrands;
-    final yearSlots = ecs.activeYearTimetableSlots;
-    if (yearSubstrands.isEmpty || ecs.classrooms.isEmpty || ecs.teachers.isEmpty) {
+    final yearSubstrands = scope.isTeacher
+        ? ecs.activeYearSubstrands.where(scope.canViewSchemeSubstrand).toList()
+        : ecs.activeYearSubstrands;
+    final yearStrands = scope.isTeacher
+        ? ecs.activeYearStrands.where(scope.canViewSchemeStrand).toList()
+        : ecs.activeYearStrands;
+    final baseClassrooms = scope.visibleClassrooms(ecs);
+    final dialogClassrooms = <ClassroomEntity>[
+      ...baseClassrooms,
+      if (existing != null &&
+          !baseClassrooms.any((c) => c.id == existing.classroomId))
+        ...ecs.classrooms.where((c) => c.id == existing.classroomId),
+    ];
+    final dialogTeachers = scope.visibleTeachers(ecs);
+    if (yearSubstrands.isEmpty ||
+        dialogClassrooms.isEmpty ||
+        dialogTeachers.isEmpty) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message: scope.isTeacher
+            ? 'Ensure your teacher profile has at least one assigned homeroom class and scheme substrand for your subjects.'
+            : 'Configure classrooms, teachers, and scheme substrands before creating lesson plans.',
+      );
       return;
     }
 
     var substrandId = existing?.substrandId ?? yearSubstrands.first.id;
-    var classroomId = existing?.classroomId ?? ecs.classrooms.first.id;
+    var classroomId = existing?.classroomId ?? dialogClassrooms.first.id;
     var teacherId = existing?.teacherId ?? defaultTeacherId;
-    if (!ecs.teachers.any((t) => t.id == teacherId)) {
-      teacherId = ecs.teachers.first.id;
+    if (!dialogTeachers.any((t) => t.id == teacherId)) {
+      teacherId = dialogTeachers.first.id;
     }
-    var slotId = existing?.timetableSlotId ?? '';
     var status = existing?.status ?? LessonStatus.planned;
 
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
@@ -282,14 +325,6 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
               final activeSub = availableSubstrands
                   .where((s) => s.id == substrandId)
                   .firstOrNull;
-              final classSlots = yearSlots
-                  .where((s) => s.classroomId == classroomId)
-                  .toList();
-              if (slotId.isNotEmpty &&
-                  !classSlots.any((s) => s.id == slotId) &&
-                  !yearSlots.any((s) => s.id == slotId)) {
-                slotId = '';
-              }
 
               final candidateSub = availableSubstrands
                   .where((s) => s.id == substrandId)
@@ -344,7 +379,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                             initialValue: classroomId,
                             isExpanded: true,
                             decoration: const InputDecoration(labelText: 'Classroom'),
-                            items: ecs.classrooms
+                            items: dialogClassrooms
                                 .map(
                                   (c) => DropdownMenuItem(
                                     value: c.id,
@@ -359,7 +394,6 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                               if (v != null) {
                                 setModalState(() {
                                   classroomId = v;
-                                  slotId = '';
                                   final nextClass = liveEcs.classrooms
                                       .where((c) => c.id == v)
                                       .firstOrNull;
@@ -395,7 +429,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                             decoration: const InputDecoration(
                               labelText: 'Assigned Teacher',
                             ),
-                            items: ecs.teachers
+                            items: dialogTeachers
                                 .map(
                                   (t) => DropdownMenuItem(
                                     value: t.id,
@@ -513,43 +547,6 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                         ),
                       ),
                     ],
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(('dd_29', slotId)),
-                      initialValue: slotId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Timetable Slot (optional)',
-                      ),
-                      items: [
-                        const DropdownMenuItem(
-                          value: '',
-                          child: Text(
-                            'Keep Unassigned in Registry',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        ...classSlots.map((sl) {
-                          final subj = ecs.subjects
-                              .where((s) => s.id == sl.subjectId)
-                              .firstOrNull;
-                          return DropdownMenuItem(
-                            value: sl.id,
-                            child: Text(
-                              '${sl.day} P${sl.period} · ${subj?.code ?? ''} (${sl.timeRange}, ${sl.room})',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          );
-                        }),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) {
-                          setModalState(() {
-                            slotId = v;
-                          });
-                        }
-                      },
-                    ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: titleCtrl,
@@ -844,7 +841,6 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                           subjectId: sub.subjectId,
                           strandId: sub.strandId,
                           substrandId: sub.id,
-                          timetableSlotId: slotId.isEmpty ? null : slotId,
                           title: cleanTitle,
                           scheduledDate: dateCtrl.text.trim().isEmpty
                               ? '${ecs.activeAcademicYear}-11-26'
@@ -951,519 +947,6 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     }
   }
 
-  Future<void> _openAssignToTimetableDialog(LessonPlanEntity plan) async {
-    final ecs = ref.read(schoolEcsProvider);
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    final yearSlots = ecs.activeYearTimetableSlots;
-
-    var mode = yearSlots.isEmpty ? 'create' : 'existing';
-    var selectedSlotId = plan.timetableSlotId ?? '';
-    if (selectedSlotId.isNotEmpty &&
-        !yearSlots.any((s) => s.id == selectedSlotId)) {
-      selectedSlotId = '';
-    }
-
-    var targetClassroomId = plan.classroomId;
-    var mappedDays = notifier.scheduleDaysForClassroom(targetClassroomId);
-    var dayCode = (mappedDays.isNotEmpty
-            ? mappedDays.first.code
-            : (ecs.scheduleDays.isNotEmpty ? ecs.scheduleDays.first.code : 'Mon'));
-    var period = 1;
-    var teacherId = plan.teacherId;
-    final classRoomObj = ecs.classrooms
-        .where((c) => c.id == targetClassroomId)
-        .firstOrNull;
-    final timeCtrl = TextEditingController(
-      text: mappedDays.isNotEmpty ? mappedDays.first.defaultTimeRange : '08:00 - 08:45',
-    );
-    final roomCtrl = TextEditingController(text: classRoomObj?.roomCode ?? 'B2-04');
-    String? error;
-    var isSubmitting = false;
-
-    final isAdmin =
-        ref.read(currentUserProvider).value?.role == PortalRole.admin;
-
-    await showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final dp = ctx.schola;
-          final liveEcs = ref.read(schoolEcsProvider);
-          final currentMapped = notifier.scheduleDaysForClassroom(targetClassroomId);
-          final availableDays =
-              currentMapped.isNotEmpty ? currentMapped : liveEcs.scheduleDays;
-          final List<TimetableConflictDetail> liveConflicts;
-          if (mode == 'existing') {
-            final targetSlot = selectedSlotId.isEmpty
-                ? null
-                : yearSlots.where((s) => s.id == selectedSlotId).firstOrNull;
-            if (targetSlot == null) {
-              liveConflicts = const [];
-            } else {
-              liveConflicts = TimetableConflictValidator.detectConflicts(
-                existingSlots: liveEcs.timetableSlotsForYear(
-                  targetSlot.effectiveAcademicYear,
-                ),
-                candidate: targetSlot.copyWith(
-                  subjectId: plan.subjectId,
-                  teacherId: plan.teacherId,
-                ),
-                ignoreSlotId: targetSlot.id,
-                classrooms: liveEcs.classrooms,
-                teachers: liveEcs.teachers,
-                subjects: liveEcs.subjects,
-              );
-            }
-          } else {
-            final probeDay = availableDays.any((d) => d.code == dayCode)
-                ? dayCode
-                : (availableDays.isNotEmpty ? availableDays.first.code : 'Mon');
-            liveConflicts = TimetableConflictValidator.detectConflicts(
-              existingSlots: liveEcs.timetableSlotsForYear(
-                plan.effectiveAcademicYear,
-              ),
-              candidate: TimetableSlotEntity(
-                id: 'probe_assign_slot',
-                classroomId: targetClassroomId,
-                subjectId: plan.subjectId,
-                teacherId: teacherId,
-                day: probeDay,
-                period: period,
-                timeRange: timeCtrl.text.trim(),
-                room: roomCtrl.text.trim(),
-                lessonPlanId: plan.id,
-                academicYear: plan.effectiveAcademicYear,
-              ),
-              classrooms: liveEcs.classrooms,
-              teachers: liveEcs.teachers,
-              subjects: liveEcs.subjects,
-            );
-          }
-
-          return AlertDialog(
-            title: Text('Assign "${plan.title}" to Timetable'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ScholaSegmentedSwitch<String>(
-                      selected: mode,
-                      onChanged: (v) => setModalState(() {
-                        mode = v;
-                        error = null;
-                      }),
-                      options: const [
-                        ScholaSegmentOption(
-                          value: 'existing',
-                          label: 'Bind to Existing Slot',
-                        ),
-                        ScholaSegmentOption(
-                          value: 'create',
-                          label: 'Create New Slot & Assign',
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    if (mode == 'existing') ...[
-                      DropdownButtonFormField<String>(
-                        key: ValueKey(('dd_31', selectedSlotId)),
-                        initialValue: selectedSlotId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Select Timetable Slot',
-                        ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: '',
-                            child: Text(
-                              'Unassign (Remove from Timetable)',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          ...yearSlots.map((sl) {
-                            final cls = ecs.classrooms
-                                .where((c) => c.id == sl.classroomId)
-                                .firstOrNull;
-                            final subj = ecs.subjects
-                                .where((s) => s.id == sl.subjectId)
-                                .firstOrNull;
-                            final tch = ecs.teachers
-                                .where((t) => t.id == sl.teacherId)
-                                .firstOrNull;
-                            return DropdownMenuItem(
-                              value: sl.id,
-                              child: Text(
-                                '${cls?.name ?? sl.classroomId} · ${sl.day} P${sl.period} (${sl.timeRange}) · ${subj?.code ?? ''} · ${tch?.name ?? ''}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            );
-                          }),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) {
-                            setModalState(() {
-                              selectedSlotId = v;
-                            });
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Binding updates both the Lesson Plan and Timetable Slot automatically.',
-                        style: TextStyle(fontSize: 12, color: dp.textMuted),
-                      ),
-                    ] else ...[
-                      DropdownButtonFormField<String>(
-                        key: ValueKey(('dd_32', targetClassroomId)),
-                        initialValue: targetClassroomId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Classroom'),
-                        items: ecs.classrooms
-                            .map(
-                              (c) => DropdownMenuItem(
-                                value: c.id,
-                                child: Text(
-                                  c.name,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            setModalState(() {
-                              targetClassroomId = v;
-                              final nextDays = notifier.scheduleDaysForClassroom(v);
-                              if (nextDays.isNotEmpty &&
-                                  !nextDays.any((d) => d.code == dayCode)) {
-                                dayCode = nextDays.first.code;
-                                timeCtrl.text = nextDays.first.defaultTimeRange;
-                              }
-                              final clsObj = ecs.classrooms
-                                  .where((c) => c.id == v)
-                                  .firstOrNull;
-                              if (clsObj != null) {
-                                roomCtrl.text = clsObj.roomCode;
-                              }
-                            });
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              key: ValueKey(('dd_33', availableDays.any((d) => d.code == dayCode)
-                                  ? dayCode
-                                  : (availableDays.isNotEmpty
-                                      ? availableDays.first.code
-                                      : 'Mon'))),
-                              initialValue: availableDays.any((d) => d.code == dayCode)
-                                  ? dayCode
-                                  : (availableDays.isNotEmpty
-                                      ? availableDays.first.code
-                                      : 'Mon'),
-                              isExpanded: true,
-                              decoration: const InputDecoration(labelText: 'Mapped Day'),
-                              items: availableDays
-                                  .map(
-                                    (d) => DropdownMenuItem(
-                                      value: d.code,
-                                      child: Text(
-                                        '${d.code} — ${d.label}',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setModalState(() {
-                                    dayCode = v;
-                                    final matched = availableDays
-                                        .where((d) => d.code == v)
-                                        .firstOrNull;
-                                    if (matched != null) {
-                                      timeCtrl.text = matched.defaultTimeRange;
-                                    }
-                                  });
-                                }
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: DropdownButtonFormField<int>(
-                              key: ValueKey(('dd_34', period)),
-                              initialValue: period,
-                              isExpanded: true,
-                              decoration: const InputDecoration(labelText: 'Period'),
-                              items: [1, 2, 3, 4, 5, 6, 7, 8]
-                                  .map(
-                                    (p) => DropdownMenuItem(
-                                      value: p,
-                                      child: Text('Period $p'),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setModalState(() {
-                                    period = v;
-                                  });
-                                }
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey(('dd_35', teacherId)),
-                        initialValue: teacherId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Assigned Teacher'),
-                        items: ecs.teachers
-                            .map(
-                              (t) => DropdownMenuItem(
-                                value: t.id,
-                                child: Text(
-                                  t.name,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            setModalState(() {
-                              teacherId = v;
-                            });
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: TextField(
-                              controller: timeCtrl,
-                              onChanged: (_) => setModalState(() => error = null),
-                              decoration: const InputDecoration(
-                                labelText: 'Time Range (HH:MM - HH:MM) *',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            flex: 1,
-                            child: TextField(
-                              controller: roomCtrl,
-                              onChanged: (_) => setModalState(() => error = null),
-                              decoration: const InputDecoration(labelText: 'Room *'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    if (liveConflicts.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      TimetableCollisionBanner(
-                        conflicts: liveConflicts,
-                        allowOverride: isAdmin,
-                      ),
-                    ],
-                    if (error != null) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: dp.dangerSoftBg,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: dp.dangerBorder),
-                        ),
-                        child: Text(
-                          error!,
-                          style: TextStyle(
-                            color: dp.danger,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: (isSubmitting || (!isAdmin && liveConflicts.isNotEmpty))
-                    ? null
-                    : () async {
-                        if (mode == 'existing') {
-                          var resolveConflicts = false;
-                          if (liveConflicts.isNotEmpty && isAdmin) {
-                            final confirmed =
-                                await showTimetableCollisionConfirmDialog(
-                              context: dialogCtx,
-                              conflicts: liveConflicts,
-                              actionSummary:
-                                  'Bind "${plan.title}" to selected slot',
-                            );
-                            if (!confirmed || !dialogCtx.mounted) {
-                              return;
-                            }
-                            resolveConflicts = true;
-                          }
-                          setModalState(() {
-                            isSubmitting = true;
-                            error = null;
-                          });
-                          final err = await notifier.assignLessonToTimetableSlot(
-                            lessonPlanId: plan.id,
-                            timetableSlotId:
-                                selectedSlotId.isEmpty ? null : selectedSlotId,
-                            syncSlotSubjectAndTeacher: true,
-                            resolveConflicts: resolveConflicts,
-                          );
-                          if (err != null) {
-                            if (dialogCtx.mounted) {
-                              setModalState(() {
-                                isSubmitting = false;
-                                error = err;
-                              });
-                            }
-                            return;
-                          }
-                          if (dialogCtx.mounted) {
-                            Navigator.of(dialogCtx).pop();
-                          }
-                          if (mounted) {
-                            showActionSnackBar(
-                              context,
-                              kind: ActionFeedbackKind.success,
-                              message: selectedSlotId.isEmpty
-                                  ? 'Unassigned "${plan.title}" from the timetable.'
-                                  : 'Assigned "${plan.title}" to the selected timetable slot.',
-                            );
-                          }
-                          return;
-                        }
-
-                        final timeRange = timeCtrl.text.trim();
-                        final room = roomCtrl.text.trim();
-                        if (timeRange.isEmpty || room.isEmpty) {
-                          setModalState(() {
-                            error = 'Enter both a time range and room code.';
-                          });
-                          return;
-                        }
-
-                        final resolvedDay = availableDays.any((d) => d.code == dayCode)
-                            ? dayCode
-                            : (availableDays.isNotEmpty
-                                ? availableDays.first.code
-                                : 'Mon');
-                        final newSlot = TimetableSlotEntity(
-                          id: 'tt_${DateTime.now().millisecondsSinceEpoch}',
-                          classroomId: targetClassroomId,
-                          subjectId: plan.subjectId,
-                          teacherId: teacherId,
-                          day: resolvedDay,
-                          period: period,
-                          timeRange: timeRange,
-                          room: room,
-                          lessonPlanId: plan.id,
-                          academicYear: plan.effectiveAcademicYear,
-                        );
-                        final currentEcs = ref.read(schoolEcsProvider);
-                        final conflicts = TimetableConflictValidator.detectConflicts(
-                          existingSlots: currentEcs.timetableSlotsForYear(
-                            plan.effectiveAcademicYear,
-                          ),
-                          candidate: newSlot,
-                          classrooms: currentEcs.classrooms,
-                          teachers: currentEcs.teachers,
-                          subjects: currentEcs.subjects,
-                        );
-                        var resolveConflicts = false;
-                        if (conflicts.isNotEmpty) {
-                          if (!isAdmin) {
-                            setModalState(() {
-                              error = conflicts.map((c) => c.message).join('\n');
-                            });
-                            return;
-                          }
-                          final confirmed =
-                              await showTimetableCollisionConfirmDialog(
-                            context: dialogCtx,
-                            conflicts: conflicts,
-                            actionSummary:
-                                'Create $resolvedDay Period $period slot and bind "${plan.title}"',
-                          );
-                          if (!confirmed || !dialogCtx.mounted) {
-                            return;
-                          }
-                          resolveConflicts = true;
-                        }
-
-                        setModalState(() {
-                          isSubmitting = true;
-                          error = null;
-                        });
-                        final err = await notifier.upsertTimetableSlot(
-                          newSlot,
-                          syncLessonBinding: true,
-                          resolveConflicts: resolveConflicts,
-                        );
-                        if (err != null) {
-                          if (dialogCtx.mounted) {
-                            setModalState(() {
-                              isSubmitting = false;
-                              error = err;
-                            });
-                          }
-                          return;
-                        }
-                        if (dialogCtx.mounted) {
-                          Navigator.of(dialogCtx).pop();
-                        }
-                        if (mounted) {
-                          showActionSnackBar(
-                            context,
-                            kind: ActionFeedbackKind.success,
-                            message:
-                                'Created $resolvedDay Period $period slot and assigned "${plan.title}".',
-                          );
-                        }
-                      },
-                child: Text(
-                  isSubmitting
-                      ? 'Saving...'
-                      : (liveConflicts.isNotEmpty
-                          ? (isAdmin ? 'Confirm Reassign...' : 'Collision Blocked')
-                          : (mode == 'existing'
-                              ? 'Save Assignment'
-                              : 'Create Slot & Assign')),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
   Future<void> _confirmDeleteLesson(LessonPlanEntity plan) async {
     final p = context.schola;
     final confirmed = await showDialog<bool>(
@@ -1471,7 +954,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       builder: (dialogCtx) => AlertDialog(
         title: const Text('Delete Registered Lesson?'),
         content: Text(
-          'Remove "${plan.title}" from the Lessons Registry? Any linked Timetable slot will remain open.',
+          'Remove "${plan.title}" from the Lessons Registry?',
         ),
         actions: [
           TextButton(
@@ -1597,27 +1080,47 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final ecs = ref.watch(schoolEcsProvider);
+    final scope = TeacherScope.resolve(ecs, role: role, user: user);
     final isAdmin = role == PortalRole.admin;
-    final canEdit = isAdmin || role == PortalRole.teacher;
-    final defaultTeacherId =
-        user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default';
+    final canEdit = isAdmin ||
+        (role == PortalRole.teacher &&
+            scope.hasTeacherProfile &&
+            scope.assignedSubjects.isNotEmpty);
+    final defaultTeacherId = role == PortalRole.teacher
+        ? (scope.resolvedTeacherId ?? '')
+        : (user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default');
 
-    final yearPlans = ecs.activeYearLessonPlans;
+    final visibleClassrooms = scope.visibleClassrooms(ecs);
+    final effectiveClassFilter = (_classroomFilter == 'ALL' ||
+            visibleClassrooms.any((c) => c.id == _classroomFilter))
+        ? _classroomFilter
+        : 'ALL';
+
+    final yearPlans = role == PortalRole.teacher
+        ? ecs.activeYearLessonPlans.where(scope.canViewLessonPlan).toList()
+        : ecs.activeYearLessonPlans;
     final filtered = yearPlans.where((lp) {
-      if (_classroomFilter != 'ALL' && lp.classroomId != _classroomFilter) {
+      if (effectiveClassFilter != 'ALL' &&
+          lp.classroomId != effectiveClassFilter) {
         return false;
       }
-      if (_filterMode == 'unassigned' &&
-          (lp.timetableSlotId?.trim().isNotEmpty ?? false)) {
+      if (_filterMode == 'planned' && lp.status != LessonStatus.planned) {
+        return false;
+      }
+      if (_filterMode == 'in_progress' &&
+          lp.status != LessonStatus.inProgress) {
+        return false;
+      }
+      if (_filterMode == 'taught' && lp.status != LessonStatus.taught) {
         return false;
       }
       return true;
     }).toList();
 
-    final assignedCount = yearPlans
-        .where((lp) => lp.timetableSlotId?.trim().isNotEmpty ?? false)
-        .length;
-    final unassignedCount = yearPlans.length - assignedCount;
+    final plannedCount =
+        yearPlans.where((lp) => lp.status == LessonStatus.planned).length;
+    final inProgressCount =
+        yearPlans.where((lp) => lp.status == LessonStatus.inProgress).length;
     final taughtCount =
         yearPlans.where((lp) => lp.status == LessonStatus.taught).length;
 
@@ -1628,13 +1131,14 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Lesson Plans & Schedule Links (${ecs.activeAcademicYear})',
-          subtitle:
-              'Prepare curriculum lessons for ${ecs.activeAcademicYear}, inherit scheme targets, assign timetable periods, and track taught syllabus progress.',
+          title: 'Lesson Plans (${ecs.activeAcademicYear})',
+          subtitle: role == PortalRole.teacher
+              ? 'Prepare curriculum lessons for ${ecs.activeAcademicYear} in your assigned learning areas, inherit scheme targets, and track syllabus delivery.'
+              : 'Prepare curriculum lessons for ${ecs.activeAcademicYear}, inherit scheme targets, attach resources and assessment methods, and track taught syllabus progress.',
           actions: [
             OutlinedButton.icon(
               onPressed: () => _loadLessonPlansData(
-                classroomId: _classroomFilter,
+                classroomId: effectiveClassFilter,
                 forceRefresh: true,
               ),
               icon: const Icon(Icons.refresh, size: 16),
@@ -1654,13 +1158,15 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                 onPressed: () => showDataEntryTemplatesDialog(
                   context: context,
                   ecs: ecs,
-                  initialClassroomId: _classroomFilter,
+                  initialClassroomId: effectiveClassFilter,
+                  teacherScope: scope,
                 ),
                 icon: const Icon(Icons.download_outlined, size: 16),
                 label: const Text('Templates'),
               ),
               OutlinedButton.icon(
-                onPressed: () => _openLessonImportDialog(defaultTeacherId),
+                onPressed: () =>
+                    _openLessonImportDialog(defaultTeacherId, scope),
                 icon: const Icon(Icons.upload_file_outlined, size: 16),
                 label: const Text('Import Excel / CSV'),
               ),
@@ -1668,6 +1174,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                 onPressed: () => _openLessonDialog(
                   role: role,
                   defaultTeacherId: defaultTeacherId,
+                  scope: scope,
                 ),
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('Register Lesson'),
@@ -1698,21 +1205,21 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                 SizedBox(
                   width: tileWidth,
                   child: ScholaKpiCard(
-                    label: 'Assigned to Timetable',
-                    value: '$assignedCount',
-                    icon: Icons.event_available_outlined,
-                    accentColor: p.primary,
-                    softBgColor: p.primarySoftBg,
+                    label: 'Planned',
+                    value: '$plannedCount',
+                    icon: Icons.schedule_outlined,
+                    accentColor: p.warning,
+                    softBgColor: p.warningSoftBg,
                   ),
                 ),
                 SizedBox(
                   width: tileWidth,
                   child: ScholaKpiCard(
-                    label: 'Unassigned Ready',
-                    value: '$unassignedCount',
-                    icon: Icons.schedule_outlined,
-                    accentColor: p.warning,
-                    softBgColor: p.warningSoftBg,
+                    label: 'In Progress',
+                    value: '$inProgressCount',
+                    icon: Icons.play_circle_outline,
+                    accentColor: p.primary,
+                    softBgColor: p.primarySoftBg,
                   ),
                 ),
                 SizedBox(
@@ -1743,27 +1250,40 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                 options: [
                   ScholaSegmentOption(
                     value: 'all',
-                    label: 'All Registered (${yearPlans.length})',
+                    label: 'All (${yearPlans.length})',
                   ),
                   ScholaSegmentOption(
-                    value: 'unassigned',
-                    label: 'Unassigned Only ($unassignedCount)',
+                    value: 'planned',
+                    label: 'Planned ($plannedCount)',
+                  ),
+                  ScholaSegmentOption(
+                    value: 'in_progress',
+                    label: 'In Progress ($inProgressCount)',
+                  ),
+                  ScholaSegmentOption(
+                    value: 'taught',
+                    label: 'Taught ($taughtCount)',
                   ),
                 ],
               ),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 220),
                 child: DropdownButtonFormField<String>(
-                  key: ValueKey(('dd_36', _classroomFilter)),
-                  initialValue: _classroomFilter,
+                  key: ValueKey(('dd_36', effectiveClassFilter)),
+                  initialValue: effectiveClassFilter,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Classroom Filter'),
                   items: [
-                    const DropdownMenuItem(
+                    DropdownMenuItem(
                       value: 'ALL',
-                      child: Text('All Classrooms', overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        role == PortalRole.teacher
+                            ? 'My Classes'
+                            : 'All Classrooms',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    ...ecs.classrooms.map(
+                    ...visibleClassrooms.map(
                       (c) => DropdownMenuItem(
                         value: c.id,
                         child: Text(c.name, overflow: TextOverflow.ellipsis),
@@ -1788,14 +1308,17 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           ScholaEmptyState(
             icon: Icons.menu_book_outlined,
             title: 'No matching lesson plans',
-            message:
-                'No registered lessons match the current status filter and classroom selection.',
+            message: role == PortalRole.teacher &&
+                    (!scope.hasTeacherProfile ||
+                        scope.assignedSubjects.isEmpty)
+                ? 'No teacher profile or assigned learning areas are linked to your account yet.'
+                : 'No registered lessons match the current status filter and classroom selection.',
             action: Wrap(
               spacing: 8,
               runSpacing: 8,
               alignment: WrapAlignment.center,
               children: [
-                if (_filterMode != 'all' || _classroomFilter != 'ALL')
+                if (_filterMode != 'all' || effectiveClassFilter != 'ALL')
                   OutlinedButton(
                     onPressed: () => setState(() {
                       _filterMode = 'all';
@@ -1808,6 +1331,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                     onPressed: () => _openLessonDialog(
                       role: role,
                       defaultTeacherId: defaultTeacherId,
+                      scope: scope,
                     ),
                     icon: const Icon(Icons.add, size: 16),
                     label: const Text('Register Lesson'),
@@ -1816,7 +1340,9 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
             ),
           )
         else
-          ...filtered.map((lp) => _buildLessonCard(p, ecs, lp, role, defaultTeacherId)),
+          ...filtered.map(
+            (lp) => _buildLessonCard(p, ecs, lp, role, defaultTeacherId, scope),
+          ),
       ],
     );
   }
@@ -1827,6 +1353,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     LessonPlanEntity lp,
     PortalRole role,
     String defaultTeacherId,
+    TeacherScope scope,
   ) {
     final subj = ecs.subjects.where((s) => s.id == lp.subjectId).firstOrNull;
     final sub = ecs.activeYearSubstrands
@@ -1834,13 +1361,11 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
         .firstOrNull;
     final teacher = ecs.teachers.where((t) => t.id == lp.teacherId).firstOrNull;
     final classroom = ecs.classrooms.where((c) => c.id == lp.classroomId).firstOrNull;
-    final slot = (lp.timetableSlotId?.trim().isNotEmpty ?? false)
-        ? ecs.activeYearTimetableSlots
-              .where((s) => s.id == lp.timetableSlotId)
-              .firstOrNull
-        : null;
     final isAdmin = role == PortalRole.admin;
-    final canEdit = isAdmin || role == PortalRole.teacher;
+    final canEdit = isAdmin ||
+        (role == PortalRole.teacher &&
+            scope.hasTeacherProfile &&
+            scope.canViewLessonPlan(lp));
 
     final statusColors = lp.status == LessonStatus.taught
         ? (p.success, p.successSoftBg, p.successBorder)
@@ -1886,28 +1411,6 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                 borderColor: statusColors.$3,
               ),
             ],
-          ),
-          const SizedBox(height: 10),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: BoxDecoration(
-              color: slot != null ? p.primarySoftBg : p.warningSoftBg,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: slot != null ? p.primarySoftBorder : p.warningBorder,
-              ),
-            ),
-            child: Text(
-              slot != null
-                  ? 'Assigned Timetable Slot: ${slot.day} Period ${slot.period} · ${slot.timeRange} · Room ${slot.room}'
-                  : 'Unassigned in Registry — ready for Admin timetable slot placement',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: slot != null ? p.primary : p.warning,
-              ),
-            ),
           ),
           if (lp.hasCurriculumDetails ||
               lp.periodsAllocated > 1 ||
@@ -2134,18 +1637,13 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                         color: p.textSecondary,
                       ),
                     ),
-                  if (isAdmin)
-                    OutlinedButton.icon(
-                      onPressed: () => _openAssignToTimetableDialog(lp),
-                      icon: const Icon(Icons.calendar_month_outlined, size: 15),
-                      label: Text(slot != null ? 'Reassign Slot' : 'Assign to Timetable'),
-                    ),
                   if (canEdit)
                     IconButton(
                       tooltip: 'Edit Lesson',
                       onPressed: () => _openLessonDialog(
                         role: role,
                         defaultTeacherId: defaultTeacherId,
+                        scope: scope,
                         existing: lp,
                       ),
                       icon: Icon(

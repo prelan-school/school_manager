@@ -183,25 +183,29 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
       UploadColumnSpec(
         header: 'rubric_ee',
         requiredInUpload: false,
-        acceptedValues: 'Exceeding Expectations (75-100%) descriptor.',
+        acceptedValues:
+            'Registered EE Rubric code (e.g. RUB-EE-NUM) or custom Exceeding Expectations (75-100%) descriptor text.',
         aliases: ['ee', 'exceeding'],
       ),
       UploadColumnSpec(
         header: 'rubric_me',
         requiredInUpload: false,
-        acceptedValues: 'Meeting Expectations (50-74%) descriptor.',
+        acceptedValues:
+            'Registered ME Rubric code (e.g. RUB-ME-NUM) or custom Meeting Expectations (50-74%) descriptor text.',
         aliases: ['me', 'meeting'],
       ),
       UploadColumnSpec(
         header: 'rubric_ae',
         requiredInUpload: false,
-        acceptedValues: 'Approaching Expectations (25-49%) descriptor.',
+        acceptedValues:
+            'Registered AE Rubric code (e.g. RUB-AE-NUM) or custom Approaching Expectations (25-49%) descriptor text.',
         aliases: ['ae', 'approaching'],
       ),
       UploadColumnSpec(
         header: 'rubric_be',
         requiredInUpload: false,
-        acceptedValues: 'Below Expectations (0-24%) descriptor.',
+        acceptedValues:
+            'Registered BE Rubric code (e.g. RUB-BE-NUM) or custom Below Expectations (0-24%) descriptor text.',
         aliases: ['be', 'below', 'developing'],
       ),
     ],
@@ -827,6 +831,34 @@ String buildUploadReferenceCodesCsv(
     }
   }
 
+  // 5c. Reusable Rubric Descriptors (EE / ME / AE / BE)
+  const rubricSectionNames = {
+    RubricLevel.ee: 'RUBRIC_EE',
+    RubricLevel.me: 'RUBRIC_ME',
+    RubricLevel.ae: 'RUBRIC_AE',
+    RubricLevel.be: 'RUBRIC_BE',
+  };
+  const rubricColumns = {
+    RubricLevel.ee: 'rubric_ee',
+    RubricLevel.me: 'rubric_me',
+    RubricLevel.ae: 'rubric_ae',
+    RubricLevel.be: 'rubric_be',
+  };
+  for (final lvl in RubricLevel.values) {
+    for (final r in effectiveRubricDescriptors(state.rubricDescriptors, lvl)) {
+      rows.add([
+        rubricSectionNames[lvl]!,
+        r.code,
+        r.title,
+        '',
+        '',
+        lvl.label,
+        r.description,
+        'Schemes (${rubricColumns[lvl]}) — enter one registered code',
+      ]);
+    }
+  }
+
   // 6. Teachers
   for (final t in refData.teachers) {
     final subjCodes = t.subjectIds
@@ -1245,6 +1277,9 @@ String buildUploadSupportGuideHtml(
   buf.writeln(
     '<span class="chip">${refData.methods.length} Assessment Methods</span>',
   );
+  buf.writeln(
+    '<span class="chip">${state.rubricDescriptors.length} Rubric Codes</span>',
+  );
   buf.writeln('<span class="chip">${refData.teachers.length} Teachers</span>');
   buf.writeln(
     '<span class="chip">${refData.learners.length} Active Learners</span>',
@@ -1277,6 +1312,7 @@ String buildUploadSupportGuideHtml(
   buf.writeln(
     '<a class="nav-link" href="#sec-tags">Competencies, Values &amp; PCIs</a>',
   );
+  buf.writeln('<a class="nav-link" href="#sec-rubrics">Rubric Codes</a>');
   buf.writeln('<a class="nav-link" href="#sec-teachers">Teachers</a>');
   buf.writeln('<a class="nav-link" href="#sec-learners">Enrolled Learners</a>');
   buf.writeln(
@@ -1493,10 +1529,45 @@ String buildUploadSupportGuideHtml(
   }
   buf.writeln('</section>');
 
-  // 6. Teachers
+  // 7. Reusable Rubric Descriptors (EE / ME / AE / BE)
+  buf.writeln('<section id="sec-rubrics" class="card">');
+  buf.writeln('<div class="card-header">');
+  buf.writeln('<h2>7. Reusable Rubric Descriptor Codes (EE / ME / AE / BE)</h2>');
+  buf.writeln(
+    '<span class="chip">${state.rubricDescriptors.length} Codes</span>',
+  );
+  buf.writeln('</div>');
+  buf.writeln(
+    '<p class="card-note">Enter one registered rubric code in each of <code>rubric_ee</code>, <code>rubric_me</code>, <code>rubric_ae</code>, and <code>rubric_be</code> (for example: <code>RUB-EE-NUM</code>) to reuse standard descriptors without duplicating text across rows. Custom prose is also accepted.</p>',
+  );
+  for (final lvl in RubricLevel.values) {
+    final levelRubrics =
+        effectiveRubricDescriptors(state.rubricDescriptors, lvl);
+    buf.writeln(
+      '<h3>${_htmlEscape(lvl.shortCode)} &mdash; ${_htmlEscape(lvl.label)}</h3>',
+    );
+    buf.writeln('<div class="table-wrap"><table><thead><tr>');
+    buf.writeln(
+      '<th>Rubric Code</th><th>Focus Title</th><th>Descriptor Sentence</th>',
+    );
+    buf.writeln('</tr></thead><tbody>');
+    for (final r in levelRubrics) {
+      buf.writeln('<tr class="filterable">');
+      buf.writeln(
+        '<td><button class="code-btn" type="button" onclick="copyCode(this)">${_htmlEscape(r.code)}</button></td>',
+      );
+      buf.writeln('<td>${_htmlEscape(r.title)}</td>');
+      buf.writeln('<td>${_htmlEscape(r.description)}</td>');
+      buf.writeln('</tr>');
+    }
+    buf.writeln('</tbody></table></div>');
+  }
+  buf.writeln('</section>');
+
+  // 8. Teachers
   buf.writeln('<section id="sec-teachers" class="card">');
   buf.writeln('<div class="card-header">');
-  buf.writeln('<h2>7. Teachers &amp; Staff Reference</h2>');
+  buf.writeln('<h2>8. Teachers &amp; Staff Reference</h2>');
   buf.writeln('<span class="chip">${refData.teachers.length} Teachers</span>');
   buf.writeln('</div>');
   buf.writeln(
@@ -1524,10 +1595,10 @@ String buildUploadSupportGuideHtml(
   buf.writeln('</tbody></table></div>');
   buf.writeln('</section>');
 
-  // 7. Enrolled Learners
+  // 9. Enrolled Learners
   buf.writeln('<section id="sec-learners" class="card">');
   buf.writeln('<div class="card-header">');
-  buf.writeln('<h2>8. Enrolled Learners (Admission Numbers)</h2>');
+  buf.writeln('<h2>9. Enrolled Learners (Admission Numbers)</h2>');
   buf.writeln('<span class="chip">${refData.learners.length} Learners</span>');
   buf.writeln('</div>');
   buf.writeln(
@@ -1558,10 +1629,10 @@ String buildUploadSupportGuideHtml(
   }
   buf.writeln('</section>');
 
-  // 8. Upload Field Specifications
+  // 10. Upload Field Specifications
   buf.writeln('<section id="sec-fields" class="card">');
   buf.writeln('<div class="card-header">');
-  buf.writeln('<h2>9. Spreadsheet Upload Field Specifications</h2>');
+  buf.writeln('<h2>10. Spreadsheet Upload Field Specifications</h2>');
   buf.writeln(
     '<span class="chip">${orderedTemplateSpecs.length} Templates</span>',
   );

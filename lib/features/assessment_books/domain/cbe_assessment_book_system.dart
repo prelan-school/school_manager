@@ -108,7 +108,11 @@ class LearnerCbeReport {
   final List<LearnerCbeSubjectBreakdown> subjects;
 }
 
-LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) {
+LearnerCbeReport? buildLearnerCbeReport(
+  SchoolEcsState state,
+  String learnerId, {
+  Set<String>? allowedSubjectIds,
+}) {
   final learner = state.findAnyLearnerById(learnerId);
   if (learner == null) {
     return null;
@@ -119,10 +123,18 @@ LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) 
       .firstOrNull;
   final classroomName = classroom?.name ?? 'Unassigned';
   final learnerAssessments = state.activeYearAssessments
-      .where((a) => a.learnerId == learnerId)
+      .where(
+        (a) =>
+            a.learnerId == learnerId &&
+            (allowedSubjectIds == null || allowedSubjectIds.contains(a.subjectId)),
+      )
       .toList();
 
-  final subjectBreakdowns = state.subjects.map((subj) {
+  final visibleSubjects = allowedSubjectIds == null
+      ? state.subjects
+      : state.subjects.where((s) => allowedSubjectIds.contains(s.id)).toList();
+
+  final subjectBreakdowns = visibleSubjects.map((subj) {
     final classStrands = classroom == null
         ? const <SchemeStrandEntity>[]
         : state.activeYearStrands
@@ -173,6 +185,13 @@ LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) 
               subjDeveloping += 1;
           }
         }
+        final resolvedRubrics = <String, String>{};
+        for (final key in sub.rubrics.keys) {
+          final desc = sub.resolvedRubricFor(key, state.rubricDescriptors);
+          if (desc != null && desc.isNotEmpty) {
+            resolvedRubrics[key] = desc;
+          }
+        }
         return LearnerCbeSubstrandBreakdown(
           substrandId: sub.id,
           substrandCode: sub.code,
@@ -185,7 +204,7 @@ LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) 
           coreValues: sub.coreValues,
           assessmentMethods: sub.assessmentMethods,
           suggestedEvidence: sub.suggestedEvidence,
-          rubrics: sub.rubrics,
+          rubrics: resolvedRubrics,
         );
       }).toList();
 

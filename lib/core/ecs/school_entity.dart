@@ -957,6 +957,95 @@ class CurriculumTagEntity {
       };
 }
 
+enum RubricLevel {
+  ee('EE', 'Exceeding Expectations', 'RUB-EE'),
+  me('ME', 'Meeting Expectations', 'RUB-ME'),
+  ae('AE', 'Approaching Expectations', 'RUB-AE'),
+  be('BE', 'Below Expectations', 'RUB-BE');
+
+  const RubricLevel(this.shortCode, this.label, this.codePrefix);
+
+  final String shortCode;
+  final String label;
+  final String codePrefix;
+
+  static RubricLevel fromKey(String? raw) {
+    final upper = (raw ?? '').trim().toUpperCase();
+    return RubricLevel.values.firstWhere(
+      (l) => l.shortCode == upper,
+      orElse: () => RubricLevel.ee,
+    );
+  }
+}
+
+/// Reusable mastery rubric descriptor for Schemes of Work and Assessment Books.
+/// Substrands store [code] inside their `rubrics` map so shared phrasing is
+/// authored once and updated everywhere from this catalog.
+class RubricDescriptorEntity {
+  const RubricDescriptorEntity({
+    required this.id,
+    required this.level,
+    required this.code,
+    required this.description,
+    this.title = '',
+    this.updatedBy,
+    this.updatedAt,
+  });
+
+  final String id;
+  final RubricLevel level;
+  final String code;
+  final String title;
+  final String description;
+  final String? updatedBy;
+  final String? updatedAt;
+
+  String get displayHeading =>
+      title.trim().isNotEmpty ? title.trim() : description.trim();
+
+  RubricDescriptorEntity copyWith({
+    String? code,
+    String? title,
+    String? description,
+    String? updatedBy,
+    String? updatedAt,
+  }) {
+    return RubricDescriptorEntity(
+      id: id,
+      level: level,
+      code: code ?? this.code,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      updatedBy: updatedBy ?? this.updatedBy,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  factory RubricDescriptorEntity.fromMap(String id, Map<String, dynamic> map) {
+    final rawCode = map['code'] as String? ?? '';
+    return RubricDescriptorEntity(
+      id: id,
+      level: RubricLevel.fromKey(map['level'] as String?),
+      code: rawCode.trim().isNotEmpty
+          ? normalizeCatalogCode(rawCode)
+          : id.toUpperCase(),
+      title: (map['title'] as String? ?? '').trim(),
+      description: (map['description'] as String? ?? '').trim(),
+      updatedBy: map['updatedBy'] as String?,
+      updatedAt: map['updatedAt'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'level': level.shortCode,
+        'code': normalizeCatalogCode(code),
+        if (title.trim().isNotEmpty) 'title': title.trim(),
+        'description': description.trim(),
+        if (updatedBy != null) 'updatedBy': updatedBy,
+        if (updatedAt != null) 'updatedAt': updatedAt,
+      };
+}
+
 const List<LearningResourceEntity> defaultLearningResources = [
   LearningResourceEntity(
     id: 'lr_txt',
@@ -1113,6 +1202,140 @@ const List<CurriculumTagEntity> defaultCurriculumTags = [
   CurriculumTagEntity(id: 'pci_sdr', kind: CurriculumTagKind.pci, code: 'PCI-SDR', name: 'Safety & Disaster Risk Reduction'),
   CurriculumTagEntity(id: 'pci_dgc', kind: CurriculumTagKind.pci, code: 'PCI-DGC', name: 'Digital Citizenship'),
   CurriculumTagEntity(id: 'pci_csr', kind: CurriculumTagKind.pci, code: 'PCI-CSR', name: 'Civic & Social Responsibility'),
+];
+
+/// Built-in reusable CBE rubric descriptors across EE, ME, AE, and BE.
+/// Built-ins can have their wording refined while keeping fixed codes, and
+/// schools can register their own subject or strand rubric codes.
+const List<RubricDescriptorEntity> defaultRubricDescriptors = [
+  RubricDescriptorEntity(
+    id: 'rub_ee_gen',
+    level: RubricLevel.ee,
+    code: 'RUB-EE-GEN',
+    title: 'Independent Task Mastery',
+    description:
+        'Completes complex tasks accurately and independently, justifying steps and transferring concepts to new problems.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ee_num',
+    level: RubricLevel.ee,
+    code: 'RUB-EE-NUM',
+    title: 'Multi-Step Mathematical Reasoning',
+    description:
+        'Solves multi-step problems fluently across representations and explains reasoning accurately without support.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ee_lit',
+    level: RubricLevel.ee,
+    code: 'RUB-EE-LIT',
+    title: 'Fluent & Persuasive Communication',
+    description:
+        'Produces well-structured work with rich vocabulary, accurate conventions, and strong textual or cited evidence.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ee_prj',
+    level: RubricLevel.ee,
+    code: 'RUB-EE-PRJ',
+    title: 'Safe Inquiry & Design Excellence',
+    description:
+        'Plans and executes practical investigations safely, records precise observations, and draws insightful conclusions.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_me_gen',
+    level: RubricLevel.me,
+    code: 'RUB-ME-GEN',
+    title: 'Consistent Outcome Mastery',
+    description:
+        'Demonstrates target learning outcomes accurately and consistently with minimal teacher guidance.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_me_num',
+    level: RubricLevel.me,
+    code: 'RUB-ME-NUM',
+    title: 'Accurate Standard Calculation',
+    description:
+        'Applies taught procedures and visual models accurately to solve standard curriculum problems.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_me_lit',
+    level: RubricLevel.me,
+    code: 'RUB-ME-LIT',
+    title: 'Clear Structured Expression',
+    description:
+        'Communicates core ideas clearly using expected structure, relevant details, and mostly accurate conventions.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_me_prj',
+    level: RubricLevel.me,
+    code: 'RUB-ME-PRJ',
+    title: 'Reliable Practical Execution',
+    description:
+        'Follows apparatus and safety instructions properly to complete practical tasks and record accurate observations.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ae_gen',
+    level: RubricLevel.ae,
+    code: 'RUB-AE-GEN',
+    title: 'Developing with Occasional Prompts',
+    description:
+        'Demonstrates partial mastery of core steps and requires occasional teacher or peer prompts to complete tasks.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ae_num',
+    level: RubricLevel.ae,
+    code: 'RUB-AE-NUM',
+    title: 'Guided Basic Computation',
+    description:
+        'Completes routine single-step items correctly but needs guided prompts on multi-step or unfamiliar variations.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ae_lit',
+    level: RubricLevel.ae,
+    code: 'RUB-AE-LIT',
+    title: 'Emerging Structure & Mechanics',
+    description:
+        'Includes main ideas with minor gaps in organization, supporting detail, or language conventions.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ae_prj',
+    level: RubricLevel.ae,
+    code: 'RUB-AE-PRJ',
+    title: 'Guided Practical Participation',
+    description:
+        'Participates in setting up materials with partner support and names basic observations when prompted.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_be_gen',
+    level: RubricLevel.be,
+    code: 'RUB-BE-GEN',
+    title: 'Intensive Guided Support',
+    description:
+        'Requires step-by-step teacher modeling and concrete support to initiate or complete foundational tasks.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_be_num',
+    level: RubricLevel.be,
+    code: 'RUB-BE-NUM',
+    title: 'Concrete Step-by-Step Modeling',
+    description:
+        'Needs concrete manipulatives and direct step-by-step teacher guidance to identify quantities or perform basic operations.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_be_lit',
+    level: RubricLevel.be,
+    code: 'RUB-BE-LIT',
+    title: 'Scaffolded Frame Assistance',
+    description:
+        'Requires structured writing frames and direct modeling to organize sentences or identify simple ideas.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_be_prj',
+    level: RubricLevel.be,
+    code: 'RUB-BE-PRJ',
+    title: 'Direct Hands-On Supervision',
+    description:
+        'Requires close teacher supervision and step-by-step demonstration to handle tools safely and record simple findings.',
+  ),
 ];
 
 const List<String> _standardWeekOptions = [
@@ -1529,6 +1752,138 @@ String defaultCurriculumTagCode(
     if (hit != null) return hit.code;
   }
   return pool.first.code;
+}
+
+// ---------------------------------------------------------------------------
+// Reusable Rubric Descriptor catalog helpers (EE, ME, AE, BE)
+// ---------------------------------------------------------------------------
+
+int compareRubricDescriptors(
+  RubricDescriptorEntity a,
+  RubricDescriptorEntity b,
+) {
+  final byLevel = a.level.index.compareTo(b.level.index);
+  return byLevel != 0 ? byLevel : a.code.compareTo(b.code);
+}
+
+bool isBuiltInRubricDescriptorId(String id) =>
+    defaultRubricDescriptors.any((d) => d.id == id);
+
+List<RubricDescriptorEntity> mergeRubricDescriptorsWithDefaults(
+  Iterable<RubricDescriptorEntity> stored,
+) {
+  final byId = <String, RubricDescriptorEntity>{
+    for (final d in defaultRubricDescriptors) d.id: d,
+  };
+  for (final s in stored) {
+    byId[s.id] = s;
+  }
+  return byId.values.toList()..sort(compareRubricDescriptors);
+}
+
+List<RubricDescriptorEntity> rubricDescriptorsForLevel(
+  Iterable<RubricDescriptorEntity> catalog,
+  RubricLevel level,
+) =>
+    [
+      for (final r in catalog)
+        if (r.level == level) r,
+    ];
+
+List<RubricDescriptorEntity> effectiveRubricDescriptors(
+  List<RubricDescriptorEntity> catalog,
+  RubricLevel level,
+) {
+  final live = rubricDescriptorsForLevel(catalog, level);
+  return live.isNotEmpty
+      ? live
+      : rubricDescriptorsForLevel(defaultRubricDescriptors, level);
+}
+
+RubricDescriptorEntity? findRubricDescriptorByToken(
+  List<RubricDescriptorEntity> catalog,
+  RubricLevel level,
+  String token,
+) {
+  final clean = token.trim();
+  if (clean.isEmpty) return null;
+  final pool = effectiveRubricDescriptors(catalog, level);
+  final lower = clean.toLowerCase();
+  final compact = _catalogLookupKey(clean);
+  for (final item in pool) {
+    if (item.id.toLowerCase() == lower ||
+        item.code.toLowerCase() == lower ||
+        (item.title.trim().isNotEmpty && item.title.toLowerCase() == lower) ||
+        item.description.toLowerCase() == lower ||
+        _catalogLookupKey(item.code) == compact ||
+        (item.title.trim().isNotEmpty &&
+            _catalogLookupKey(item.title) == compact) ||
+        _catalogLookupKey(item.description) == compact) {
+      return item;
+    }
+  }
+  return null;
+}
+
+bool _looksLikeUnregisteredRubricCode(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty || trimmed.contains(' ')) return false;
+  return RegExp(r'^(RUB-|[A-Z]{2}-[A-Z0-9-]+$)', caseSensitive: false)
+          .hasMatch(trimmed) &&
+      trimmed.length <= 32;
+}
+
+({String canonical, bool matched, bool looksLikeCode}) canonicalizeRubricToken(
+  List<RubricDescriptorEntity> catalog,
+  RubricLevel level,
+  String raw,
+) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return (canonical: '', matched: true, looksLikeCode: false);
+  }
+  final match = findRubricDescriptorByToken(catalog, level, trimmed);
+  if (match != null) {
+    return (canonical: match.code, matched: true, looksLikeCode: false);
+  }
+  return (
+    canonical: trimmed,
+    matched: false,
+    looksLikeCode: _looksLikeUnregisteredRubricCode(trimmed),
+  );
+}
+
+String? resolveRubricDescription(
+  String? token,
+  List<RubricDescriptorEntity> catalog,
+  RubricLevel level,
+) {
+  final clean = (token ?? '').trim();
+  if (clean.isEmpty) return null;
+  final match = findRubricDescriptorByToken(catalog, level, clean);
+  if (match != null) {
+    final desc = match.description.trim();
+    return desc.isNotEmpty ? desc : match.displayHeading;
+  }
+  return clean;
+}
+
+bool isRegisteredRubricToken(
+  String? token,
+  List<RubricDescriptorEntity> catalog,
+  RubricLevel level,
+) {
+  final clean = (token ?? '').trim();
+  if (clean.isEmpty) return false;
+  return findRubricDescriptorByToken(catalog, level, clean) != null;
+}
+
+String formatRubricDescriptorOptionLabel(RubricDescriptorEntity item) {
+  final heading = item.title.trim();
+  if (heading.isNotEmpty) {
+    return '${item.code} · $heading';
+  }
+  return '${item.code} · ${item.description}';
 }
 
 extension IterableFirstOrNull<T> on Iterable<T> {

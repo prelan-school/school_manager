@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../auth/domain/auth_user.dart';
 import '../domain/school_event.dart';
@@ -142,10 +143,12 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
   bool get _isTeacher => widget.role == PortalRole.teacher;
   bool get _canManage => _isAdmin || _isTeacher;
 
-  bool _canEditEvent(SchoolEventEntity evt) {
+  bool _canEditEvent(SchoolEventEntity evt, [TeacherScope? scope]) {
     if (_isAdmin) return true;
     if (_isTeacher) {
-      return evt.classroomId != null && evt.classroomId!.trim().isNotEmpty;
+      return evt.classroomId != null &&
+          evt.classroomId!.trim().isNotEmpty &&
+          (scope == null || scope.canViewClassroom(evt.classroomId));
     }
     return false;
   }
@@ -154,9 +157,15 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
   void initState() {
     super.initState();
     final initialState = ref.read(schoolEcsProvider);
-    final defaultTeacherClassId = initialState.classrooms.firstOrNull?.id;
+    final initialScope = TeacherScope.resolve(
+      initialState,
+      role: widget.role,
+      user: widget.user,
+    );
+    final defaultTeacherClassId =
+        initialScope.visibleClassrooms(initialState).firstOrNull?.id;
     final initialEvt = widget.initialEditingEvent != null &&
-            _canEditEvent(widget.initialEditingEvent!)
+            _canEditEvent(widget.initialEditingEvent!, initialScope)
         ? widget.initialEditingEvent
         : null;
 
@@ -332,6 +341,12 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
   Widget build(BuildContext context) {
     final p = context.schola;
     final ecs = ref.watch(schoolEcsProvider);
+    final scope = TeacherScope.resolve(
+      ecs,
+      role: widget.role,
+      user: widget.user,
+    );
+    final visibleClassrooms = scope.visibleClassrooms(ecs);
     final activeDateStr = _dateCtrl.text.trim().isNotEmpty
         ? _dateCtrl.text.trim()
         : formatCalendarDate(widget.date);
@@ -347,14 +362,15 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
               ecs.findExitedLearnerById(id)!.learner,
       ],
       user: widget.user,
+      allowedClassroomIds: _isTeacher ? scope.homeroomClassroomIds : null,
     );
     final dayEvents =
         scopedAllEvents.where((e) => e.date == activeDateStr).toList();
 
     if (_isTeacher &&
         (_selectedClassroomId == null ||
-            !ecs.classrooms.any((c) => c.id == _selectedClassroomId))) {
-      _selectedClassroomId = ecs.classrooms.firstOrNull?.id;
+            !visibleClassrooms.any((c) => c.id == _selectedClassroomId))) {
+      _selectedClassroomId = visibleClassrooms.firstOrNull?.id;
     }
 
     final size = MediaQuery.sizeOf(context);
@@ -491,12 +507,13 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
                     ? _buildDayEventsTab(
                         p: p,
                         dayEvents: dayEvents,
-                        classrooms: ecs.classrooms,
+                        classrooms: visibleClassrooms,
+                        scope: scope,
                         activeDateStr: activeDateStr,
                       )
                     : _buildEventFormTab(
                         p: p,
-                        classrooms: ecs.classrooms,
+                        classrooms: visibleClassrooms,
                         activeDateStr: activeDateStr,
                       ),
               ),
@@ -528,7 +545,7 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
               child: _buildFooter(
                 p: p,
-                classrooms: ecs.classrooms,
+                classrooms: visibleClassrooms,
                 activeDateStr: activeDateStr,
               ),
             ),
@@ -542,6 +559,7 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
     required ScholaPalette p,
     required List<SchoolEventEntity> dayEvents,
     required List<ClassroomEntity> classrooms,
+    required TeacherScope scope,
     required String activeDateStr,
   }) {
     if (dayEvents.isEmpty) {
@@ -596,7 +614,7 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: dayEvents.map((evt) {
         final color = schoolEventKindColor(evt.kind);
-        final editable = _canEditEvent(evt);
+        final editable = _canEditEvent(evt, scope);
         final isEditingThis = _editingEvent?.id == evt.id;
         final clsName = evt.classroomId == null
             ? 'School-Wide'
@@ -901,7 +919,7 @@ class _DayEventsDialogState extends ConsumerState<_DayEventsDialog>
         if (_isTeacher && classrooms.isEmpty) ...[
           const SizedBox(height: 8),
           Text(
-            'No classrooms exist yet. Ask an Admin to create a classroom before adding class events.',
+            'No homeroom stream is assigned to your teacher profile yet. Ask an Admin to assign a homeroom stream before adding class events.',
             style: TextStyle(fontSize: 11.5, color: p.warning),
           ),
         ],
@@ -1117,6 +1135,11 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
   Widget build(BuildContext context) {
     final p = context.schola;
     final ecsState = ref.watch(schoolEcsProvider);
+    final scope = TeacherScope.resolve(
+      ecsState,
+      role: widget.role,
+      user: widget.user,
+    );
     final roleScopedEvents = visibleEventsForPortal(
       events: ecsState.activeYearSchoolEvents,
       role: widget.role,
@@ -1128,6 +1151,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
               ecsState.findExitedLearnerById(id)!.learner,
       ],
       user: widget.user,
+      allowedClassroomIds:
+          widget.role == PortalRole.teacher ? scope.homeroomClassroomIds : null,
     );
     final filteredEvents = _kindFilter == 'all'
         ? roleScopedEvents
@@ -1306,6 +1331,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                   context: context,
                   events: filteredEvents,
                   classrooms: ecsState.classrooms,
+                  scope: scope,
                   now: now,
                   p: p,
                 )
@@ -1417,6 +1443,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                       context: context,
                       evt: evt,
                       classrooms: ecsState.classrooms,
+                      scope: scope,
                       p: p,
                     ),
                   ),
@@ -1958,6 +1985,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     required BuildContext context,
     required List<SchoolEventEntity> events,
     required List<ClassroomEntity> classrooms,
+    required TeacherScope scope,
     required DateTime now,
     required ScholaPalette p,
   }) {
@@ -1983,6 +2011,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
               context: context,
               evt: evt,
               classrooms: classrooms,
+              scope: scope,
               showDateAndCountdown: true,
               now: now,
               p: p,
@@ -1996,6 +2025,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     required BuildContext context,
     required SchoolEventEntity evt,
     required List<ClassroomEntity> classrooms,
+    required TeacherScope scope,
     bool showDateAndCountdown = false,
     DateTime? now,
     required ScholaPalette p,
@@ -2010,7 +2040,8 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
     final editable = widget.role == PortalRole.admin ||
         (widget.role == PortalRole.teacher &&
             evt.classroomId != null &&
-            evt.classroomId!.trim().isNotEmpty);
+            evt.classroomId!.trim().isNotEmpty &&
+            scope.canViewClassroom(evt.classroomId));
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),

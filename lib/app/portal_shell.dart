@@ -6,6 +6,7 @@ import '../core/ecs/academic_year.dart';
 import '../core/ecs/ecs_providers.dart';
 import '../core/i18n/i18n.dart';
 import '../core/ecs/school_entity.dart';
+import '../core/ecs/teacher_scope.dart';
 import '../core/widgets/action_feedback.dart';
 import '../core/widgets/blocking_lottie_overlay.dart';
 import '../core/widgets/user_guide_dialog.dart';
@@ -123,7 +124,7 @@ const _navItems = [
   _NavItem(
     path: '/lessons',
     label: 'Lesson Plans',
-    subtitle: 'Lesson registry and slot links',
+    subtitle: 'Curriculum lesson registry and delivery',
     icon: Icons.edit_calendar_outlined,
     group: _NavGroup.planning,
     roles: [PortalRole.admin, PortalRole.teacher],
@@ -2214,17 +2215,22 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               .take(6)
               .toList();
 
+          final scope = TeacherScope.resolve(ecsState, role: role, user: user);
           final searchableLearners = [
             ...ecsState.activeLearners,
             ...ecsState.graduatedLearners.map((g) => g.learner),
             ...ecsState.transferredLearners.map((t) => t.learner),
           ];
           final matchingLearners = searchableLearners
-              .where(
-                (l) =>
-                    role != PortalRole.parent ||
-                    (user?.linkedLearnerIds.contains(l.id) ?? false),
-              )
+              .where((l) {
+                if (role == PortalRole.parent) {
+                  return user?.linkedLearnerIds.contains(l.id) ?? false;
+                }
+                if (role == PortalRole.teacher) {
+                  return scope.canViewLearner(l);
+                }
+                return true;
+              })
               .where(
                 (l) =>
                     query.isEmpty ||

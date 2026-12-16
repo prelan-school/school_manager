@@ -169,12 +169,37 @@ class SchemeSubstrandEntity {
   final List<String> coreValues;
   final List<String> pciFocus;
 
-  /// Expected level descriptors keyed by mastery short code: 'EE', 'ME', 'AE', 'BE'
+  /// Expected level descriptors or registered rubric codes keyed by mastery
+  /// short code: 'EE', 'ME', 'AE', 'BE'.
   final Map<String, String> rubrics;
 
   String? rubricFor(String shortCode) {
     final val = rubrics[shortCode.toUpperCase()]?.trim();
     return (val != null && val.isNotEmpty) ? val : null;
+  }
+
+  RubricDescriptorEntity? matchedRubricDescriptor(
+    String shortCode,
+    List<RubricDescriptorEntity> catalog,
+  ) {
+    final raw = rubricFor(shortCode);
+    if (raw == null) return null;
+    return findRubricDescriptorByToken(
+      catalog,
+      RubricLevel.fromKey(shortCode),
+      raw,
+    );
+  }
+
+  String? resolvedRubricFor(
+    String shortCode,
+    List<RubricDescriptorEntity> catalog,
+  ) {
+    return resolveRubricDescription(
+      rubricFor(shortCode),
+      catalog,
+      RubricLevel.fromKey(shortCode),
+    );
   }
 
   bool get hasRichCurriculumData =>

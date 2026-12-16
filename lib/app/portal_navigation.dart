@@ -46,7 +46,7 @@ const portalNavGroups = <NavGroup>[
       label: 'Timetable',
       icon: Icons.schedule_outlined,
       roles: _all,
-      hint: 'Weekly periods. Tap a period to open its lesson plan',
+      hint: 'Weekly periods, learning areas, teachers, mapped days, and rooms',
     ),
     NavItem(
       path: '/register',

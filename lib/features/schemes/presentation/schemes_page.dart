@@ -4,6 +4,7 @@ import '../../../app/app_theme.dart';
 import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/utils/csv_parse.dart';
 import '../../../core/widgets/action_feedback.dart';
@@ -43,12 +44,22 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     ]);
   }
 
-  List<String> _gradeChoices(SchoolEcsState ecs) {
+  List<String> _gradeChoices(
+    SchoolEcsState ecs, {
+    TeacherScope? scope,
+  }) {
+    final activeStrands = scope != null && scope.isTeacher
+        ? ecs.activeYearStrands.where(scope.canViewSchemeStrand)
+        : ecs.activeYearStrands;
+    final visibleClassIds = scope != null && scope.isTeacher
+        ? {...scope.homeroomClassroomIds, ...scope.timetableClassroomIds}
+        : null;
     final grades = <String>{
       for (final c in ecs.classrooms)
-        if (normalizeGradeLevel(c.gradeLevel).isNotEmpty)
+        if ((visibleClassIds == null || visibleClassIds.contains(c.id)) &&
+            normalizeGradeLevel(c.gradeLevel).isNotEmpty)
           normalizeGradeLevel(c.gradeLevel),
-      for (final st in ecs.activeYearStrands)
+      for (final st in activeStrands)
         if (st.resolvedGradeLevel(ecs.classrooms).isNotEmpty)
           st.resolvedGradeLevel(ecs.classrooms),
     }.toList();
@@ -56,10 +67,32 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     return grades;
   }
 
-  Future<void> _openSchemeImportDialog(String teacherId) async {
+  SchoolEcsState _scopedSchemeEcs(SchoolEcsState rawEcs, TeacherScope scope) {
+    if (!scope.isTeacher) return rawEcs;
+    return rawEcs.copyWith(
+      subjects: scope.visibleSubjects(rawEcs),
+      teachers: scope.visibleTeachers(rawEcs),
+      strands: rawEcs.strands.where(scope.canViewSchemeStrand).toList(),
+      substrands: rawEcs.substrands.where(scope.canViewSchemeSubstrand).toList(),
+    );
+  }
+
+  Future<void> _openSchemeImportDialog(
+    String teacherId,
+    TeacherScope scope,
+  ) async {
     final initialEcs = ref.read(schoolEcsProvider);
+    final scopedInitial = _scopedSchemeEcs(initialEcs, scope);
+    if (scope.isTeacher && scopedInitial.subjects.isEmpty) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message: 'No learning areas are assigned to your teacher profile.',
+      );
+      return;
+    }
     final prefilled = buildSchemeEntryTemplateCsv(
-      initialEcs,
+      scopedInitial,
       gradeLevel: _selectedGradeLevel,
       subjectId: _selectedSubjectId,
     );
@@ -105,12 +138,15 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       prefilledTemplateFileName:
           'schemes-${initialEcs.activeAcademicYear}-school-template.csv',
       normalizationNote:
-          'Normalization rules: Grades accept 1, 01, grade_1, G1, or Grade 1 and apply to all streams of that grade. Terms accept 1, t1, or Term 1; weeks accept 1, w1, or Weeks 1-2. learning_resources and assessment_methods accept comma-separated reusable codes (e.g. "LR-FRC, LR-PVG" and "OBS, ORL, WRT").',
-      referenceState: initialEcs,
+          'Normalization rules: Grades accept 1, 01, grade_1, G1, or Grade 1 and apply to all streams of that grade. Terms accept 1, t1, or Term 1; weeks accept 1, w1, or Weeks 1-2. learning_resources, assessment_methods, core_competencies, core_values, pci_focus, and rubric_ee..rubric_be accept registered Content Codes (custom rubric text is also supported).',
+      referenceState: scopedInitial.copyWith(
+        classrooms: scope.isTeacher ? scope.homeroomClassrooms : null,
+        learners: scope.isTeacher ? const [] : null,
+      ),
       referenceFocusTemplateId: 'schemes',
       supportsConflictResolution: true,
       onPreviewWithMode: (rawText, mode) {
-        final ecs = ref.read(schoolEcsProvider);
+        final ecs = _scopedSchemeEcs(ref.read(schoolEcsProvider), scope);
         final plan = planSchemeImport(
           ecs,
           rawText,
@@ -182,7 +218,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         );
       },
       onImportWithMode: (rawText, mode) async {
-        final ecs = ref.read(schoolEcsProvider);
+        final ecs = _scopedSchemeEcs(ref.read(schoolEcsProvider), scope);
         final plan = planSchemeImport(
           ecs,
           rawText,
@@ -220,11 +256,18 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
   Future<void> _showStrandDialog(
     BuildContext context,
     String teacherId, {
+    required TeacherScope scope,
     String? initialGradeLevel,
     SchemeStrandEntity? existing,
   }) async {
     final state = ref.read(schoolEcsProvider);
-    if (state.subjects.isEmpty) {
+    final allowedSubjects = scope.visibleSubjects(state);
+    if (allowedSubjects.isEmpty) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message: 'No learning areas are assigned to your teacher profile.',
+      );
       return;
     }
 
@@ -232,9 +275,12 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       for (final g in staticGradeLevels) g.label,
     ];
     final existingGrade = existing?.resolvedGradeLevel(state.classrooms) ?? '';
-    final defaultClassGrade = state.classrooms.isNotEmpty
+    final defaultClassSource = scope.isTeacher && scope.homeroomClassrooms.isNotEmpty
+        ? scope.homeroomClassrooms
+        : state.classrooms;
+    final defaultClassGrade = defaultClassSource.isNotEmpty
         ? normalizeGradeLevel(
-            sortClassroomsByGrade(state.classrooms).first.gradeLevel,
+            sortClassroomsByGrade(defaultClassSource).first.gradeLevel,
           )
         : 'Grade 5';
     var selectedGrade = existingGrade.isNotEmpty
@@ -251,7 +297,13 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       gradeOptions.add(selectedGrade);
     }
 
-    var subjectId = existing?.subjectId ?? state.subjects.first.id;
+    var subjectId = existing != null &&
+            allowedSubjects.any((s) => s.id == existing.subjectId)
+        ? existing.subjectId
+        : (_selectedSubjectId != 'ALL' &&
+                allowedSubjects.any((s) => s.id == _selectedSubjectId)
+            ? _selectedSubjectId
+            : allowedSubjects.first.id);
     var term = existing?.term ?? state.activeYearEntity.activeTerm;
     final codeCtrl = TextEditingController(text: existing?.code ?? '');
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
@@ -330,7 +382,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                       initialValue: subjectId,
                       isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Subject *'),
-                      items: state.subjects
+                      items: allowedSubjects
                           .map(
                             (s) => DropdownMenuItem(
                               value: s.id,
@@ -503,17 +555,20 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
 
   Future<void> _showSubstrandDialog(
     BuildContext context, {
+    required TeacherScope scope,
     String? initialStrandId,
     String? initialGradeLevel,
     SchemeSubstrandEntity? existing,
   }) async {
     final state = ref.read(schoolEcsProvider);
-    final yearStrands = state.activeYearStrands;
+    final yearStrands = scope.isTeacher
+        ? state.activeYearStrands.where(scope.canViewSchemeStrand).toList()
+        : state.activeYearStrands;
     if (yearStrands.isEmpty) {
       return;
     }
 
-    final gradeOptions = _gradeChoices(state);
+    final gradeOptions = _gradeChoices(state, scope: scope);
     final seedStrandId = existing?.strandId ?? initialStrandId;
     final seedStrand = seedStrandId != null
         ? yearStrands.where((s) => s.id == seedStrandId).firstOrNull
@@ -583,10 +638,26 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     ).canonical;
     final evidenceCtrl =
         TextEditingController(text: existing?.suggestedEvidence ?? '');
-    final eeCtrl = TextEditingController(text: existing?.rubricFor('EE') ?? '');
-    final meCtrl = TextEditingController(text: existing?.rubricFor('ME') ?? '');
-    final aeCtrl = TextEditingController(text: existing?.rubricFor('AE') ?? '');
-    final beCtrl = TextEditingController(text: existing?.rubricFor('BE') ?? '');
+    var eeValue = canonicalizeRubricToken(
+      state.rubricDescriptors,
+      RubricLevel.ee,
+      existing?.rubricFor('EE') ?? '',
+    ).canonical;
+    var meValue = canonicalizeRubricToken(
+      state.rubricDescriptors,
+      RubricLevel.me,
+      existing?.rubricFor('ME') ?? '',
+    ).canonical;
+    var aeValue = canonicalizeRubricToken(
+      state.rubricDescriptors,
+      RubricLevel.ae,
+      existing?.rubricFor('AE') ?? '',
+    ).canonical;
+    var beValue = canonicalizeRubricToken(
+      state.rubricDescriptors,
+      RubricLevel.be,
+      existing?.rubricFor('BE') ?? '',
+    ).canonical;
     String? error;
     UniqueConflict? serverConflict;
     var isSubmitting = false;
@@ -1059,36 +1130,69 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                 labelText: 'Suggested Evidence',
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: eeCtrl,
-                              decoration: const InputDecoration(
-                                labelText:
-                                    'EE Descriptor (Exceeding Expectations)',
+                            const SizedBox(height: 12),
+                            ReusableRubricDescriptorField(
+                              level: RubricLevel.ee,
+                              value: eeValue,
+                              catalog: liveEcs.rubricDescriptors,
+                              enabled: !isSubmitting,
+                              onChanged: (v) =>
+                                  setDialogState(() => eeValue = v),
+                              onQuickRegister: () =>
+                                  showRubricDescriptorFormDialog(
+                                ctx,
+                                dialogRef,
+                                RubricLevel.ee,
+                              ),
+                              onOpenRegistry: () => showCatalogRegistryDialog(
+                                ctx,
+                                dialogRef,
+                                initialTab: 5,
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: meCtrl,
-                              decoration: const InputDecoration(
-                                labelText:
-                                    'ME Descriptor (Meeting Expectations)',
+                            const SizedBox(height: 12),
+                            ReusableRubricDescriptorField(
+                              level: RubricLevel.me,
+                              value: meValue,
+                              catalog: liveEcs.rubricDescriptors,
+                              enabled: !isSubmitting,
+                              onChanged: (v) =>
+                                  setDialogState(() => meValue = v),
+                              onQuickRegister: () =>
+                                  showRubricDescriptorFormDialog(
+                                ctx,
+                                dialogRef,
+                                RubricLevel.me,
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: aeCtrl,
-                              decoration: const InputDecoration(
-                                labelText:
-                                    'AE Descriptor (Approaching Expectations)',
+                            const SizedBox(height: 12),
+                            ReusableRubricDescriptorField(
+                              level: RubricLevel.ae,
+                              value: aeValue,
+                              catalog: liveEcs.rubricDescriptors,
+                              enabled: !isSubmitting,
+                              onChanged: (v) =>
+                                  setDialogState(() => aeValue = v),
+                              onQuickRegister: () =>
+                                  showRubricDescriptorFormDialog(
+                                ctx,
+                                dialogRef,
+                                RubricLevel.ae,
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: beCtrl,
-                              decoration: const InputDecoration(
-                                labelText:
-                                    'BE Descriptor (Below Expectations)',
+                            const SizedBox(height: 12),
+                            ReusableRubricDescriptorField(
+                              level: RubricLevel.be,
+                              value: beValue,
+                              catalog: liveEcs.rubricDescriptors,
+                              enabled: !isSubmitting,
+                              onChanged: (v) =>
+                                  setDialogState(() => beValue = v),
+                              onQuickRegister: () =>
+                                  showRubricDescriptorFormDialog(
+                                ctx,
+                                dialogRef,
+                                RubricLevel.be,
                               ),
                             ),
                             const SizedBox(height: 8),
@@ -1151,15 +1255,31 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                             final strand = yearStrands.firstWhere(
                               (s) => s.id == strandId,
                             );
+                            final eeCanon = canonicalizeRubricToken(
+                              liveEcs.rubricDescriptors,
+                              RubricLevel.ee,
+                              eeValue,
+                            ).canonical;
+                            final meCanon = canonicalizeRubricToken(
+                              liveEcs.rubricDescriptors,
+                              RubricLevel.me,
+                              meValue,
+                            ).canonical;
+                            final aeCanon = canonicalizeRubricToken(
+                              liveEcs.rubricDescriptors,
+                              RubricLevel.ae,
+                              aeValue,
+                            ).canonical;
+                            final beCanon = canonicalizeRubricToken(
+                              liveEcs.rubricDescriptors,
+                              RubricLevel.be,
+                              beValue,
+                            ).canonical;
                             final rubrics = <String, String>{
-                              if (eeCtrl.text.trim().isNotEmpty)
-                                'EE': eeCtrl.text.trim(),
-                              if (meCtrl.text.trim().isNotEmpty)
-                                'ME': meCtrl.text.trim(),
-                              if (aeCtrl.text.trim().isNotEmpty)
-                                'AE': aeCtrl.text.trim(),
-                              if (beCtrl.text.trim().isNotEmpty)
-                                'BE': beCtrl.text.trim(),
+                              if (eeCanon.isNotEmpty) 'EE': eeCanon,
+                              if (meCanon.isNotEmpty) 'ME': meCanon,
+                              if (aeCanon.isNotEmpty) 'AE': aeCanon,
+                              if (beCanon.isNotEmpty) 'BE': beCanon,
                             };
                             final notifier =
                                 ref.read(schoolEcsProvider.notifier);
@@ -1390,14 +1510,37 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final ecs = ref.watch(schoolEcsProvider);
-    final canEdit = role == PortalRole.admin || role == PortalRole.teacher;
-    final teacherId = user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara';
+    final scope = TeacherScope.resolve(ecs, role: role, user: user);
+    final isAdmin = role == PortalRole.admin;
+    final canEdit = isAdmin ||
+        (role == PortalRole.teacher &&
+            scope.hasTeacherProfile &&
+            scope.assignedSubjects.isNotEmpty);
+    final teacherId = role == PortalRole.teacher
+        ? (scope.resolvedTeacherId ?? '')
+        : (user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara');
 
-    final yearStrands = ecs.activeYearStrands;
-    final yearSubstrands = ecs.activeYearSubstrands;
-    final yearPlans = ecs.activeYearLessonPlans;
-    final yearAssessments = ecs.activeYearAssessments;
-    final allGrades = _gradeChoices(ecs);
+    final visibleSubjects = scope.visibleSubjects(ecs);
+    final effectiveSubjectId = (_selectedSubjectId == 'ALL' ||
+            visibleSubjects.any((s) => s.id == _selectedSubjectId))
+        ? _selectedSubjectId
+        : 'ALL';
+
+    final yearStrands = role == PortalRole.teacher
+        ? ecs.activeYearStrands.where(scope.canViewSchemeStrand).toList()
+        : ecs.activeYearStrands;
+    final yearSubstrands = role == PortalRole.teacher
+        ? ecs.activeYearSubstrands.where(scope.canViewSchemeSubstrand).toList()
+        : ecs.activeYearSubstrands;
+    final yearPlans = role == PortalRole.teacher
+        ? ecs.activeYearLessonPlans.where(scope.canViewLessonPlan).toList()
+        : ecs.activeYearLessonPlans;
+    final yearAssessments = role == PortalRole.teacher
+        ? ecs.activeYearAssessments
+            .where((a) => scope.canViewAssessment(a, ecs))
+            .toList()
+        : ecs.activeYearAssessments;
+    final allGrades = _gradeChoices(ecs, scope: scope);
     final effectiveGradeFilter =
         (_selectedGradeLevel == 'ALL' || allGrades.contains(_selectedGradeLevel))
             ? _selectedGradeLevel
@@ -1405,9 +1548,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     final visibleGrades = effectiveGradeFilter == 'ALL'
         ? allGrades
         : allGrades.where((g) => g == effectiveGradeFilter).toList();
+    final templateClassSource = scope.visibleClassrooms(ecs);
     final templateInitialClass = effectiveGradeFilter == 'ALL'
         ? null
-        : ecs.classrooms
+        : templateClassSource
             .where((c) => normalizeGradeLevel(c.gradeLevel) == effectiveGradeFilter)
             .firstOrNull
             ?.id;
@@ -1420,8 +1564,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         ],
         ScholaSectionHeader(
           title: 'Schemes of Work (${ecs.activeAcademicYear})',
-          subtitle:
-              'Organize ${ecs.activeAcademicYear} strands and substrands by grade so every stream shares the same scheme; lesson plans and assessment books inherit directly from these schemes.',
+          subtitle: role == PortalRole.teacher
+              ? 'View and manage ${ecs.activeAcademicYear} grade-shared strands and substrands strictly for your assigned learning areas.'
+              : 'Organize ${ecs.activeAcademicYear} strands and substrands by grade so every stream shares the same scheme; lesson plans and assessment books inherit directly from these schemes.',
           actions: [
             OutlinedButton.icon(
               onPressed: () => _loadSchemesData(forceRefresh: true),
@@ -1433,7 +1578,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 onPressed: () => showCatalogRegistryDialog(
                   context,
                   ref,
-                  allowDelete: role == PortalRole.admin,
+                  allowDelete: isAdmin,
                 ),
                 icon: const Icon(Icons.inventory_2_outlined, size: 16),
                 label: const Text('Content Codes'),
@@ -1443,13 +1588,14 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                   context: context,
                   ecs: ecs,
                   initialClassroomId: templateInitialClass,
-                  initialSubjectId: _selectedSubjectId,
+                  initialSubjectId: effectiveSubjectId,
+                  teacherScope: scope,
                 ),
                 icon: const Icon(Icons.download_outlined, size: 16),
                 label: const Text('Templates'),
               ),
               OutlinedButton.icon(
-                onPressed: () => _openSchemeImportDialog(teacherId),
+                onPressed: () => _openSchemeImportDialog(teacherId, scope),
                 icon: const Icon(Icons.upload_file_outlined, size: 16),
                 label: const Text('Import Excel / CSV'),
               ),
@@ -1457,6 +1603,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 onPressed: () => _showStrandDialog(
                   context,
                   teacherId,
+                  scope: scope,
                   initialGradeLevel: effectiveGradeFilter == 'ALL'
                       ? null
                       : effectiveGradeFilter,
@@ -1469,6 +1616,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                     ? null
                     : () => _showSubstrandDialog(
                           context,
+                          scope: scope,
                           initialGradeLevel: effectiveGradeFilter == 'ALL'
                               ? null
                               : effectiveGradeFilter,
@@ -1516,16 +1664,21 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 210),
                 child: DropdownButtonFormField<String>(
-                  key: ValueKey(('dd_48', _selectedSubjectId)),
-                  initialValue: _selectedSubjectId,
+                  key: ValueKey(('dd_48', effectiveSubjectId)),
+                  initialValue: effectiveSubjectId,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Subject Filter'),
                   items: [
-                    const DropdownMenuItem(
+                    DropdownMenuItem(
                       value: 'ALL',
-                      child: Text('All Subjects', overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        role == PortalRole.teacher
+                            ? 'All Assigned Subjects'
+                            : 'All Subjects',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    ...ecs.subjects.map(
+                    ...visibleSubjects.map(
                       (s) => DropdownMenuItem(
                         value: s.id,
                         child: Text(s.name, overflow: TextOverflow.ellipsis),
@@ -1545,7 +1698,15 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           ),
         ),
         const SizedBox(height: 16),
-        if (visibleGrades.isEmpty)
+        if (role == PortalRole.teacher &&
+            (!scope.hasTeacherProfile || scope.assignedSubjects.isEmpty))
+          const ScholaEmptyState(
+            icon: Icons.menu_book_outlined,
+            title: 'No Assigned Learning Areas',
+            message:
+                'No subjects are assigned to your teacher profile yet. Ask a school administrator to map your subjects to view Schemes of Work.',
+          )
+        else if (visibleGrades.isEmpty)
           const ScholaEmptyState(
             icon: Icons.school_outlined,
             title: 'No grades or schemes configured',
@@ -1569,14 +1730,16 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 gradeLabel,
                 classrooms: ecs.classrooms,
               );
-              final matchesSubj =
-                  _selectedSubjectId == 'ALL' || st.subjectId == _selectedSubjectId;
+              final matchesSubj = effectiveSubjectId == 'ALL' ||
+                  st.subjectId == effectiveSubjectId;
               return matchesGrade && matchesSubj;
             }).toList();
 
-            final subtitleText = gradeStreams.isEmpty
-                ? 'Shared grade scheme · No streams assigned yet'
-                : 'Shared across streams: ${gradeStreams.map((c) => c.name).join(', ')}';
+            final subtitleText = role == PortalRole.teacher
+                ? 'Grade-shared scheme · Assigned subjects'
+                : (gradeStreams.isEmpty
+                    ? 'Shared grade scheme · No streams assigned yet'
+                    : 'Shared across streams: ${gradeStreams.map((c) => c.name).join(', ')}');
 
             return Padding(
               padding: const EdgeInsets.only(bottom: 14),
@@ -1592,6 +1755,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                         onPressed: () => _showStrandDialog(
                           context,
                           teacherId,
+                          scope: scope,
                           initialGradeLevel: gradeLabel,
                         ),
                         icon: const Icon(Icons.add, size: 15),
@@ -1602,7 +1766,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                     ? ScholaEmptyState(
                         icon: Icons.library_books_outlined,
                         title: 'No strands in $gradeLabel',
-                        message: _selectedSubjectId == 'ALL'
+                        message: effectiveSubjectId == 'ALL'
                             ? 'No curriculum strands are registered for $gradeLabel yet.'
                             : 'No strands match the selected subject filter in $gradeLabel.',
                         action: Wrap(
@@ -1610,7 +1774,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                           runSpacing: 8,
                           alignment: WrapAlignment.center,
                           children: [
-                            if (_selectedSubjectId != 'ALL')
+                            if (effectiveSubjectId != 'ALL')
                               OutlinedButton(
                                 onPressed: () =>
                                     setState(() => _selectedSubjectId = 'ALL'),
@@ -1621,6 +1785,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                 onPressed: () => _showStrandDialog(
                                   context,
                                   teacherId,
+                                  scope: scope,
                                   initialGradeLevel: gradeLabel,
                                 ),
                                 icon: const Icon(Icons.add, size: 16),
@@ -1695,6 +1860,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                       TextButton(
                                         onPressed: () => _showSubstrandDialog(
                                           context,
+                                          scope: scope,
                                           initialStrandId: strand.id,
                                           initialGradeLevel: displayGrade,
                                         ),
@@ -1711,20 +1877,22 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                         onPressed: () => _showStrandDialog(
                                           context,
                                           teacherId,
+                                          scope: scope,
                                           existing: strand,
                                         ),
                                       ),
-                                      IconButton(
-                                        tooltip: 'Delete Strand',
-                                        visualDensity: VisualDensity.compact,
-                                        icon: Icon(
-                                          Icons.delete_outline,
-                                          size: 17,
-                                          color: p.danger,
+                                      if (isAdmin)
+                                        IconButton(
+                                          tooltip: 'Delete Strand',
+                                          visualDensity: VisualDensity.compact,
+                                          icon: Icon(
+                                            Icons.delete_outline,
+                                            size: 17,
+                                            color: p.danger,
+                                          ),
+                                          onPressed: () =>
+                                              _confirmDeleteStrand(context, strand),
                                         ),
-                                        onPressed: () =>
-                                            _confirmDeleteStrand(context, strand),
-                                      ),
                                     ],
                                   ],
                                 ),
@@ -1836,24 +2004,27 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                                       onPressed: () =>
                                                           _showSubstrandDialog(
                                                         context,
+                                                        scope: scope,
                                                         existing: sub,
                                                       ),
                                                     ),
-                                                    IconButton(
-                                                      tooltip: 'Delete Substrand',
-                                                      visualDensity:
-                                                          VisualDensity.compact,
-                                                      icon: Icon(
-                                                        Icons.delete_outline,
-                                                        size: 16,
-                                                        color: p.danger,
+                                                    if (isAdmin)
+                                                      IconButton(
+                                                        tooltip:
+                                                            'Delete Substrand',
+                                                        visualDensity:
+                                                            VisualDensity.compact,
+                                                        icon: Icon(
+                                                          Icons.delete_outline,
+                                                          size: 16,
+                                                          color: p.danger,
+                                                        ),
+                                                        onPressed: () =>
+                                                            _confirmDeleteSubstrand(
+                                                          context,
+                                                          sub,
+                                                        ),
                                                       ),
-                                                      onPressed: () =>
-                                                          _confirmDeleteSubstrand(
-                                                        context,
-                                                        sub,
-                                                      ),
-                                                    ),
                                                   ],
                                                 ],
                                               ),
@@ -2025,36 +2196,58 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                                   'AE',
                                                   'BE'
                                                 ])
-                                                  if (sub.rubricFor(code) !=
+                                                  if (sub.resolvedRubricFor(
+                                                        code,
+                                                        ecs.rubricDescriptors,
+                                                      ) !=
                                                       null)
-                                                    Container(
-                                                      constraints:
-                                                          const BoxConstraints(
-                                                        maxWidth: 320,
-                                                      ),
-                                                      padding: const EdgeInsets
-                                                          .symmetric(
-                                                        horizontal: 8,
-                                                        vertical: 5,
-                                                      ),
-                                                      decoration: BoxDecoration(
-                                                        color: p.surfaceSubtle,
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(6),
-                                                        border: Border.all(
-                                                          color: p.border,
+                                                    () {
+                                                      final matched = sub
+                                                          .matchedRubricDescriptor(
+                                                        code,
+                                                        ecs.rubricDescriptors,
+                                                      );
+                                                      final resolvedText = sub
+                                                          .resolvedRubricFor(
+                                                        code,
+                                                        ecs.rubricDescriptors,
+                                                      )!;
+                                                      final prefix = matched !=
+                                                              null
+                                                          ? '$code (${matched.code})'
+                                                          : code;
+                                                      return Container(
+                                                        constraints:
+                                                            const BoxConstraints(
+                                                          maxWidth: 320,
                                                         ),
-                                                      ),
-                                                      child: Text(
-                                                        '$code: ${sub.rubricFor(code)!}',
-                                                        style: TextStyle(
-                                                          fontSize: 11,
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 5,
+                                                        ),
+                                                        decoration:
+                                                            BoxDecoration(
                                                           color:
-                                                              p.textSecondary,
+                                                              p.surfaceSubtle,
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(6),
+                                                          border: Border.all(
+                                                            color: p.border,
+                                                          ),
                                                         ),
-                                                      ),
-                                                    ),
+                                                        child: Text(
+                                                          '$prefix: $resolvedText',
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            color:
+                                                                p.textSecondary,
+                                                          ),
+                                                        ),
+                                                      );
+                                                    }(),
                                               ],
                                             ),
                                           ],

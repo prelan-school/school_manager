@@ -36,6 +36,7 @@ class SchoolEcsState {
     this.learningResources = const [],
     this.assessmentMethods = const [],
     this.curriculumTags = const [],
+    this.rubricDescriptors = const [],
     this.auditLogs = const [],
     this.archivedSubjects = const [],
     this.archivedClassrooms = const [],
@@ -74,6 +75,7 @@ class SchoolEcsState {
   final List<LearningResourceEntity> learningResources;
   final List<AssessmentMethodEntity> assessmentMethods;
   final List<CurriculumTagEntity> curriculumTags;
+  final List<RubricDescriptorEntity> rubricDescriptors;
   final List<AuditLogEntry> auditLogs;
   final List<ArchivedRecord<SubjectEntity>> archivedSubjects;
   final List<ArchivedRecord<ClassroomEntity>> archivedClassrooms;
@@ -495,6 +497,25 @@ class SchoolEcsState {
     return count;
   }
 
+  /// Number of scheme substrands that reference [rubric] (by code, id, title,
+  /// or identical wording at that level).
+  int rubricDescriptorUsageCount(RubricDescriptorEntity rubric) {
+    var count = 0;
+    for (final s in substrands) {
+      final raw = s.rubricFor(rubric.level.shortCode);
+      if (raw == null) continue;
+      if (findRubricDescriptorByToken(
+            rubricDescriptors,
+            rubric.level,
+            raw,
+          )?.id ==
+          rubric.id) {
+        count++;
+      }
+    }
+    return count;
+  }
+
   SchoolEcsState copyWith({
     List<SubjectEntity>? subjects,
     List<ClassroomEntity>? classrooms,
@@ -518,6 +539,7 @@ class SchoolEcsState {
     List<LearningResourceEntity>? learningResources,
     List<AssessmentMethodEntity>? assessmentMethods,
     List<CurriculumTagEntity>? curriculumTags,
+    List<RubricDescriptorEntity>? rubricDescriptors,
     List<AuditLogEntry>? auditLogs,
     List<ArchivedRecord<SubjectEntity>>? archivedSubjects,
     List<ArchivedRecord<ClassroomEntity>>? archivedClassrooms,
@@ -557,6 +579,7 @@ class SchoolEcsState {
       learningResources: learningResources ?? this.learningResources,
       assessmentMethods: assessmentMethods ?? this.assessmentMethods,
       curriculumTags: curriculumTags ?? this.curriculumTags,
+      rubricDescriptors: rubricDescriptors ?? this.rubricDescriptors,
       auditLogs: auditLogs ?? this.auditLogs,
       archivedSubjects: archivedSubjects ?? this.archivedSubjects,
       archivedClassrooms: archivedClassrooms ?? this.archivedClassrooms,
@@ -597,6 +620,7 @@ const emptySchoolEcsState = SchoolEcsState(
   learningResources: [],
   assessmentMethods: [],
   curriculumTags: [],
+  rubricDescriptors: [],
   auditLogs: [],
   isLiveSynced: false,
   isLoading: false,
@@ -611,6 +635,7 @@ final initialSchoolEcsState = SchoolEcsState(
   learningResources: defaultLearningResources,
   assessmentMethods: defaultAssessmentMethods,
   curriculumTags: defaultCurriculumTags,
+  rubricDescriptors: defaultRubricDescriptors,
   subjects: const [
     SubjectEntity(id: 'sub_math', code: 'MATH', name: 'Mathematics'),
     SubjectEntity(id: 'sub_sci', code: 'SCI', name: 'Integrated Science'),
@@ -934,6 +959,12 @@ final initialSchoolEcsState = SchoolEcsState(
       learningResources: ['LR-FRC', 'LR-PVG', 'LR-WKB'],
       assessmentMethods: ['OBS', 'ORL', 'WRT'],
       suggestedEvidence: 'Completed fraction-to-decimal equivalence chart',
+      rubrics: {
+        'EE': 'RUB-EE-NUM',
+        'ME': 'RUB-ME-NUM',
+        'AE': 'RUB-AE-NUM',
+        'BE': 'RUB-BE-NUM',
+      },
     ),
     SchemeSubstrandEntity(
       id: 'sub_m1_2',
@@ -951,6 +982,12 @@ final initialSchoolEcsState = SchoolEcsState(
       learningResources: ['LR-CRD', 'LR-WKB', 'LR-RTO'],
       assessmentMethods: ['OBS', 'WRT', 'PER'],
       suggestedEvidence: 'Two solved two-step ratio problems in workbook',
+      rubrics: {
+        'EE': 'RUB-EE-NUM',
+        'ME': 'RUB-ME-NUM',
+        'AE': 'RUB-AE-NUM',
+        'BE': 'RUB-BE-NUM',
+      },
     ),
     SchemeSubstrandEntity(
       id: 'sub_s1_1',
@@ -968,6 +1005,12 @@ final initialSchoolEcsState = SchoolEcsState(
       learningResources: ['LR-LAB', 'LR-CHM', 'LR-TXT'],
       assessmentMethods: ['PRJ', 'CHK', 'ORL'],
       suggestedEvidence: 'Lab observation checklist and labeled leaf sketch',
+      rubrics: {
+        'EE': 'RUB-EE-PRJ',
+        'ME': 'RUB-ME-PRJ',
+        'AE': 'RUB-AE-PRJ',
+        'BE': 'RUB-BE-PRJ',
+      },
     ),
     SchemeSubstrandEntity(
       id: 'sub_e1_1',
@@ -985,6 +1028,12 @@ final initialSchoolEcsState = SchoolEcsState(
       learningResources: ['LR-TXT', 'LR-CRD', 'LR-WKB'],
       assessmentMethods: ['WRT', 'RUB', 'PER'],
       suggestedEvidence: 'Annotated claim paragraph with two cited excerpts',
+      rubrics: {
+        'EE': 'RUB-EE-LIT',
+        'ME': 'RUB-ME-LIT',
+        'AE': 'RUB-AE-LIT',
+        'BE': 'RUB-BE-LIT',
+      },
     ),
     SchemeSubstrandEntity(
       id: 'sub_m2_1',
@@ -1283,7 +1332,6 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_math',
       strandId: 'str_m1',
       substrandId: 'sub_m1_1',
-      timetableSlotId: 'slot_mon_1',
       title: 'Fraction Walls & Tenths Number Lines',
       scheduledDate: '2026-11-24',
       lessonsDelivered: 4,
@@ -1308,7 +1356,6 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_math',
       strandId: 'str_m1',
       substrandId: 'sub_m1_2',
-      timetableSlotId: 'slot_wed_1',
       title: 'Bar Models for Two-Quantity Ratios',
       scheduledDate: '2026-11-26',
       lessonsDelivered: 1,
@@ -1333,7 +1380,6 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_sci',
       strandId: 'str_s1',
       substrandId: 'sub_s1_1',
-      timetableSlotId: 'slot_mon_2',
       title: 'Starch Test Lab Investigation',
       scheduledDate: '2026-11-24',
       lessonsDelivered: 3,
@@ -1358,7 +1404,6 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_eng',
       strandId: 'str_e1',
       substrandId: 'sub_e1_1',
-      timetableSlotId: 'slot_tue_1',
       title: 'Selecting Strong Textual Evidence',
       scheduledDate: '2026-11-27',
       lessonsDelivered: 0,
@@ -1407,7 +1452,6 @@ final initialSchoolEcsState = SchoolEcsState(
       period: 1,
       timeRange: '08:00 - 08:45',
       room: 'B2-04',
-      lessonPlanId: 'lp_01',
       academicYear: '2026',
       gradeLevel: 'Grade 5',
     ),
@@ -1420,7 +1464,6 @@ final initialSchoolEcsState = SchoolEcsState(
       period: 2,
       timeRange: '08:50 - 09:35',
       room: 'Lab 1',
-      lessonPlanId: 'lp_03',
       academicYear: '2026',
       gradeLevel: 'Grade 5',
     ),
@@ -1433,7 +1476,6 @@ final initialSchoolEcsState = SchoolEcsState(
       period: 1,
       timeRange: '08:00 - 08:45',
       room: 'B2-04',
-      lessonPlanId: 'lp_04',
       academicYear: '2026',
       gradeLevel: 'Grade 5',
     ),
@@ -1446,7 +1488,6 @@ final initialSchoolEcsState = SchoolEcsState(
       period: 1,
       timeRange: '08:00 - 08:45',
       room: 'B2-04',
-      lessonPlanId: 'lp_02',
       academicYear: '2026',
       gradeLevel: 'Grade 5',
     ),

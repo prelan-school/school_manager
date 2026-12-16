@@ -200,7 +200,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 ScholaSegmentOption(
                   value: 7,
                   label:
-                      'Content Codes (${ecsState.learningResources.length + ecsState.assessmentMethods.length + ecsState.curriculumTags.length})',
+                      'Content Codes (${ecsState.learningResources.length + ecsState.assessmentMethods.length + ecsState.curriculumTags.length + ecsState.rubricDescriptors.length})',
                   icon: Icons.fact_check_outlined,
                 ),
               ],

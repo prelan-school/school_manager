@@ -6,6 +6,7 @@ import '../../app/app_theme.dart';
 import '../ecs/csv_imports.dart';
 import '../ecs/ecs_providers.dart';
 import '../ecs/school_entity.dart';
+import '../ecs/teacher_scope.dart';
 import '../ecs/upload_reference_guide.dart';
 import '../platform/web_io.dart';
 import '../utils/csv_parse.dart';
@@ -54,6 +55,7 @@ Future<void> showDataEntryTemplatesDialog({
   String? initialClassroomId,
   String? initialSubjectId,
   String? initialSubstrandId,
+  TeacherScope? teacherScope,
 }) {
   return showDialog<void>(
     context: context,
@@ -62,6 +64,7 @@ Future<void> showDataEntryTemplatesDialog({
       initialClassroomId: initialClassroomId,
       initialSubjectId: initialSubjectId,
       initialSubstrandId: initialSubstrandId,
+      teacherScope: teacherScope,
     ),
   );
 }
@@ -72,12 +75,14 @@ class _DataEntryTemplatesDialog extends ConsumerStatefulWidget {
     this.initialClassroomId,
     this.initialSubjectId,
     this.initialSubstrandId,
+    this.teacherScope,
   });
 
   final SchoolEcsState fallbackEcs;
   final String? initialClassroomId;
   final String? initialSubjectId;
   final String? initialSubstrandId;
+  final TeacherScope? teacherScope;
 
   @override
   ConsumerState<_DataEntryTemplatesDialog> createState() =>
@@ -93,13 +98,20 @@ class _DataEntryTemplatesDialogState
   @override
   void initState() {
     super.initState();
-    final sortedClasses = sortClassroomsByGrade(widget.fallbackEcs.classrooms);
+    final scope = widget.teacherScope;
+    final isTeacherScoped = scope != null && scope.isTeacher;
+    final sortedClasses = isTeacherScoped
+        ? scope.visibleClassrooms(widget.fallbackEcs)
+        : sortClassroomsByGrade(widget.fallbackEcs.classrooms);
+    final allowedSubjects = isTeacherScoped
+        ? scope.visibleSubjects(widget.fallbackEcs)
+        : widget.fallbackEcs.subjects;
     _selectedClassroomId = (widget.initialClassroomId != null &&
             sortedClasses.any((c) => c.id == widget.initialClassroomId))
         ? widget.initialClassroomId!
         : (sortedClasses.firstOrNull?.id ?? 'ALL');
     _selectedSubjectId = (widget.initialSubjectId != null &&
-            widget.fallbackEcs.subjects.any((s) => s.id == widget.initialSubjectId))
+            allowedSubjects.any((s) => s.id == widget.initialSubjectId))
         ? widget.initialSubjectId!
         : 'ALL';
 
@@ -135,9 +147,29 @@ class _DataEntryTemplatesDialogState
   @override
   Widget build(BuildContext context) {
     final liveEcs = ref.watch(schoolEcsProvider);
-    final ecs = liveEcs.classrooms.isEmpty && widget.fallbackEcs.classrooms.isNotEmpty
-        ? widget.fallbackEcs
-        : liveEcs;
+    final rawEcs =
+        liveEcs.classrooms.isEmpty && widget.fallbackEcs.classrooms.isNotEmpty
+            ? widget.fallbackEcs
+            : liveEcs;
+    final scope = widget.teacherScope;
+    final isTeacherScoped = scope != null && scope.isTeacher;
+    final ecs = isTeacherScoped
+        ? rawEcs.copyWith(
+            subjects: scope.visibleSubjects(rawEcs),
+            classrooms: scope.visibleClassrooms(rawEcs),
+            teachers: scope.visibleTeachers(rawEcs),
+            learners: scope.visibleLearners(rawEcs.learners),
+            strands:
+                rawEcs.strands.where(scope.canViewSchemeStrand).toList(),
+            substrands:
+                rawEcs.substrands.where(scope.canViewSchemeSubstrand).toList(),
+            lessonPlans:
+                rawEcs.lessonPlans.where(scope.canViewLessonPlan).toList(),
+            assessments: rawEcs.assessments
+                .where((a) => scope.canViewAssessment(a, rawEcs))
+                .toList(),
+          )
+        : rawEcs;
     final p = context.schola;
     final sortedClasses = sortClassroomsByGrade(ecs.classrooms);
 
@@ -191,7 +223,8 @@ class _DataEntryTemplatesDialogState
       ecs,
       classroomId: _selectedClassroomId,
     );
-    final staffPrefilled = buildStaffEntryTemplateCsv(ecs);
+    final staffPrefilled =
+        isTeacherScoped ? staffCsvTemplate : buildStaffEntryTemplateCsv(ecs);
 
     final guideClassroomId =
         _scopeGuideToFilter ? _selectedClassroomId : null;
@@ -200,7 +233,7 @@ class _DataEntryTemplatesDialogState
         ? _fileSlug(
             '${activeClass?.name ?? 'all'}-${_selectedSubjectId == 'ALL' ? 'all-subjects' : (ecs.subjects.where((s) => s.id == _selectedSubjectId).firstOrNull?.code ?? _selectedSubjectId)}',
           )
-        : 'all-school';
+        : (isTeacherScoped ? 'my-scope' : 'all-school');
 
     final guideClass = (guideClassroomId != null && guideClassroomId != 'ALL')
         ? ecs.classrooms.where((c) => c.id == guideClassroomId).firstOrNull
@@ -240,6 +273,9 @@ class _DataEntryTemplatesDialogState
     final methodCatalogCount = ecs.assessmentMethods.isNotEmpty
         ? ecs.assessmentMethods.length
         : defaultAssessmentMethods.length;
+    final rubricCatalogCount = ecs.rubricDescriptors.isNotEmpty
+        ? ecs.rubricDescriptors.length
+        : defaultRubricDescriptors.length;
     final isSyncingFullCatalog = ecs.isLiveSynced &&
         ecs.hasAnyLoadingScope &&
         (!ecs.isScopeLoaded('schemes:${ecs.activeAcademicYear}:ALL') ||
@@ -250,7 +286,7 @@ class _DataEntryTemplatesDialogState
         id: 'schemes',
         title: 'Schemes of Work & CBE Rubrics (${ecs.activeAcademicYear})',
         description:
-            'Upload whole-grade Strands, Substrands, Learning Outcomes, Inquiry Questions, Experiences, comma-separated Resources/Method codes (e.g. "LR-FRC, LR-PVG" & "OBS, ORL, WRT"), Competencies, and EE/ME/AE/BE Rubrics. Schemes are shared automatically across all streams of each grade.',
+            'Upload whole-grade Strands, Substrands, Learning Outcomes, Inquiry Questions, Experiences, comma-separated Resources/Method codes (e.g. "LR-FRC, LR-PVG" & "OBS, ORL, WRT"), Competencies, and registered EE/ME/AE/BE Rubric codes (e.g. "RUB-EE-NUM"). Schemes are shared automatically across all streams of each grade.',
         columnCountLabel: '23 Columns',
         requiredColumns:
             'Required: grade, subject, strand_code, strand_title, substrand_code, substrand_title, learning_outcome · Term: Term 1-3 (or 1-3) · Week: Week 1 / Weeks 1-2',
@@ -291,33 +327,35 @@ class _DataEntryTemplatesDialogState
             ? assessmentPrefilled
             : null,
       ),
-      _TemplateSpec(
-        id: 'learners',
-        title: 'Learners Enrollment Roster',
-        description:
-            'Batch enroll or update learners with guardian contact records and classroom placement.',
-        columnCountLabel: '8 Columns',
-        requiredColumns:
-            'Required: admission_no, name (classroom optional if selected in dialog)',
-        sampleFileBase: 'learners-roster-template',
-        sampleCsv: learnerCsvTemplate,
-        prefilledFileBase: 'learners-$classSlug-template',
-        prefilledCsv:
-            learnerPrefilled != learnerCsvTemplate ? learnerPrefilled : null,
-      ),
-      _TemplateSpec(
-        id: 'staff',
-        title: 'Teachers & Staff Directory',
-        description:
-            'Import teaching staff accounts and link multiple learning areas separated by semicolons (;).',
-        columnCountLabel: '3 Columns',
-        requiredColumns: 'Required: name, email (optional: subjects)',
-        sampleFileBase: 'teachers-template',
-        sampleCsv: staffCsvTemplate,
-        prefilledFileBase: 'teachers-school-subjects-template',
-        prefilledCsv:
-            staffPrefilled != staffCsvTemplate ? staffPrefilled : null,
-      ),
+      if (!isTeacherScoped || sortedClasses.isNotEmpty)
+        _TemplateSpec(
+          id: 'learners',
+          title: 'Learners Enrollment Roster',
+          description:
+              'Batch enroll or update learners with guardian contact records and classroom placement.',
+          columnCountLabel: '8 Columns',
+          requiredColumns:
+              'Required: admission_no, name (classroom optional if selected in dialog)',
+          sampleFileBase: 'learners-roster-template',
+          sampleCsv: learnerCsvTemplate,
+          prefilledFileBase: 'learners-$classSlug-template',
+          prefilledCsv:
+              learnerPrefilled != learnerCsvTemplate ? learnerPrefilled : null,
+        ),
+      if (!isTeacherScoped)
+        _TemplateSpec(
+          id: 'staff',
+          title: 'Teachers & Staff Directory',
+          description:
+              'Import teaching staff accounts and link multiple learning areas separated by semicolons (;).',
+          columnCountLabel: '3 Columns',
+          requiredColumns: 'Required: name, email (optional: subjects)',
+          sampleFileBase: 'teachers-template',
+          sampleCsv: staffCsvTemplate,
+          prefilledFileBase: 'teachers-school-subjects-template',
+          prefilledCsv:
+              staffPrefilled != staffCsvTemplate ? staffPrefilled : null,
+        ),
     ];
 
     return AlertDialog(
@@ -366,9 +404,15 @@ class _DataEntryTemplatesDialogState
                           labelText: 'Pre-fill Classroom Context',
                         ),
                         items: [
-                          const DropdownMenuItem(
+                          DropdownMenuItem(
                             value: 'ALL',
-                            child: Text('First Available Class'),
+                            child: Text(
+                              isTeacherScoped
+                                  ? (sortedClasses.isEmpty
+                                      ? 'No Homeroom Assigned'
+                                      : 'My Homeroom Classes')
+                                  : 'First Available Class',
+                            ),
                           ),
                           ...sortedClasses.map(
                             (c) => DropdownMenuItem(
@@ -397,9 +441,13 @@ class _DataEntryTemplatesDialogState
                           labelText: 'Filter Learning Area / Subject',
                         ),
                         items: [
-                          const DropdownMenuItem(
+                          DropdownMenuItem(
                             value: 'ALL',
-                            child: Text('All Subjects'),
+                            child: Text(
+                              isTeacherScoped
+                                  ? 'All Assigned Subjects'
+                                  : 'All Subjects',
+                            ),
                           ),
                           ...ecs.subjects.map(
                             (s) => DropdownMenuItem(
@@ -445,7 +493,9 @@ class _DataEntryTemplatesDialogState
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              'Upload Support Guide & School Reference Codes',
+                              isTeacherScoped
+                                  ? 'Upload Support Guide & My Reference Codes'
+                                  : 'Upload Support Guide & School Reference Codes',
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
@@ -459,12 +509,14 @@ class _DataEntryTemplatesDialogState
                           selected: _scopeGuideToFilter,
                           onChanged: (scoped) =>
                               setState(() => _scopeGuideToFilter = scoped),
-                          options: const [
+                          options: [
                             ScholaSegmentOption(
                               value: false,
-                              label: 'All School Codes',
+                              label: isTeacherScoped
+                                  ? 'All My Assigned Codes'
+                                  : 'All School Codes',
                             ),
-                            ScholaSegmentOption(
+                            const ScholaSegmentOption(
                               value: true,
                               label: 'Filtered Context',
                             ),
@@ -496,7 +548,7 @@ class _DataEntryTemplatesDialogState
                         ),
                         ScholaBadge(
                           label:
-                              '$resourceCatalogCount Resources · $methodCatalogCount Methods',
+                              '$resourceCatalogCount Resources · $methodCatalogCount Methods · $rubricCatalogCount Rubrics',
                           foreground: p.textSecondary,
                           background: p.surfaceMuted,
                           borderColor: p.border,
