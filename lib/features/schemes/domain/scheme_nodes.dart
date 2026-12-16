@@ -1,9 +1,10 @@
 import '../../../core/ecs/academic_year.dart';
+import '../../../core/ecs/school_entity.dart';
 
 class SchemeStrandEntity {
   const SchemeStrandEntity({
     required this.id,
-    required this.classroomId,
+    this.classroomId = '',
     required this.subjectId,
     required this.code,
     required this.title,
@@ -27,6 +28,43 @@ class SchemeStrandEntity {
       (academicYear != null && isValidAcademicYearId(academicYear!))
           ? academicYear!
           : '2026';
+
+  String resolvedGradeLevel([List<ClassroomEntity> classrooms = const []]) {
+    final explicit = (gradeLevel ?? '').trim();
+    if (explicit.isNotEmpty) {
+      return normalizeGradeLevel(explicit);
+    }
+    final clsId = classroomId.trim();
+    if (clsId.isNotEmpty) {
+      final cls = classrooms.where((c) => c.id == clsId).firstOrNull;
+      if (cls != null && cls.gradeLevel.trim().isNotEmpty) {
+        return normalizeGradeLevel(cls.gradeLevel);
+      }
+    }
+    return '';
+  }
+
+  bool appliesToGrade(
+    String targetGrade, {
+    List<ClassroomEntity> classrooms = const [],
+  }) {
+    final normTarget = normalizeGradeLevel(targetGrade);
+    if (normTarget.isEmpty) return false;
+    return resolvedGradeLevel(classrooms) == normTarget;
+  }
+
+  bool appliesToClassroom(
+    ClassroomEntity classroom, {
+    List<ClassroomEntity> allClassrooms = const [],
+  }) {
+    final strandGrade = resolvedGradeLevel(
+      allClassrooms.isNotEmpty ? allClassrooms : [classroom],
+    );
+    if (strandGrade.isNotEmpty) {
+      return strandGrade == normalizeGradeLevel(classroom.gradeLevel);
+    }
+    return classroomId.trim().isNotEmpty && classroomId == classroom.id;
+  }
 
   SchemeStrandEntity copyWith({
     String? classroomId,
@@ -55,7 +93,7 @@ class SchemeStrandEntity {
     final rawYear = map['academicYear'] as String?;
     return SchemeStrandEntity(
       id: id,
-      classroomId: map['classroomId'] as String? ?? 'cls_5a',
+      classroomId: (map['classroomId'] as String? ?? '').trim(),
       subjectId: map['subjectId'] as String? ?? '',
       code: map['code'] as String? ?? '',
       title: map['title'] as String? ?? '',
@@ -69,7 +107,7 @@ class SchemeStrandEntity {
   }
 
   Map<String, dynamic> toMap() => {
-        'classroomId': classroomId,
+        if (classroomId.isNotEmpty) 'classroomId': classroomId,
         'subjectId': subjectId,
         'code': code,
         'title': title,

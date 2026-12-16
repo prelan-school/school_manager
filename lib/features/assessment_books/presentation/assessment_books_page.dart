@@ -177,13 +177,21 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
       _selectedSubjectId = ecs.subjects.firstOrNull?.id ?? '';
     }
 
-    final classStrands = ecs.activeYearStrands
-        .where(
-          (s) =>
-              s.subjectId == _selectedSubjectId &&
-              s.classroomId == _selectedClassroomId,
-        )
-        .toList();
+    final selectedCls = ecs.classrooms
+        .where((c) => c.id == _selectedClassroomId)
+        .firstOrNull;
+    final classStrands = selectedCls == null
+        ? const <SchemeStrandEntity>[]
+        : ecs.activeYearStrands
+            .where(
+              (s) =>
+                  s.subjectId == _selectedSubjectId &&
+                  s.appliesToClassroom(
+                    selectedCls,
+                    allClassrooms: ecs.classrooms,
+                  ),
+            )
+            .toList();
     final availableStrands = classStrands.isNotEmpty
         ? classStrands
         : ecs.activeYearStrands

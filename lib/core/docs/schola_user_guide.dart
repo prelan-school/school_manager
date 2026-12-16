@@ -309,11 +309,11 @@ const List<GuideSection> scholaUserGuideSections = [
         id: 'sec-07-schemes',
         title: 'Organizing Schemes of Work',
         summary:
-            'Build clear term structures for each classroom and subject.',
+            'Build clear term structures for each grade and subject, shared automatically across all streams in that grade.',
         bullets: [
-          'Select the Classroom, Subject, and Term (Term 1, Term 2, or Term 3).',
-          'Create Strands (broad topic headings) and Substrands (specific units with a unique substrand code, week range, learning outcomes, target lessons, teaching resources, assessment methods, and EE/ME/AE/BE rubrics).',
-          'To upload many rows at once, download the Schemes template and Upload Support Guide from Templates.',
+          'Select the Grade, Subject, and Term (Term 1, Term 2, or Term 3).',
+          'Create Strands (broad topic headings) and Substrands (specific units with a unique substrand code, week range, learning outcomes, target lessons, teaching resources, assessment methods, and EE/ME/AE/BE rubrics). Every stream in the grade shares and teaches from the same scheme.',
+          'To upload many rows at once, download the Schemes template (which uses the grade column) and Upload Support Guide from Templates.',
         ],
       ),
       GuideSubsection(
@@ -386,7 +386,7 @@ const List<GuideSection> scholaUserGuideSections = [
         steps: [
           'Recommended Import Order: (1) Subjects, Classrooms & Teachers -> (2) Learners Roster -> (3) Schemes of Work -> (4) Lesson Plans -> (5) Assessment Scores.',
           'Open Templates in School Setup (or Schemes / Lessons / Assessments) and download the Upload Support Guide (.html or PDF) alongside your template.',
-          'Copy exact subject codes, classroom names, substrand codes, resource codes, and admission numbers directly from the guide into your spreadsheet before uploading.',
+          'Copy exact grade labels (for Schemes), subject codes, classroom names (for Lesson Plans and Learners), substrand codes, resource codes, and admission numbers directly from the guide into your spreadsheet before uploading.',
         ],
       ),
       GuideSubsection(

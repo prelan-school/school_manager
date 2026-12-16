@@ -169,21 +169,31 @@ class SchoolEcsState {
         gradeLevel != null && gradeLevel.trim().isNotEmpty && gradeLevel != 'ALL'
             ? normalizeGradeLevel(gradeLevel)
             : null;
-    final classGradeById = {
-      for (final c in classrooms) c.id: normalizeGradeLevel(c.gradeLevel),
-    };
+    final cleanClassId =
+        classroomId != null && classroomId.trim().isNotEmpty && classroomId != 'ALL'
+            ? classroomId.trim()
+            : null;
+    final classGrade = cleanClassId == null
+        ? null
+        : classrooms
+            .where((c) => c.id == cleanClassId)
+            .firstOrNull
+            ?.gradeLevel;
+    final normClassGrade = (classGrade != null && classGrade.trim().isNotEmpty)
+        ? normalizeGradeLevel(classGrade)
+        : null;
     return strands.where((s) {
       if (s.effectiveAcademicYear != targetYear) return false;
-      if (classroomId != null &&
-          classroomId != 'ALL' &&
-          s.classroomId != classroomId) {
+      final sGrade = s.resolvedGradeLevel(classrooms);
+      if (normGrade != null && sGrade != normGrade) {
         return false;
       }
-      if (normGrade != null) {
-        final sGrade = s.gradeLevel != null && s.gradeLevel!.trim().isNotEmpty
-            ? normalizeGradeLevel(s.gradeLevel!)
-            : (classGradeById[s.classroomId] ?? '');
-        if (sGrade != normGrade) return false;
+      if (cleanClassId != null) {
+        if (sGrade.isNotEmpty && normClassGrade != null) {
+          if (sGrade != normClassGrade) return false;
+        } else if (s.classroomId != cleanClassId) {
+          return false;
+        }
       }
       return true;
     }).toList();
@@ -848,7 +858,6 @@ final initialSchoolEcsState = SchoolEcsState(
   strands: const [
     SchemeStrandEntity(
       id: 'str_m1',
-      classroomId: 'cls_5a',
       subjectId: 'sub_math',
       code: 'STR-M1',
       title: 'Fractions, Decimals & Proportional Reasoning',
@@ -859,7 +868,6 @@ final initialSchoolEcsState = SchoolEcsState(
     ),
     SchemeStrandEntity(
       id: 'str_s1',
-      classroomId: 'cls_5a',
       subjectId: 'sub_sci',
       code: 'STR-S1',
       title: 'Living Systems & Plant Nutrition',
@@ -870,7 +878,6 @@ final initialSchoolEcsState = SchoolEcsState(
     ),
     SchemeStrandEntity(
       id: 'str_e1',
-      classroomId: 'cls_5a',
       subjectId: 'sub_eng',
       code: 'STR-E1',
       title: 'Comprehension & Structured Argument',
@@ -881,7 +888,6 @@ final initialSchoolEcsState = SchoolEcsState(
     ),
     SchemeStrandEntity(
       id: 'str_m2',
-      classroomId: 'cls_6b',
       subjectId: 'sub_math',
       code: 'STR-6M1',
       title: 'Scale Factors, Ratios & Geometric Measure',
@@ -892,7 +898,6 @@ final initialSchoolEcsState = SchoolEcsState(
     ),
     SchemeStrandEntity(
       id: 'str_e2',
-      classroomId: 'cls_6b',
       subjectId: 'sub_eng',
       code: 'STR-6E1',
       title: 'Comparative Expository & Analytical Writing',
@@ -903,7 +908,6 @@ final initialSchoolEcsState = SchoolEcsState(
     ),
     SchemeStrandEntity(
       id: 'str_2027_m1',
-      classroomId: 'cls_5a',
       subjectId: 'sub_math',
       code: 'STR-2027-M1',
       title: 'Whole Numbers, Place Value & Fraction Bridge',

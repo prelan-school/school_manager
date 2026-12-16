@@ -1886,7 +1886,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
-  /// Lazily loads Schemes of Work strands & substrands for [academicYear] & [classroomId].
+  /// Lazily loads all grade-shared Schemes of Work strands & substrands for [academicYear].
   Future<void> ensureSchemesLoaded({
     String? classroomId,
     String? academicYear,
@@ -1894,166 +1894,68 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   }) {
     final targetYear =
         normalizeAcademicYear(academicYear ?? state.activeAcademicYear);
-    final cleanClass =
-        (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
-            ? classroomId
-            : null;
-    final scope = _scopeKey('schemes', cleanClass, targetYear);
     final allScope = _scopeKey('schemes', null, targetYear);
     return _loadScope(
-      scope: scope,
+      scope: allScope,
       allScope: allScope,
       forceRefresh: forceRefresh,
       loader: (db) async {
-        if (cleanClass == null) {
-          final snaps = await Future.wait([
-            db.collection('schemes_by_year').doc(targetYear).collection('strands').get(),
-            db
-                .collection('schemes_by_year')
-                .doc(targetYear)
-                .collection('substrands')
-                .get(),
-            db.collection('scheme_strands').get(),
-            db.collection('scheme_substrands').get(),
-          ]);
-          if (!mounted) return;
-
-          final yearStrands = snaps[0].docs.map((d) {
-            final s = SchemeStrandEntity.fromMap(d.id, d.data());
-            return s.academicYear == null ? s.copyWith(academicYear: targetYear) : s;
-          }).toList();
-          final legacyStrands = snaps[2]
-              .docs
-              .map((d) => SchemeStrandEntity.fromMap(d.id, d.data()))
-              .where((s) => s.effectiveAcademicYear == targetYear)
-              .toList();
-          final mergedStrands = _dedupeByKey(yearStrands, legacyStrands, (s) => s.id);
-          final yearStrandIds = mergedStrands.map((s) => s.id).toSet();
-
-          final yearSubs = snaps[1].docs.map((d) {
-            final sub = SchemeSubstrandEntity.fromMap(d.id, d.data());
-            return sub.academicYear == null
-                ? sub.copyWith(academicYear: targetYear)
-                : sub;
-          }).toList();
-          final legacySubs = snaps[3]
-              .docs
-              .map((d) => SchemeSubstrandEntity.fromMap(d.id, d.data()))
-              .where((sub) =>
-                  sub.effectiveAcademicYear == targetYear ||
-                  yearStrandIds.contains(sub.strandId))
-              .toList();
-          final mergedSubs = _dedupeByKey(yearSubs, legacySubs, (s) => s.id);
-
-          state = state.copyWith(
-            strands: _replaceYearSlice(
-              state.strands,
-              mergedStrands,
-              targetYear,
-              (s) => s.effectiveAcademicYear,
-              (s) => s.id,
-            ),
-            substrands: _replaceYearSlice(
-              state.substrands,
-              mergedSubs,
-              targetYear,
-              (s) => s.effectiveAcademicYear,
-              (s) => s.id,
-              removeFromExistingWhere: (sub) =>
-                  yearStrandIds.contains(sub.strandId),
-            ),
-          );
-          return;
-        }
-
-        final strandSnaps = await Future.wait([
+        final snaps = await Future.wait([
+          db.collection('schemes_by_year').doc(targetYear).collection('strands').get(),
           db
               .collection('schemes_by_year')
               .doc(targetYear)
-              .collection('strands')
-              .where('classroomId', isEqualTo: cleanClass)
+              .collection('substrands')
               .get(),
-          db
-              .collection('scheme_strands')
-              .where('classroomId', isEqualTo: cleanClass)
-              .get(),
+          db.collection('scheme_strands').get(),
+          db.collection('scheme_substrands').get(),
         ]);
-        final yearStrands = strandSnaps[0].docs.map((d) {
+        if (!mounted) return;
+
+        final yearStrands = snaps[0].docs.map((d) {
           final s = SchemeStrandEntity.fromMap(d.id, d.data());
           return s.academicYear == null ? s.copyWith(academicYear: targetYear) : s;
         }).toList();
-        final legacyStrands = strandSnaps[1]
+        final legacyStrands = snaps[2]
             .docs
             .map((d) => SchemeStrandEntity.fromMap(d.id, d.data()))
             .where((s) => s.effectiveAcademicYear == targetYear)
             .toList();
-        final fetchedStrands = _dedupeByKey(yearStrands, legacyStrands, (s) => s.id);
+        final mergedStrands = _dedupeByKey(yearStrands, legacyStrands, (s) => s.id);
+        final yearStrandIds = mergedStrands.map((s) => s.id).toSet();
 
-        final oldClassStrandIds = state.strands
-            .where((s) =>
-                s.classroomId == cleanClass &&
-                s.effectiveAcademicYear == targetYear)
-            .map((s) => s.id)
-            .toSet();
-        final newClassStrandIds = fetchedStrands.map((s) => s.id).toList();
-
-        final yearSubList = <SchemeSubstrandEntity>[];
-        final legacySubList = <SchemeSubstrandEntity>[];
-        if (newClassStrandIds.isNotEmpty) {
-          final chunks = _chunksOf10(newClassStrandIds);
-          final yearSubSnaps = await Future.wait(
-            chunks.map(
-              (chunk) => db
-                  .collection('schemes_by_year')
-                  .doc(targetYear)
-                  .collection('substrands')
-                  .where('strandId', whereIn: chunk)
-                  .get(),
-            ),
-          );
-          final legacySubSnaps = await Future.wait(
-            chunks.map(
-              (chunk) => db
-                  .collection('scheme_substrands')
-                  .where('strandId', whereIn: chunk)
-                  .get(),
-            ),
-          );
-          for (final snap in yearSubSnaps) {
-            yearSubList.addAll(
-              snap.docs.map((d) {
-                final sub = SchemeSubstrandEntity.fromMap(d.id, d.data());
-                return sub.academicYear == null
-                    ? sub.copyWith(academicYear: targetYear)
-                    : sub;
-              }),
-            );
-          }
-          for (final snap in legacySubSnaps) {
-            legacySubList.addAll(
-              snap.docs.map((d) => SchemeSubstrandEntity.fromMap(d.id, d.data())),
-            );
-          }
-        }
-        if (!mounted) return;
-
-        final fetchedSubstrands =
-            _dedupeByKey(yearSubList, legacySubList, (s) => s.id);
-        final allTouchedStrandIds = {
-          ...oldClassStrandIds,
-          ...newClassStrandIds,
-        };
-        final remainingStrands = state.strands
-            .where((s) => !(s.classroomId == cleanClass &&
-                s.effectiveAcademicYear == targetYear))
+        final yearSubs = snaps[1].docs.map((d) {
+          final sub = SchemeSubstrandEntity.fromMap(d.id, d.data());
+          return sub.academicYear == null
+              ? sub.copyWith(academicYear: targetYear)
+              : sub;
+        }).toList();
+        final legacySubs = snaps[3]
+            .docs
+            .map((d) => SchemeSubstrandEntity.fromMap(d.id, d.data()))
+            .where((sub) =>
+                sub.effectiveAcademicYear == targetYear ||
+                yearStrandIds.contains(sub.strandId))
             .toList();
-        final remainingSubstrands = state.substrands
-            .where((sub) => !allTouchedStrandIds.contains(sub.strandId))
-            .toList();
+        final mergedSubs = _dedupeByKey(yearSubs, legacySubs, (s) => s.id);
 
         state = state.copyWith(
-          strands: [...remainingStrands, ...fetchedStrands],
-          substrands: [...remainingSubstrands, ...fetchedSubstrands],
+          strands: _replaceYearSlice(
+            state.strands,
+            mergedStrands,
+            targetYear,
+            (s) => s.effectiveAcademicYear,
+            (s) => s.id,
+          ),
+          substrands: _replaceYearSlice(
+            state.substrands,
+            mergedSubs,
+            targetYear,
+            (s) => s.effectiveAcademicYear,
+            (s) => s.id,
+            removeFromExistingWhere: (sub) =>
+                yearStrandIds.contains(sub.strandId),
+          ),
         );
       },
     );
@@ -3518,9 +3420,13 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
   Future<UniqueConflict?> addSchemeStrand(SchemeStrandEntity strand) async {
     final targetYear = _resolveYear(explicitYear: strand.academicYear);
+    final rawGrade = (strand.gradeLevel ?? '').trim().isNotEmpty
+        ? normalizeGradeLevel(strand.gradeLevel!)
+        : _gradeForClassroom(strand.classroomId);
     final resolvedGrade =
-        strand.gradeLevel ?? _gradeForClassroom(strand.classroomId);
+        (rawGrade != null && rawGrade.isNotEmpty) ? rawGrade : null;
     final enriched = strand.copyWith(
+      classroomId: resolvedGrade != null ? '' : strand.classroomId,
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
     );
@@ -3563,17 +3469,15 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       return remoteConflict;
     }
     state = state.copyWith(strands: [...state.strands, enriched]);
-    final cls =
-        state.classrooms.where((c) => c.id == enriched.classroomId).firstOrNull;
     await _recordAudit(
       action: 'created',
       entityType: 'scheme_strand',
       entityId: enriched.id,
       targetLabel: '${enriched.code}: ${enriched.title}',
-      detail: 'Registered scheme strand under ${cls?.name ?? enriched.classroomId} (${enriched.term})',
+      detail:
+          'Registered grade-shared scheme strand under ${resolvedGrade ?? 'School'} (${enriched.term})',
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
-      classroomId: enriched.classroomId,
       teacherId: enriched.createdByTeacherId,
     );
     return null;
@@ -3587,9 +3491,14 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final targetYear = _resolveYear(
       explicitYear: updated.academicYear ?? oldYear,
     );
+    final rawGrade = (updated.gradeLevel ?? '').trim().isNotEmpty
+        ? normalizeGradeLevel(updated.gradeLevel!)
+        : (_gradeForClassroom(updated.classroomId) ??
+            existing?.resolvedGradeLevel(state.classrooms));
     final resolvedGrade =
-        updated.gradeLevel ?? _gradeForClassroom(updated.classroomId);
+        (rawGrade != null && rawGrade.isNotEmpty) ? rawGrade : null;
     final enriched = updated.copyWith(
+      classroomId: resolvedGrade != null ? '' : updated.classroomId,
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
     );
@@ -3696,17 +3605,15 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         .toList();
 
     state = state.copyWith(strands: nextStrands, substrands: nextSubs);
-    final cls =
-        state.classrooms.where((c) => c.id == enriched.classroomId).firstOrNull;
     await _recordAudit(
       action: 'updated',
       entityType: 'scheme_strand',
       entityId: enriched.id,
       targetLabel: '${enriched.code}: ${enriched.title}',
-      detail: 'Updated scheme strand for ${cls?.name ?? enriched.classroomId} (${enriched.term})',
+      detail:
+          'Updated grade-shared scheme strand for ${resolvedGrade ?? 'School'} (${enriched.term})',
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
-      classroomId: enriched.classroomId,
       teacherId: enriched.createdByTeacherId,
     );
     return null;
@@ -3780,7 +3687,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       detail: 'Deleted strand and ${childIds.length} child substrand${childIds.length == 1 ? '' : 's'}',
       academicYear: targetYear,
       gradeLevel: target?.gradeLevel,
-      classroomId: target?.classroomId,
+      classroomId:
+          (target != null && target.classroomId.isNotEmpty) ? target.classroomId : null,
     );
   }
 
@@ -3839,18 +3747,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       return remoteConflict;
     }
     state = state.copyWith(substrands: [...state.substrands, enriched]);
-    final cls = strand == null
-        ? null
-        : state.classrooms.where((c) => c.id == strand.classroomId).firstOrNull;
+    final gradeLabel = resolvedGrade ?? '';
     await _recordAudit(
       action: 'created',
       entityType: 'scheme_substrand',
       entityId: enriched.id,
       targetLabel: '${enriched.code}: ${enriched.title}',
-      detail: 'Added substrand under ${strand?.code ?? enriched.strandId} (${cls?.name ?? strand?.classroomId ?? ''})',
+      detail:
+          'Added substrand under ${strand?.code ?? enriched.strandId}${gradeLabel.isNotEmpty ? ' ($gradeLabel)' : ''}',
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
-      classroomId: strand?.classroomId,
+      classroomId:
+          (strand != null && strand.classroomId.isNotEmpty) ? strand.classroomId : null,
     );
     return null;
   }
@@ -3947,7 +3855,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       detail: 'Updated substrand (${enriched.targetLessons} target lessons)',
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
-      classroomId: strand?.classroomId,
+      classroomId:
+          (strand != null && strand.classroomId.isNotEmpty) ? strand.classroomId : null,
     );
     return null;
   }
@@ -4320,7 +4229,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       detail: 'Deleted scheme substrand under ${strand?.code ?? target?.strandId ?? ''}',
       academicYear: targetYear,
       gradeLevel: target?.gradeLevel ?? strand?.gradeLevel,
-      classroomId: strand?.classroomId,
+      classroomId:
+          (strand != null && strand.classroomId.isNotEmpty) ? strand.classroomId : null,
     );
   }
 
@@ -4338,9 +4248,15 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         normalizeAcademicYear(academicYear ?? state.activeAcademicYear);
     final enrichedStrands = strands.map((s) {
       final yr = _resolveYear(explicitYear: s.academicYear ?? defaultYear);
+      final rawGrade = (s.gradeLevel ?? '').trim().isNotEmpty
+          ? normalizeGradeLevel(s.gradeLevel!)
+          : _gradeForClassroom(s.classroomId);
+      final resolvedGrade =
+          (rawGrade != null && rawGrade.isNotEmpty) ? rawGrade : null;
       return s.copyWith(
+        classroomId: resolvedGrade != null ? '' : s.classroomId,
         academicYear: yr,
-        gradeLevel: s.gradeLevel ?? _gradeForClassroom(s.classroomId),
+        gradeLevel: resolvedGrade,
       );
     }).toList();
     final strandById = {
@@ -4434,7 +4350,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final now = DateTime.now();
     final touchedScopes = {
       for (final s in enrichedStrands)
-        _scopeKey('schemes', s.classroomId, s.effectiveAcademicYear),
+        _scopeKey('schemes', null, s.effectiveAcademicYear),
+      for (final sub in enrichedSubs)
+        _scopeKey('schemes', null, sub.effectiveAcademicYear),
     };
 
     state = state.copyWith(
@@ -4458,13 +4376,11 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       entityId: 'bulk_scheme_import',
       targetLabel: 'Scheme spreadsheet import',
       detail:
-          'Upserted ${enrichedStrands.length} strand${enrichedStrands.length == 1 ? '' : 's'} and ${enrichedSubs.length} substrand${enrichedSubs.length == 1 ? '' : 's'}',
+          'Upserted ${enrichedStrands.length} grade-shared strand${enrichedStrands.length == 1 ? '' : 's'} and ${enrichedSubs.length} substrand${enrichedSubs.length == 1 ? '' : 's'}',
       academicYear: auditYear,
       gradeLevel: enrichedStrands.length == 1
           ? enrichedStrands.first.gradeLevel
           : null,
-      classroomId:
-          enrichedStrands.length == 1 ? enrichedStrands.first.classroomId : null,
     );
 
     return (

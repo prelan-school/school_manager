@@ -256,10 +256,20 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           return StatefulBuilder(
             builder: (ctx, setModalState) {
               final dp = ctx.schola;
-              final classStrandIds = yearStrands
-                  .where((st) => st.classroomId == classroomId)
-                  .map((st) => st.id)
-                  .toSet();
+              final activeClass = liveEcs.classrooms
+                  .where((c) => c.id == classroomId)
+                  .firstOrNull;
+              final classStrandIds = activeClass == null
+                  ? <String>{}
+                  : yearStrands
+                      .where(
+                        (st) => st.appliesToClassroom(
+                          activeClass,
+                          allClassrooms: liveEcs.classrooms,
+                        ),
+                      )
+                      .map((st) => st.id)
+                      .toSet();
               final classSubstrands = yearSubstrands
                   .where((sub) => classStrandIds.contains(sub.strandId))
                   .toList();
@@ -350,10 +360,20 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                                 setModalState(() {
                                   classroomId = v;
                                   slotId = '';
-                                  final nextStrandIds = yearStrands
-                                      .where((st) => st.classroomId == v)
-                                      .map((st) => st.id)
-                                      .toSet();
+                                  final nextClass = liveEcs.classrooms
+                                      .where((c) => c.id == v)
+                                      .firstOrNull;
+                                  final nextStrandIds = nextClass == null
+                                      ? <String>{}
+                                      : yearStrands
+                                          .where(
+                                            (st) => st.appliesToClassroom(
+                                              nextClass,
+                                              allClassrooms: liveEcs.classrooms,
+                                            ),
+                                          )
+                                          .map((st) => st.id)
+                                          .toSet();
                                   final nextSubs = yearSubstrands
                                       .where((sub) =>
                                           nextStrandIds.contains(sub.strandId))

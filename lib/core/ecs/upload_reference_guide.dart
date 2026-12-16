@@ -50,18 +50,11 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
         'Import Schemes BEFORE Lesson Plans or Assessment Scores so substrand_code values exist in the workspace.',
     columns: [
       UploadColumnSpec(
-        header: 'classroom',
+        header: 'grade',
         requiredInUpload: true,
         acceptedValues:
-            'Exact classroom name (e.g. "Grade 5A — Acacia"), stream name, or grade shorthand ("1", "G1", "grade_1", "Grade 1", "PP1", "Creche"). Grade-only entries expand across all streams in that grade.',
-        aliases: ['classname', 'class', 'stream', 'grade', 'grade_level'],
-      ),
-      UploadColumnSpec(
-        header: 'grade',
-        requiredInUpload: false,
-        acceptedValues:
-            'Optional alternative to classroom when targeting all streams of a grade (e.g. "Grade 5", "G5", "5", "PP1", "Creche").',
-        aliases: ['grade_level'],
+            'Whole-grade label or shorthand (e.g. "Grade 5", "5", "G5", "grade_5", "PP1", "Creche"). Shared automatically across all streams of that grade; legacy classroom names also map to their grade.',
+        aliases: ['grade_level', 'classroom', 'class_name', 'class', 'stream'],
       ),
       UploadColumnSpec(
         header: 'subject',
@@ -546,7 +539,12 @@ _FilteredReferenceData _collectReferenceData(
 
   final filteredSubstrands = state.activeYearSubstrands.where((sub) {
     final parent = allStrandById[sub.strandId];
-    if (selectedClass != null && parent?.classroomId != selectedClass.id) {
+    if (selectedClass != null &&
+        (parent == null ||
+            !parent.appliesToClassroom(
+              selectedClass,
+              allClassrooms: state.classrooms,
+            ))) {
       return false;
     }
     if (selectedSubject != null && sub.subjectId != selectedSubject.id) {
@@ -563,8 +561,14 @@ _FilteredReferenceData _collectReferenceData(
   filteredSubstrands.sort((a, b) {
     final stA = allStrandById[a.strandId];
     final stB = allStrandById[b.strandId];
-    final clsCmp = (classOrder[stA?.classroomId] ?? 9999).compareTo(
-      classOrder[stB?.classroomId] ?? 9999,
+    final gradeA = (stA?.resolvedGradeLevel(state.classrooms) ?? '').isNotEmpty
+        ? stA!.resolvedGradeLevel(state.classrooms)
+        : normalizeGradeLevel(a.gradeLevel ?? '');
+    final gradeB = (stB?.resolvedGradeLevel(state.classrooms) ?? '').isNotEmpty
+        ? stB!.resolvedGradeLevel(state.classrooms)
+        : normalizeGradeLevel(b.gradeLevel ?? '');
+    final clsCmp = getGradeLevelOrder(gradeA).compareTo(
+      getGradeLevelOrder(gradeB),
     );
     if (clsCmp != 0) return clsCmp;
     final subA = subjectById[a.subjectId]?.code ?? '';
@@ -698,26 +702,32 @@ String buildUploadReferenceCodesCsv(
       c.gradeLevel,
       '',
       c.gradeLevel,
-      'Room: ${c.roomCode} | Class Teacher: $teacherName | Grade aliases for Schemes: ${_gradeShorthandExamples(c.gradeLevel)}',
-      'Schemes, Lesson Plans, Learners',
+      'Room: ${c.roomCode} | Class Teacher: $teacherName | Grade for Schemes: ${_gradeShorthandExamples(c.gradeLevel)}',
+      'Lesson Plans, Learners (Schemes use grade column)',
     ]);
   }
 
-  // 3. Active Year Strands & Substrands
+  // 3. Active Year Strands & Substrands (Grade-Shared)
+  final selectedFilterClass =
+      (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
+          ? classById[classroomId]
+          : null;
   final seenStrandIds = <String>{};
   for (final sub in refData.substrands) {
     final strand = refData.strandsById[sub.strandId];
-    final cls = strand != null ? classById[strand.classroomId] : null;
+    final gradeName = (strand?.resolvedGradeLevel(state.classrooms) ?? '').isNotEmpty
+        ? strand!.resolvedGradeLevel(state.classrooms)
+        : normalizeGradeLevel(sub.gradeLevel ?? '');
     final subj = subjectById[sub.subjectId];
     if (strand != null && seenStrandIds.add(strand.id)) {
       rows.add([
         'STRAND',
         strand.code,
         strand.title,
-        cls?.name ?? strand.gradeLevel ?? '',
+        gradeName,
         subj?.code ?? '',
         strand.term,
-        'Year ${state.activeAcademicYear} | ${strand.term}',
+        'Year ${state.activeAcademicYear} | ${strand.term} | Shared across $gradeName',
         'Schemes (strand_code)',
       ]);
     }
@@ -725,7 +735,7 @@ String buildUploadReferenceCodesCsv(
       'SUBSTRAND',
       sub.code,
       sub.title,
-      cls?.name ?? sub.gradeLevel ?? '',
+      gradeName,
       subj?.code ?? '',
       strand?.code ?? '',
       'Year ${state.activeAcademicYear} | ${strand?.term ?? 'Term 1'} | ${sub.weekLabel.isEmpty ? 'No week' : sub.weekLabel} | Target Lessons: ${sub.targetLessons} | Resources: ${sub.learningResources.join(', ')} | Methods: ${sub.assessmentMethods.join(', ')} | Competencies: ${sub.coreCompetencies.join(';')} | Values: ${sub.coreValues.join(';')} | PCIs: ${sub.pciFocus.join(';')}',
@@ -736,10 +746,11 @@ String buildUploadReferenceCodesCsv(
   // Also include empty strands that have no substrands yet
   for (final strand in state.activeYearStrands) {
     if (seenStrandIds.contains(strand.id)) continue;
-    if (classroomId != null &&
-        classroomId.isNotEmpty &&
-        classroomId != 'ALL' &&
-        strand.classroomId != classroomId) {
+    if (selectedFilterClass != null &&
+        !strand.appliesToClassroom(
+          selectedFilterClass,
+          allClassrooms: state.classrooms,
+        )) {
       continue;
     }
     if (subjectId != null &&
@@ -748,16 +759,16 @@ String buildUploadReferenceCodesCsv(
         strand.subjectId != subjectId) {
       continue;
     }
-    final cls = classById[strand.classroomId];
+    final gradeName = strand.resolvedGradeLevel(state.classrooms);
     final subj = subjectById[strand.subjectId];
     rows.add([
       'STRAND',
       strand.code,
       strand.title,
-      cls?.name ?? strand.gradeLevel ?? '',
+      gradeName,
       subj?.code ?? '',
       strand.term,
-      'Year ${state.activeAcademicYear} | ${strand.term} | No substrands yet',
+      'Year ${state.activeAcademicYear} | ${strand.term} | Shared across $gradeName | No substrands yet',
       'Schemes (strand_code)',
     ]);
   }
@@ -1285,7 +1296,7 @@ String buildUploadSupportGuideHtml(
   );
   buf.writeln('</div>');
   buf.writeln(
-    '<p class="card-note">Use exact <strong>classroom</strong>, <strong>subject</strong> code, and <strong>substrand_code</strong> values below when authoring Lesson Plans or Assessment Score spreadsheets. Click any code to copy it.</p>',
+    '<p class="card-note">Schemes of Work belong to a whole <strong>grade</strong> and are shared across every stream in that grade. Use these <strong>grade</strong>, <strong>subject</strong> code, and <strong>substrand_code</strong> values when authoring Schemes, Lesson Plans, or Assessment Score spreadsheets. Click any code to copy it.</p>',
   );
   if (refData.substrands.isEmpty) {
     buf.writeln(
@@ -1294,14 +1305,15 @@ String buildUploadSupportGuideHtml(
   } else {
     buf.writeln('<div class="table-wrap"><table><thead><tr>');
     buf.writeln(
-      '<th>Classroom</th><th>Subject Code</th><th>Term &amp; Week</th><th>Strand Code &amp; Title</th><th>Substrand Code</th><th>Substrand Title</th><th>Resources &amp; Methods</th>',
+      '<th>Grade (Shared)</th><th>Subject Code</th><th>Term &amp; Week</th><th>Strand Code &amp; Title</th><th>Substrand Code</th><th>Substrand Title</th><th>Resources &amp; Methods</th>',
     );
     buf.writeln('</tr></thead><tbody>');
     for (final sub in refData.substrands) {
       final strand = refData.strandsById[sub.strandId];
-      final cls = strand != null ? classById[strand.classroomId] : null;
       final subj = subjectById[sub.subjectId];
-      final clsName = cls?.name ?? strand?.gradeLevel ?? '';
+      final gradeLabel = (strand?.resolvedGradeLevel(state.classrooms) ?? '').isNotEmpty
+          ? strand!.resolvedGradeLevel(state.classrooms)
+          : normalizeGradeLevel(sub.gradeLevel ?? '');
       final subjCode = subj?.code ?? sub.subjectId;
       final termText = strand?.term ?? 'Term 1';
       final weekText = sub.weekLabel.isEmpty ? '-' : sub.weekLabel;
@@ -1309,7 +1321,7 @@ String buildUploadSupportGuideHtml(
       final metCodes = sub.assessmentMethods.join(', ');
       buf.writeln('<tr class="filterable">');
       buf.writeln(
-        '<td><button class="code-btn" type="button" onclick="copyCode(this)">${_htmlEscape(clsName)}</button></td>',
+        '<td><button class="code-btn" type="button" onclick="copyCode(this)">${_htmlEscape(gradeLabel)}</button></td>',
       );
       buf.writeln(
         '<td><button class="code-btn" type="button" onclick="copyCode(this)">${_htmlEscape(subjCode)}</button></td>',
@@ -1369,11 +1381,11 @@ String buildUploadSupportGuideHtml(
   );
   buf.writeln('</div>');
   buf.writeln(
-    '<p class="card-note">Lesson Plans and Learners require an exact single classroom name. Schemes of Work also accept grade shorthand in <code>classroom</code> or <code>grade</code> to expand automatically across every stream in that grade.</p>',
+    '<p class="card-note">Lesson Plans and Learners require an exact single classroom name. Schemes of Work use the <strong>grade</strong> column and are shared automatically across all streams in that grade.</p>',
   );
   buf.writeln('<div class="table-wrap"><table><thead><tr>');
   buf.writeln(
-    '<th>Exact Classroom Name</th><th>Grade Level</th><th>Accepted Grade Shorthand (Schemes)</th><th>Room &amp; Class Teacher</th>',
+    '<th>Exact Classroom Name</th><th>Grade Level</th><th>Accepted Grade Values (Schemes)</th><th>Room &amp; Class Teacher</th>',
   );
   buf.writeln('</tr></thead><tbody>');
   for (final c in refData.classrooms) {

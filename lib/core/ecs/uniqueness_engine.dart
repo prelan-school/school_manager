@@ -383,26 +383,22 @@ abstract final class UniquenessRegistry {
       strand.classroomId,
       classrooms,
     );
-    final clsPart = _safeDocPart(strand.classroomId);
     final subjPart = _safeDocPart(strand.subjectId);
     final codeNorm = canonicalCompactKey(strand.code);
     if (codeNorm.isEmpty || subjPart == 'none') return null;
-    final clsLabel = classrooms
-            .where((c) => c.id == strand.classroomId)
-            .firstOrNull
-            ?.name ??
-        strand.classroomId;
+    final resolvedGrade = strand.resolvedGradeLevel(classrooms);
+    final gradeLabel = resolvedGrade.isNotEmpty ? resolvedGrade : gradeId;
     return UniqueKeyLockSpec(
       keyId: _capKeyId(
-        'strand__${yr}__${gradeId}__${clsPart}__${subjPart}__$codeNorm',
+        'strand__${yr}__${gradeId}__${subjPart}__$codeNorm',
       ),
       entityType: 'scheme_strand',
       entityId: strand.id,
-      scopeKey: '$yr|$gradeId|$clsPart|$subjPart',
+      scopeKey: '$yr|$gradeId|$subjPart',
       normalizedValue: codeNorm,
       displayValue: strand.code.trim(),
       ownerLabel:
-          '${strand.code.trim()}: ${strand.title.trim()} ($clsLabel, $yr)',
+          '${strand.code.trim()}: ${strand.title.trim()} ($gradeLabel, $yr)',
     );
   }
 
@@ -420,27 +416,25 @@ abstract final class UniquenessRegistry {
       classroomId,
       classrooms,
     );
-    final clsOrStrandPart = classroomId.trim().isNotEmpty
-        ? _safeDocPart(classroomId)
-        : _safeDocPart(sub.strandId);
     final subjPart = _safeDocPart(sub.subjectId);
     final codeNorm = canonicalCompactKey(sub.code);
     if (codeNorm.isEmpty || subjPart == 'none') return null;
-    final clsLabel = classrooms
-            .where((c) => c.id == classroomId)
-            .firstOrNull
-            ?.name ??
-        (parentStrand?.code ?? sub.strandId);
+    final resolvedGrade = (sub.gradeLevel ?? '').trim().isNotEmpty
+        ? normalizeGradeLevel(sub.gradeLevel!)
+        : (parentStrand?.resolvedGradeLevel(classrooms) ?? '');
+    final gradeLabel = resolvedGrade.isNotEmpty
+        ? resolvedGrade
+        : (parentStrand?.code ?? gradeId);
     return UniqueKeyLockSpec(
       keyId: _capKeyId(
-        'substrand__${yr}__${gradeId}__${clsOrStrandPart}__${subjPart}__$codeNorm',
+        'substrand__${yr}__${gradeId}__${subjPart}__$codeNorm',
       ),
       entityType: 'scheme_substrand',
       entityId: sub.id,
-      scopeKey: '$yr|$gradeId|$clsOrStrandPart|$subjPart',
+      scopeKey: '$yr|$gradeId|$subjPart',
       normalizedValue: codeNorm,
       displayValue: sub.code.trim(),
-      ownerLabel: '${sub.code.trim()}: ${sub.title.trim()} ($clsLabel, $yr)',
+      ownerLabel: '${sub.code.trim()}: ${sub.title.trim()} ($gradeLabel, $yr)',
     );
   }
 
@@ -881,7 +875,7 @@ abstract final class UniquenessRegistry {
   static UniqueConflict? checkSchemeStrand(
     SchoolEcsState state, {
     required String academicYear,
-    required String classroomId,
+    String classroomId = '',
     required String subjectId,
     required String code,
     String? gradeLevel,
@@ -891,19 +885,19 @@ abstract final class UniquenessRegistry {
     if (normCode.isEmpty || subjectId.trim().isEmpty) return null;
     final targetYear = normalizeAcademicYear(academicYear);
     final targetGrade = _resolveGradeId(gradeLevel, classroomId, state.classrooms);
-    final clsPart = _safeDocPart(classroomId);
+    final gradeDisplay = (gradeLevel ?? '').trim().isNotEmpty
+        ? normalizeGradeLevel(gradeLevel!)
+        : (state.classrooms
+                    .where((c) => c.id == classroomId)
+                    .firstOrNull
+                    ?.gradeLevel ??
+                targetGrade);
     for (final s in state.strandsForYear(targetYear)) {
       if (s.id == ignoreStrandId) continue;
       final sGrade = _resolveGradeId(s.gradeLevel, s.classroomId, state.classrooms);
       if (s.subjectId == subjectId &&
           sGrade == targetGrade &&
-          _safeDocPart(s.classroomId) == clsPart &&
           canonicalCompactKey(s.code) == normCode) {
-        final clsName = state.classrooms
-                .where((c) => c.id == classroomId)
-                .firstOrNull
-                ?.name ??
-            targetGrade;
         final subjCode = state.subjects
                 .where((sub) => sub.id == subjectId)
                 .firstOrNull
@@ -911,14 +905,14 @@ abstract final class UniquenessRegistry {
             subjectId;
         return UniqueConflict(
           keyId: _capKeyId(
-            'strand__${targetYear}__${targetGrade}__${clsPart}__${_safeDocPart(subjectId)}__$normCode',
+            'strand__${targetYear}__${targetGrade}__${_safeDocPart(subjectId)}__$normCode',
           ),
           entityType: 'scheme_strand',
           conflictingEntityId: s.id,
           ownerLabel: '${s.code}: ${s.title}',
           displayValue: s.code,
           message:
-              'Strand code "${code.trim()}" already exists in $clsName · $subjCode ($targetYear) for "${s.title}".',
+              'Strand code "${code.trim()}" already exists in $gradeDisplay · $subjCode ($targetYear) for "${s.title}".',
         );
       }
     }
@@ -945,9 +939,13 @@ abstract final class UniquenessRegistry {
       classroomId,
       state.classrooms,
     );
-    final clsOrStrandPart = classroomId.trim().isNotEmpty
-        ? _safeDocPart(classroomId)
-        : _safeDocPart(strandId);
+    final resolvedGradeDisplay =
+        (gradeLevel ?? '').trim().isNotEmpty
+            ? normalizeGradeLevel(gradeLevel!)
+            : (parentStrand?.resolvedGradeLevel(state.classrooms) ?? '');
+    final gradeDisplay = resolvedGradeDisplay.isNotEmpty
+        ? resolvedGradeDisplay
+        : targetGrade;
     final strandById = {for (final st in state.strands) st.id: st};
     for (final sub in state.substrandsForYear(targetYear)) {
       if (sub.id == ignoreSubstrandId) continue;
@@ -958,27 +956,19 @@ abstract final class UniquenessRegistry {
         subCls,
         state.classrooms,
       );
-      final subScopePart =
-          subCls.trim().isNotEmpty ? _safeDocPart(subCls) : _safeDocPart(sub.strandId);
       if (sub.subjectId == subjectId &&
           subGrade == targetGrade &&
-          subScopePart == clsOrStrandPart &&
           canonicalCompactKey(sub.code) == normCode) {
-        final clsName = state.classrooms
-                .where((c) => c.id == classroomId)
-                .firstOrNull
-                ?.name ??
-            targetGrade;
         return UniqueConflict(
           keyId: _capKeyId(
-            'substrand__${targetYear}__${targetGrade}__${clsOrStrandPart}__${_safeDocPart(subjectId)}__$normCode',
+            'substrand__${targetYear}__${targetGrade}__${_safeDocPart(subjectId)}__$normCode',
           ),
           entityType: 'scheme_substrand',
           conflictingEntityId: sub.id,
           ownerLabel: '${sub.code}: ${sub.title}',
           displayValue: sub.code,
           message:
-              'Substrand code "${code.trim()}" already exists in $clsName ($targetYear) as "${sub.title}".',
+              'Substrand code "${code.trim()}" already exists in $gradeDisplay ($targetYear) as "${sub.title}".',
         );
       }
     }

@@ -123,11 +123,18 @@ LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) 
       .toList();
 
   final subjectBreakdowns = state.subjects.map((subj) {
-    final classStrands = state.activeYearStrands
-        .where(
-          (st) => st.subjectId == subj.id && st.classroomId == learner.classroomId,
-        )
-        .toList();
+    final classStrands = classroom == null
+        ? const <SchemeStrandEntity>[]
+        : state.activeYearStrands
+            .where(
+              (st) =>
+                  st.subjectId == subj.id &&
+                  st.appliesToClassroom(
+                    classroom,
+                    allClassrooms: state.classrooms,
+                  ),
+            )
+            .toList();
     final strands = classStrands.isNotEmpty
         ? classStrands
         : state.activeYearStrands
@@ -296,9 +303,20 @@ List<SchemeSubstrandAuditItem> buildSchemeAssessmentAudit(
   final totalLearners = learners.length;
   final learnerIds = learners.map((l) => l.id).toSet();
 
-  final classStrands = state.activeYearStrands
-      .where((st) => st.subjectId == subjectId && st.classroomId == classroomId)
-      .toList();
+  final classroom =
+      state.classrooms.where((c) => c.id == classroomId).firstOrNull;
+  final classStrands = classroom == null
+      ? const <SchemeStrandEntity>[]
+      : state.activeYearStrands
+          .where(
+            (st) =>
+                st.subjectId == subjectId &&
+                st.appliesToClassroom(
+                  classroom,
+                  allClassrooms: state.classrooms,
+                ),
+          )
+          .toList();
   final strands = classStrands.isNotEmpty
       ? classStrands
       : state.activeYearStrands

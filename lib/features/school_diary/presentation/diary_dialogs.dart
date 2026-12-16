@@ -57,8 +57,34 @@ Future<void> showDiaryEntryDialog({
   final yearStrands = state.activeYearStrands;
   final yearSubstrands = state.activeYearSubstrands;
 
-  final initialStrand = yearStrands
-      .where((s) => selectedSubjectId == null || s.subjectId == selectedSubjectId)
+  final initialLearner = selectableLearners
+      .where((l) => l.id == selectedLearnerId)
+      .firstOrNull;
+  final initialLearnerCls = initialLearner == null
+      ? null
+      : state.classrooms
+          .where((c) => c.id == initialLearner.classroomId)
+          .firstOrNull;
+  final initialGradeStrands = yearStrands
+      .where(
+        (s) =>
+            (selectedSubjectId == null || s.subjectId == selectedSubjectId) &&
+            (initialLearnerCls == null ||
+                s.appliesToClassroom(
+                  initialLearnerCls,
+                  allClassrooms: state.classrooms,
+                )),
+      )
+      .toList();
+  final initialStrand = (initialGradeStrands.isNotEmpty
+          ? initialGradeStrands
+          : yearStrands
+              .where(
+                (s) =>
+                    selectedSubjectId == null ||
+                    s.subjectId == selectedSubjectId,
+              )
+              .toList())
       .firstOrNull;
   selectedStrandId = initialStrand?.id;
   selectedSubstrandId = yearSubstrands
@@ -89,9 +115,37 @@ Future<void> showDiaryEntryDialog({
     builder: (dialogCtx) {
       return StatefulBuilder(
         builder: (ctx, setState) {
-          final matchingStrands = yearStrands
-              .where((s) => selectedSubjectId == null || s.subjectId == selectedSubjectId)
-              .toList();
+          final currentLearner = selectableLearners
+              .where((l) => l.id == selectedLearnerId)
+              .firstOrNull;
+          final currentCls = currentLearner == null
+              ? null
+              : state.classrooms
+                  .where((c) => c.id == currentLearner.classroomId)
+                  .firstOrNull;
+          List<SchemeStrandEntity> resolveStrandsFor(
+            String? subjectId,
+            ClassroomEntity? cls,
+          ) {
+            final bySubject = yearStrands
+                .where((s) => subjectId == null || s.subjectId == subjectId)
+                .toList();
+            if (cls == null) return bySubject;
+            final scoped = bySubject
+                .where(
+                  (s) => s.appliesToClassroom(
+                    cls,
+                    allClassrooms: state.classrooms,
+                  ),
+                )
+                .toList();
+            return scoped.isNotEmpty ? scoped : bySubject;
+          }
+
+          final matchingStrands = resolveStrandsFor(
+            selectedSubjectId,
+            currentCls,
+          );
           final matchingSubstrands = yearSubstrands
               .where((sub) => selectedStrandId != null && sub.strandId == selectedStrandId)
               .toList();
@@ -144,9 +198,10 @@ Future<void> showDiaryEntryDialog({
                           }
                           if (state.subjects.any((s) => s.id == tpl.subjectId)) {
                             selectedSubjectId = tpl.subjectId;
-                            final str = yearStrands
-                                .where((s) => s.subjectId == selectedSubjectId)
-                                .firstOrNull;
+                            final str = resolveStrandsFor(
+                              selectedSubjectId,
+                              currentCls,
+                            ).firstOrNull;
                             selectedStrandId = str?.id;
                             selectedSubstrandId = selectedStrandId == null
                                 ? null
@@ -201,6 +256,27 @@ Future<void> showDiaryEntryDialog({
                         if (v != null) {
                           setState(() {
                             selectedLearnerId = v;
+                            final nextLearner = selectableLearners
+                                .where((l) => l.id == v)
+                                .firstOrNull;
+                            final nextCls = nextLearner == null
+                                ? null
+                                : state.classrooms
+                                    .where((c) => c.id == nextLearner.classroomId)
+                                    .firstOrNull;
+                            final nextStrands = resolveStrandsFor(
+                              selectedSubjectId,
+                              nextCls,
+                            );
+                            if (!nextStrands.any((s) => s.id == selectedStrandId)) {
+                              selectedStrandId = nextStrands.firstOrNull?.id;
+                              selectedSubstrandId = selectedStrandId == null
+                                  ? null
+                                  : yearSubstrands
+                                      .where((sb) => sb.strandId == selectedStrandId)
+                                      .firstOrNull
+                                      ?.id;
+                            }
                           });
                         }
                       },
@@ -244,9 +320,10 @@ Future<void> showDiaryEntryDialog({
                             onChanged: (v) {
                               setState(() {
                                 selectedSubjectId = v;
-                                final firstStr = yearStrands
-                                    .where((s) => v == null || s.subjectId == v)
-                                    .firstOrNull;
+                                final firstStr = resolveStrandsFor(
+                                  v,
+                                  currentCls,
+                                ).firstOrNull;
                                 selectedStrandId = firstStr?.id;
                                 selectedSubstrandId = selectedStrandId == null
                                     ? null
@@ -801,10 +878,30 @@ Future<void> showBroadcastDiaryDialog({
   final yearStrands = state.activeYearStrands;
   final yearSubstrands = state.activeYearSubstrands;
 
-  final initialStrand = yearStrands
-      .where((s) =>
-          (selectedSubjectId == null || s.subjectId == selectedSubjectId) &&
-          s.classroomId == selectedClassroomId)
+  final initialBroadcastClass = state.classrooms
+      .where((c) => c.id == selectedClassroomId)
+      .firstOrNull;
+  final initialClassStrands = initialBroadcastClass == null
+      ? yearStrands.where((_) => false).toList()
+      : yearStrands
+          .where(
+            (s) =>
+                (selectedSubjectId == null || s.subjectId == selectedSubjectId) &&
+                s.appliesToClassroom(
+                  initialBroadcastClass,
+                  allClassrooms: state.classrooms,
+                ),
+          )
+          .toList();
+  final initialStrand = (initialClassStrands.isNotEmpty
+          ? initialClassStrands
+          : yearStrands
+              .where(
+                (s) =>
+                    selectedSubjectId == null ||
+                    s.subjectId == selectedSubjectId,
+              )
+              .toList())
       .firstOrNull;
   selectedStrandId = initialStrand?.id;
   selectedSubstrandId = selectedStrandId == null
@@ -840,9 +937,32 @@ Future<void> showBroadcastDiaryDialog({
           final targetCount = state.activeLearners
               .where((l) => l.classroomId == selectedClassroomId)
               .length;
-          final matchingStrands = yearStrands
-              .where((s) => selectedSubjectId == null || s.subjectId == selectedSubjectId)
-              .toList();
+          final targetCls = state.classrooms
+              .where((c) => c.id == selectedClassroomId)
+              .firstOrNull;
+          List<SchemeStrandEntity> resolveBroadcastStrandsFor(
+            String? subjectId,
+            ClassroomEntity? cls,
+          ) {
+            final bySubject = yearStrands
+                .where((s) => subjectId == null || s.subjectId == subjectId)
+                .toList();
+            if (cls == null) return bySubject;
+            final scoped = bySubject
+                .where(
+                  (s) => s.appliesToClassroom(
+                    cls,
+                    allClassrooms: state.classrooms,
+                  ),
+                )
+                .toList();
+            return scoped.isNotEmpty ? scoped : bySubject;
+          }
+
+          final matchingStrands = resolveBroadcastStrandsFor(
+            selectedSubjectId,
+            targetCls,
+          );
           final matchingSubstrands = yearSubstrands
               .where((sb) => selectedStrandId != null && sb.strandId == selectedStrandId)
               .toList();
@@ -895,9 +1015,10 @@ Future<void> showBroadcastDiaryDialog({
                           }
                           if (state.subjects.any((s) => s.id == tpl.subjectId)) {
                             selectedSubjectId = tpl.subjectId;
-                            final str = yearStrands
-                                .where((s) => s.subjectId == selectedSubjectId)
-                                .firstOrNull;
+                            final str = resolveBroadcastStrandsFor(
+                              selectedSubjectId,
+                              targetCls,
+                            ).firstOrNull;
                             selectedStrandId = str?.id;
                             selectedSubstrandId = selectedStrandId == null
                                 ? null
@@ -949,6 +1070,22 @@ Future<void> showBroadcastDiaryDialog({
                         if (v != null) {
                           setState(() {
                             selectedClassroomId = v;
+                            final nextCls = state.classrooms
+                                .where((c) => c.id == v)
+                                .firstOrNull;
+                            final nextStrands = resolveBroadcastStrandsFor(
+                              selectedSubjectId,
+                              nextCls,
+                            );
+                            if (!nextStrands.any((s) => s.id == selectedStrandId)) {
+                              selectedStrandId = nextStrands.firstOrNull?.id;
+                              selectedSubstrandId = selectedStrandId == null
+                                  ? null
+                                  : yearSubstrands
+                                      .where((sb) => sb.strandId == selectedStrandId)
+                                      .firstOrNull
+                                      ?.id;
+                            }
                           });
                         }
                       },
@@ -997,9 +1134,10 @@ Future<void> showBroadcastDiaryDialog({
                             onChanged: (v) {
                               setState(() {
                                 selectedSubjectId = v;
-                                final firstStr = yearStrands
-                                    .where((s) => v == null || s.subjectId == v)
-                                    .firstOrNull;
+                                final firstStr = resolveBroadcastStrandsFor(
+                                  v,
+                                  targetCls,
+                                ).firstOrNull;
                                 selectedStrandId = firstStr?.id;
                                 selectedSubstrandId = selectedStrandId == null
                                     ? null

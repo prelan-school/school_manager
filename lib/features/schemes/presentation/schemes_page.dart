@@ -22,7 +22,7 @@ class SchemesPage extends ConsumerStatefulWidget {
 }
 
 class _SchemesPageState extends ConsumerState<SchemesPage> {
-  String _selectedClassroomId = 'ALL';
+  String _selectedGradeLevel = 'ALL';
   String _selectedSubjectId = 'ALL';
 
   @override
@@ -33,35 +33,34 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     });
   }
 
-  Future<void> _loadSchemesData({
-    String? classroomId,
-    bool forceRefresh = false,
-  }) async {
-    final cleanClass =
-        (classroomId == null || classroomId == 'ALL') ? null : classroomId;
+  Future<void> _loadSchemesData({bool forceRefresh = false}) async {
     final notifier = ref.read(schoolEcsProvider.notifier);
     await Future.wait([
       notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
-      notifier.ensureSchemesLoaded(
-        classroomId: cleanClass,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureLessonPlansLoaded(
-        classroomId: cleanClass,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureAssessmentsLoaded(
-        classroomId: cleanClass,
-        forceRefresh: forceRefresh,
-      ),
+      notifier.ensureSchemesLoaded(forceRefresh: forceRefresh),
+      notifier.ensureLessonPlansLoaded(forceRefresh: forceRefresh),
+      notifier.ensureAssessmentsLoaded(forceRefresh: forceRefresh),
     ]);
+  }
+
+  List<String> _gradeChoices(SchoolEcsState ecs) {
+    final grades = <String>{
+      for (final c in ecs.classrooms)
+        if (normalizeGradeLevel(c.gradeLevel).isNotEmpty)
+          normalizeGradeLevel(c.gradeLevel),
+      for (final st in ecs.activeYearStrands)
+        if (st.resolvedGradeLevel(ecs.classrooms).isNotEmpty)
+          st.resolvedGradeLevel(ecs.classrooms),
+    }.toList();
+    grades.sort((a, b) => getGradeLevelOrder(a).compareTo(getGradeLevelOrder(b)));
+    return grades;
   }
 
   Future<void> _openSchemeImportDialog(String teacherId) async {
     final initialEcs = ref.read(schoolEcsProvider);
     final prefilled = buildSchemeEntryTemplateCsv(
       initialEcs,
-      classroomId: _selectedClassroomId,
+      gradeLevel: _selectedGradeLevel,
       subjectId: _selectedSubjectId,
     );
     await showSpreadsheetImportDialog(
@@ -69,9 +68,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       title:
           'Import Schemes of Work (${initialEcs.activeAcademicYear})',
       subtitle:
-          'Upload a CSV/TSV file or paste columns from Excel or Google Sheets into Academic Year ${initialEcs.activeAcademicYear}. Grade-only entries (such as 1, grade_1, or Grade 1) expand cleanly across every stream in that grade.',
+          'Upload a CSV/TSV file or paste columns from Excel or Google Sheets into Academic Year ${initialEcs.activeAcademicYear}. Schemes belong to a whole grade and are shared across every stream in that grade.',
       requiredColumns: const [
-        'classroom',
+        'grade',
         'subject',
         'strand_code',
         'strand_title',
@@ -80,7 +79,6 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         'learning_outcome',
       ],
       optionalColumns: const [
-        'grade',
         'term',
         'week',
         'target_lessons',
@@ -107,7 +105,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       prefilledTemplateFileName:
           'schemes-${initialEcs.activeAcademicYear}-school-template.csv',
       normalizationNote:
-          'Normalization rules: Grades accept 1, 01, grade_1, G1, or Grade 1 (expanding across grade streams). Terms accept 1, t1, or Term 1; weeks accept 1, w1, or Weeks 1-2. learning_resources and assessment_methods accept comma-separated reusable codes (e.g. "LR-FRC, LR-PVG" and "OBS, ORL, WRT").',
+          'Normalization rules: Grades accept 1, 01, grade_1, G1, or Grade 1 and apply to all streams of that grade. Terms accept 1, t1, or Term 1; weeks accept 1, w1, or Weeks 1-2. learning_resources and assessment_methods accept comma-separated reusable codes (e.g. "LR-FRC, LR-PVG" and "OBS, ORL, WRT").',
       referenceState: initialEcs,
       referenceFocusTemplateId: 'schemes',
       supportsConflictResolution: true,
@@ -123,7 +121,6 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         final activeStrandById = {
           for (final st in ecs.strandsForYear(plan.targetAcademicYear)) st.id: st,
         };
-        final classById = {for (final c in ecs.classrooms) c.id: c};
         return SpreadsheetPreviewSummary(
           validCount: plan.substrands.length,
           errors: plan.errors,
@@ -136,16 +133,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               tone: SpreadsheetMetricTone.primary,
             ),
             SpreadsheetMetric(
-              label: 'Streams',
+              label: 'Grades',
               value: '${plan.resolvedTargets.length}',
               tone: SpreadsheetMetricTone.neutral,
             ),
-            if (plan.expandedRowsCount > 0)
-              SpreadsheetMetric(
-                label: 'Grade Expansions',
-                value: '${plan.expandedRowsCount}',
-                tone: SpreadsheetMetricTone.warning,
-              ),
             SpreadsheetMetric(
               label: 'New Strands',
               value: '${plan.newStrandsCount}',
@@ -178,12 +169,14 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               () {
                 final st =
                     strandById[sub.strandId] ?? activeStrandById[sub.strandId];
-                final clsName =
-                    st != null ? (classById[st.classroomId]?.name ?? '') : '';
+                final gradeLabel = (st?.resolvedGradeLevel(ecs.classrooms) ?? '')
+                        .isNotEmpty
+                    ? st!.resolvedGradeLevel(ecs.classrooms)
+                    : normalizeGradeLevel(sub.gradeLevel ?? '');
                 final termPart = st != null ? ' · ${st.term}' : '';
                 final weekPart =
                     sub.weekLabel.isNotEmpty ? ' · ${sub.weekLabel}' : '';
-                return '$clsName$termPart$weekPart · ${sub.code}: ${sub.title} (${sub.targetLessons} lessons)';
+                return '$gradeLabel$termPart$weekPart · ${sub.code}: ${sub.title} (${sub.targetLessons} lessons)';
               }(),
           ],
         );
@@ -227,22 +220,37 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
   Future<void> _showStrandDialog(
     BuildContext context,
     String teacherId, {
-    String? initialClassroomId,
+    String? initialGradeLevel,
     SchemeStrandEntity? existing,
   }) async {
     final state = ref.read(schoolEcsProvider);
-    if (state.classrooms.isEmpty || state.subjects.isEmpty) {
+    if (state.subjects.isEmpty) {
       return;
     }
 
-    var classroomId = existing?.classroomId ??
-        (initialClassroomId != null &&
-                state.classrooms.any((c) => c.id == initialClassroomId)
-            ? initialClassroomId
-            : (_selectedClassroomId != 'ALL' &&
-                    state.classrooms.any((c) => c.id == _selectedClassroomId)
-                ? _selectedClassroomId
-                : state.classrooms.first.id));
+    final gradeOptions = <String>[
+      for (final g in staticGradeLevels) g.label,
+    ];
+    final existingGrade = existing?.resolvedGradeLevel(state.classrooms) ?? '';
+    final defaultClassGrade = state.classrooms.isNotEmpty
+        ? normalizeGradeLevel(
+            sortClassroomsByGrade(state.classrooms).first.gradeLevel,
+          )
+        : 'Grade 5';
+    var selectedGrade = existingGrade.isNotEmpty
+        ? existingGrade
+        : (initialGradeLevel != null &&
+                normalizeGradeLevel(initialGradeLevel).isNotEmpty
+            ? normalizeGradeLevel(initialGradeLevel)
+            : (_selectedGradeLevel != 'ALL'
+                ? _selectedGradeLevel
+                : (gradeOptions.contains(defaultClassGrade)
+                    ? defaultClassGrade
+                    : 'Grade 5')));
+    if (!gradeOptions.contains(selectedGrade)) {
+      gradeOptions.add(selectedGrade);
+    }
+
     var subjectId = existing?.subjectId ?? state.subjects.first.id;
     var term = existing?.term ?? state.activeYearEntity.activeTerm;
     final codeCtrl = TextEditingController(text: existing?.code ?? '');
@@ -262,16 +270,16 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           final liveConflict = UniquenessRegistry.checkSchemeStrand(
             liveEcs,
             academicYear: targetYear,
-            classroomId: classroomId,
             subjectId: subjectId,
             code: codeCtrl.text,
+            gradeLevel: selectedGrade,
             ignoreStrandId: existing?.id,
           );
           final activeConflict = serverConflict ?? liveConflict;
           return AlertDialog(
             title: Text(
               existing == null
-                  ? 'Register Class-Connected Strand (${state.activeAcademicYear})'
+                  ? 'Register Grade-Shared Strand (${state.activeAcademicYear})'
                   : 'Edit Strand (${existing.effectiveAcademicYear})',
             ),
             content: ConstrainedBox(
@@ -282,27 +290,34 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     DropdownButtonFormField<String>(
-                      key: ValueKey(('dd_43', classroomId)),
-                      initialValue: classroomId,
+                      key: ValueKey(('dd_43', selectedGrade)),
+                      initialValue: selectedGrade,
                       isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Classroom *'),
-                      items: state.classrooms
-                          .map(
-                            (c) => DropdownMenuItem(
-                              value: c.id,
-                              child: Text(
-                                '${c.name} (${c.gradeLevel})',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
+                      decoration: const InputDecoration(
+                        labelText: 'Grade * (Shared across all streams)',
+                      ),
+                      items: gradeOptions.map((gLabel) {
+                        final streamCount = liveEcs.classrooms
+                            .where((c) => normalizeGradeLevel(c.gradeLevel) == gLabel)
+                            .length;
+                        final spec = staticGradeLevelFor(gLabel);
+                        final suffix = streamCount > 0
+                            ? ' ($streamCount stream${streamCount == 1 ? '' : 's'})'
+                            : (spec != null ? ' · ${spec.band}' : '');
+                        return DropdownMenuItem(
+                          value: gLabel,
+                          child: Text(
+                            '$gLabel$suffix',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }).toList(),
                       onChanged: isSubmitting
                           ? null
                           : (v) {
                               if (v != null) {
                                 setDialogState(() {
-                                  classroomId = v;
+                                  selectedGrade = v;
                                   serverConflict = null;
                                   error = null;
                                 });
@@ -431,22 +446,24 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                             ? await notifier.addSchemeStrand(
                                 SchemeStrandEntity(
                                   id: 'str_${DateTime.now().millisecondsSinceEpoch}',
-                                  classroomId: classroomId,
+                                  classroomId: '',
                                   subjectId: subjectId,
                                   code: code,
                                   title: title,
                                   term: term,
                                   createdByTeacherId: teacherId,
                                   academicYear: state.activeAcademicYear,
+                                  gradeLevel: selectedGrade,
                                 ),
                               )
                             : await notifier.updateSchemeStrand(
                                 existing.copyWith(
-                                  classroomId: classroomId,
+                                  classroomId: '',
                                   subjectId: subjectId,
                                   code: code,
                                   title: title,
                                   term: term,
+                                  gradeLevel: selectedGrade,
                                 ),
                               );
                         if (conflict != null) {
@@ -466,8 +483,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                             context,
                             kind: ActionFeedbackKind.success,
                             message: existing == null
-                                ? 'Registered strand "$code: $title".'
-                                : 'Updated strand "$code: $title".',
+                                ? 'Registered strand "$code: $title" for $selectedGrade.'
+                                : 'Updated strand "$code: $title" ($selectedGrade).',
                           );
                         }
                       },
@@ -487,7 +504,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
   Future<void> _showSubstrandDialog(
     BuildContext context, {
     String? initialStrandId,
-    String? initialClassroomId,
+    String? initialGradeLevel,
     SchemeSubstrandEntity? existing,
   }) async {
     final state = ref.read(schoolEcsProvider);
@@ -496,18 +513,34 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       return;
     }
 
+    final gradeOptions = _gradeChoices(state);
     final seedStrandId = existing?.strandId ?? initialStrandId;
     final seedStrand = seedStrandId != null
         ? yearStrands.where((s) => s.id == seedStrandId).firstOrNull
         : null;
-    var classroomFilterId = seedStrand?.classroomId ??
-        initialClassroomId ??
-        (_selectedClassroomId != 'ALL'
-            ? _selectedClassroomId
-            : state.classrooms.first.id);
+    final seedGrade = seedStrand?.resolvedGradeLevel(state.classrooms) ?? '';
+    var gradeFilterLevel = seedGrade.isNotEmpty
+        ? seedGrade
+        : (initialGradeLevel != null &&
+                normalizeGradeLevel(initialGradeLevel).isNotEmpty
+            ? normalizeGradeLevel(initialGradeLevel)
+            : (_selectedGradeLevel != 'ALL' ? _selectedGradeLevel : 'ALL'));
+    if (gradeFilterLevel != 'ALL' && !gradeOptions.contains(gradeFilterLevel)) {
+      gradeOptions.add(gradeFilterLevel);
+      gradeOptions.sort(
+        (a, b) => getGradeLevelOrder(a).compareTo(getGradeLevelOrder(b)),
+      );
+    }
     var strandId = seedStrand?.id ??
         yearStrands
-            .where((s) => s.classroomId == classroomFilterId)
+            .where(
+              (s) =>
+                  gradeFilterLevel == 'ALL' ||
+                  s.appliesToGrade(
+                    gradeFilterLevel,
+                    classrooms: state.classrooms,
+                  ),
+            )
             .firstOrNull
             ?.id ??
         yearStrands.first.id;
@@ -577,7 +610,14 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             builder: (ctx, setDialogState) {
               final dp = ctx.schola;
               final matchingStrands = yearStrands
-                  .where((s) => s.classroomId == classroomFilterId)
+                  .where(
+                    (s) =>
+                        gradeFilterLevel == 'ALL' ||
+                        s.appliesToGrade(
+                          gradeFilterLevel,
+                          classrooms: liveEcs.classrooms,
+                        ),
+                  )
                   .toList();
               if (!matchingStrands.any((s) => s.id == strandId)) {
                 strandId = matchingStrands.firstOrNull?.id ?? '';
@@ -585,6 +625,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               final selectedStrand = yearStrands
                   .where((s) => s.id == strandId)
                   .firstOrNull;
+              final selectedStrandGrade =
+                  selectedStrand?.resolvedGradeLevel(liveEcs.classrooms);
               final liveConflict = selectedStrand == null
                   ? null
                   : UniquenessRegistry.checkSchemeSubstrand(
@@ -593,6 +635,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                       strandId: selectedStrand.id,
                       subjectId: selectedStrand.subjectId,
                       code: codeCtrl.text,
+                      gradeLevel: selectedStrandGrade,
                       ignoreSubstrandId: existing?.id,
                     );
               final activeConflict = serverConflict ?? liveConflict;
@@ -600,7 +643,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               return AlertDialog(
                 title: Text(
                   existing == null
-                      ? 'Add Substrand Under Class Strand'
+                      ? 'Add Substrand Under Grade Strand'
                       : 'Edit Substrand (${existing.code})',
                 ),
                 content: ConstrainedBox(
@@ -611,30 +654,42 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         DropdownButtonFormField<String>(
-                          key: ValueKey(('dd_46', classroomFilterId)),
-                          initialValue: classroomFilterId,
+                          key: ValueKey(('dd_46', gradeFilterLevel)),
+                          initialValue: gradeFilterLevel,
                           isExpanded: true,
                           decoration:
-                              const InputDecoration(labelText: 'Classroom'),
-                          items: state.classrooms
-                              .map(
-                                (c) => DropdownMenuItem(
-                                  value: c.id,
-                                  child: Text(
-                                    c.name,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                              const InputDecoration(labelText: 'Grade Filter'),
+                          items: [
+                            const DropdownMenuItem(
+                              value: 'ALL',
+                              child: Text('All Grades'),
+                            ),
+                            ...gradeOptions.map(
+                              (gLabel) => DropdownMenuItem(
+                                value: gLabel,
+                                child: Text(
+                                  gLabel,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                              )
-                              .toList(),
+                              ),
+                            ),
+                          ],
                           onChanged: isSubmitting
                               ? null
                               : (v) {
                                   if (v != null) {
                                     setDialogState(() {
-                                      classroomFilterId = v;
+                                      gradeFilterLevel = v;
                                       strandId = yearStrands
-                                              .where((s) => s.classroomId == v)
+                                              .where(
+                                                (s) =>
+                                                    v == 'ALL' ||
+                                                    s.appliesToGrade(
+                                                      v,
+                                                      classrooms:
+                                                          liveEcs.classrooms,
+                                                    ),
+                                              )
                                               .firstOrNull
                                               ?.id ??
                                           '';
@@ -652,14 +707,14 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                           initialValue: strandId.isEmpty ? null : strandId,
                           isExpanded: true,
                           decoration: const InputDecoration(
-                            labelText: 'Parent Strand (Class-Scoped)',
+                            labelText: 'Parent Strand (Grade-Shared)',
                           ),
                           items: matchingStrands
                               .map(
                                 (st) => DropdownMenuItem(
                                   value: st.id,
                                   child: Text(
-                                    '${st.code} — ${st.title}',
+                                    '${st.code} — ${st.title} (${st.resolvedGradeLevel(liveEcs.classrooms)})',
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -680,7 +735,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                         if (matchingStrands.isEmpty) ...[
                           const SizedBox(height: 8),
                           Text(
-                            'Register a strand for this classroom first.',
+                            'Register a strand for this grade first.',
                             style: TextStyle(fontSize: 12, color: dp.warning),
                           ),
                         ],
@@ -1108,6 +1163,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                             };
                             final notifier =
                                 ref.read(schoolEcsProvider.notifier);
+                            final strandGrade =
+                                strand.resolvedGradeLevel(liveEcs.classrooms);
                             final conflict = existing == null
                                 ? await notifier.addSchemeSubstrand(
                                     SchemeSubstrandEntity(
@@ -1132,6 +1189,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                       rubrics: rubrics,
                                       academicYear:
                                           strand.effectiveAcademicYear,
+                                      gradeLevel: strandGrade.isNotEmpty
+                                          ? strandGrade
+                                          : null,
                                     ),
                                   )
                                 : await notifier.updateSchemeSubstrand(
@@ -1156,6 +1216,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                       rubrics: rubrics,
                                       academicYear:
                                           strand.effectiveAcademicYear,
+                                      gradeLevel: strandGrade.isNotEmpty
+                                          ? strandGrade
+                                          : existing.gradeLevel,
                                     ),
                                   );
                             if (conflict != null) {
@@ -1334,9 +1397,20 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     final yearSubstrands = ecs.activeYearSubstrands;
     final yearPlans = ecs.activeYearLessonPlans;
     final yearAssessments = ecs.activeYearAssessments;
-    final visibleClassrooms = _selectedClassroomId == 'ALL'
-        ? ecs.classrooms
-        : ecs.classrooms.where((c) => c.id == _selectedClassroomId).toList();
+    final allGrades = _gradeChoices(ecs);
+    final effectiveGradeFilter =
+        (_selectedGradeLevel == 'ALL' || allGrades.contains(_selectedGradeLevel))
+            ? _selectedGradeLevel
+            : 'ALL';
+    final visibleGrades = effectiveGradeFilter == 'ALL'
+        ? allGrades
+        : allGrades.where((g) => g == effectiveGradeFilter).toList();
+    final templateInitialClass = effectiveGradeFilter == 'ALL'
+        ? null
+        : ecs.classrooms
+            .where((c) => normalizeGradeLevel(c.gradeLevel) == effectiveGradeFilter)
+            .firstOrNull
+            ?.id;
 
     return ScholaPageContainer(
       children: [
@@ -1347,13 +1421,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         ScholaSectionHeader(
           title: 'Schemes of Work (${ecs.activeAcademicYear})',
           subtitle:
-              'Organize ${ecs.activeAcademicYear} strands and substrands by classroom; lesson plans and assessment books inherit directly from these schemes.',
+              'Organize ${ecs.activeAcademicYear} strands and substrands by grade so every stream shares the same scheme; lesson plans and assessment books inherit directly from these schemes.',
           actions: [
             OutlinedButton.icon(
-              onPressed: () => _loadSchemesData(
-                classroomId: _selectedClassroomId,
-                forceRefresh: true,
-              ),
+              onPressed: () => _loadSchemesData(forceRefresh: true),
               icon: const Icon(Icons.refresh, size: 16),
               label: const Text('Refresh'),
             ),
@@ -1371,7 +1442,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 onPressed: () => showDataEntryTemplatesDialog(
                   context: context,
                   ecs: ecs,
-                  initialClassroomId: _selectedClassroomId,
+                  initialClassroomId: templateInitialClass,
                   initialSubjectId: _selectedSubjectId,
                 ),
                 icon: const Icon(Icons.download_outlined, size: 16),
@@ -1383,7 +1454,13 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 label: const Text('Import Excel / CSV'),
               ),
               OutlinedButton.icon(
-                onPressed: () => _showStrandDialog(context, teacherId),
+                onPressed: () => _showStrandDialog(
+                  context,
+                  teacherId,
+                  initialGradeLevel: effectiveGradeFilter == 'ALL'
+                      ? null
+                      : effectiveGradeFilter,
+                ),
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('Register Strand'),
               ),
@@ -1392,9 +1469,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                     ? null
                     : () => _showSubstrandDialog(
                           context,
-                          initialClassroomId: _selectedClassroomId == 'ALL'
+                          initialGradeLevel: effectiveGradeFilter == 'ALL'
                               ? null
-                              : _selectedClassroomId,
+                              : effectiveGradeFilter,
                         ),
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('Add Substrand'),
@@ -1411,22 +1488,27 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               ScholaSegmentedSwitch<String>(
-                selected: _selectedClassroomId,
+                selected: effectiveGradeFilter,
                 onChanged: (v) {
-                  setState(() => _selectedClassroomId = v);
-                  _loadSchemesData(classroomId: v);
+                  setState(() => _selectedGradeLevel = v);
                 },
                 options: [
                   ScholaSegmentOption(
                     value: 'ALL',
-                    label: 'All Classes (${yearStrands.length})',
+                    label: 'All Grades (${yearStrands.length})',
                   ),
-                  ...ecs.classrooms.map((cls) {
-                    final count =
-                        yearStrands.where((st) => st.classroomId == cls.id).length;
+                  ...allGrades.map((grade) {
+                    final count = yearStrands
+                        .where(
+                          (st) => st.appliesToGrade(
+                            grade,
+                            classrooms: ecs.classrooms,
+                          ),
+                        )
+                        .length;
                     return ScholaSegmentOption(
-                      value: cls.id,
-                      label: '${cls.name} ($count)',
+                      value: grade,
+                      label: '$grade ($count)',
                     );
                   }),
                 ],
@@ -1463,56 +1545,66 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           ),
         ),
         const SizedBox(height: 16),
-        if (visibleClassrooms.isEmpty)
+        if (visibleGrades.isEmpty)
           const ScholaEmptyState(
             icon: Icons.school_outlined,
-            title: 'No classrooms configured',
+            title: 'No grades or schemes configured',
             message:
-                'Add a classroom in School Setup before organizing schemes of work.',
+                'Register a grade scheme above or add a classroom in School Setup.',
           )
         else
-          ...visibleClassrooms.asMap().entries.map((entry) {
+          ...visibleGrades.asMap().entries.map((entry) {
             final index = entry.key;
-            final classroom = entry.value;
-            final classTeacher = ecs.teachers
-                .where((t) => t.id == classroom.classTeacherId)
-                .firstOrNull;
-            final classStrands = yearStrands.where((st) {
-              final matchesClass = st.classroomId == classroom.id;
+            final gradeLabel = entry.value;
+            final gradeBand =
+                staticGradeLevelFor(gradeLabel)?.band ?? 'School Grade';
+            final gradeStreams = sortClassroomsByGrade(
+              ecs.classrooms
+                  .where((c) => normalizeGradeLevel(c.gradeLevel) == gradeLabel)
+                  .toList(),
+            );
+            final gradeClassIds = gradeStreams.map((c) => c.id).toSet();
+            final gradeStrands = yearStrands.where((st) {
+              final matchesGrade = st.appliesToGrade(
+                gradeLabel,
+                classrooms: ecs.classrooms,
+              );
               final matchesSubj =
                   _selectedSubjectId == 'ALL' || st.subjectId == _selectedSubjectId;
-              return matchesClass && matchesSubj;
+              return matchesGrade && matchesSubj;
             }).toList();
+
+            final subtitleText = gradeStreams.isEmpty
+                ? 'Shared grade scheme · No streams assigned yet'
+                : 'Shared across streams: ${gradeStreams.map((c) => c.name).join(', ')}';
 
             return Padding(
               padding: const EdgeInsets.only(bottom: 14),
               child: ScholaCollapsibleSection(
-                key: ValueKey(('scheme_cls', classroom.id, _selectedClassroomId)),
+                key: ValueKey(('scheme_grade', gradeLabel, effectiveGradeFilter)),
                 icon: Icons.menu_book_outlined,
-                title:
-                    '${classroom.name} (${classroom.gradeLevel} · Room ${classroom.roomCode})',
-                subtitle:
-                    'Class Teacher: ${classTeacher?.name ?? 'Unassigned'}',
-                badgeText: '${classStrands.length} Strands',
-                initiallyExpanded: _selectedClassroomId != 'ALL' || index == 0,
+                title: '$gradeLabel ($gradeBand)',
+                subtitle: subtitleText,
+                badgeText: '${gradeStrands.length} Strands',
+                initiallyExpanded: effectiveGradeFilter != 'ALL' || index == 0,
                 trailing: canEdit
                     ? OutlinedButton.icon(
                         onPressed: () => _showStrandDialog(
                           context,
                           teacherId,
-                          initialClassroomId: classroom.id,
+                          initialGradeLevel: gradeLabel,
                         ),
                         icon: const Icon(Icons.add, size: 15),
-                        label: Text('Add Strand'),
+                        label: const Text('Add Strand'),
                       )
                     : null,
-                child: classStrands.isEmpty
+                child: gradeStrands.isEmpty
                     ? ScholaEmptyState(
                         icon: Icons.library_books_outlined,
-                        title: 'No strands in ${classroom.name}',
+                        title: 'No strands in $gradeLabel',
                         message: _selectedSubjectId == 'ALL'
-                            ? 'No curriculum strands are registered for this classroom yet.'
-                            : 'No strands match the selected subject filter in this classroom.',
+                            ? 'No curriculum strands are registered for $gradeLabel yet.'
+                            : 'No strands match the selected subject filter in $gradeLabel.',
                         action: Wrap(
                           spacing: 8,
                           runSpacing: 8,
@@ -1529,7 +1621,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                 onPressed: () => _showStrandDialog(
                                   context,
                                   teacherId,
-                                  initialClassroomId: classroom.id,
+                                  initialGradeLevel: gradeLabel,
                                 ),
                                 icon: const Icon(Icons.add, size: 16),
                                 label: const Text('Register Strand'),
@@ -1539,13 +1631,17 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                       )
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: classStrands.map((strand) {
+                        children: gradeStrands.map((strand) {
                           final subj = ecs.subjects
                               .where((s) => s.id == strand.subjectId)
                               .firstOrNull;
                           final children = yearSubstrands
                               .where((sub) => sub.strandId == strand.id)
                               .toList();
+                          final strandGrade =
+                              strand.resolvedGradeLevel(ecs.classrooms);
+                          final displayGrade =
+                              strandGrade.isNotEmpty ? strandGrade : gradeLabel;
                           return ScholaCard(
                             margin: const EdgeInsets.only(bottom: 12),
                             padding: const EdgeInsets.all(14),
@@ -1572,7 +1668,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                               const SizedBox(width: 8),
                                               Flexible(
                                                 child: Text(
-                                                  '${classroom.gradeLevel} · ${subj?.name ?? ''}',
+                                                  '$displayGrade (Shared) · ${subj?.name ?? ''}',
                                                   overflow: TextOverflow.ellipsis,
                                                   style: TextStyle(
                                                     fontSize: 12,
@@ -1600,7 +1696,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                         onPressed: () => _showSubstrandDialog(
                                           context,
                                           initialStrandId: strand.id,
-                                          initialClassroomId: classroom.id,
+                                          initialGradeLevel: displayGrade,
                                         ),
                                         child: const Text('+ Add Substrand'),
                                       ),
@@ -1644,10 +1740,15 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                     final planCount = yearPlans
                                         .where((lp) =>
                                             lp.substrandId == sub.id &&
-                                            lp.classroomId == classroom.id)
+                                            (gradeClassIds.isEmpty ||
+                                                gradeClassIds.contains(lp.classroomId)))
                                         .length;
                                     final assessCount = yearAssessments
-                                        .where((a) => a.substrandId == sub.id)
+                                        .where((a) =>
+                                            a.substrandId == sub.id &&
+                                            (gradeClassIds.isEmpty ||
+                                                a.classroomId == null ||
+                                                gradeClassIds.contains(a.classroomId)))
                                         .length;
                                     return Container(
                                       margin: const EdgeInsets.only(bottom: 10),

@@ -123,7 +123,14 @@ class _ClassroomAnalyticsPageState
         .toList();
     final classReports = ref
         .watch(substrandCoverageProvider)
-        .where((r) => r.strand?.classroomId == selected.classroom.id)
+        .where(
+          (r) =>
+              r.strand != null &&
+              r.strand!.appliesToClassroom(
+                selected.classroom,
+                allClassrooms: ecs.classrooms,
+              ),
+        )
         .toList();
 
     return ScholaPageContainer(
@@ -450,19 +457,35 @@ class _ClassroomAnalyticsPageState
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: classReports
                       .map(
-                        (r) => Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: ProgressBarChart(
-                            title:
-                                '${r.strand?.code ?? ''} · ${r.substrand.code}: ${r.substrand.title}',
-                            value: (r.coveragePercent / 100).clamp(0.0, 1.0),
-                            label:
-                                '${r.coveragePercent}% (${r.deliveredLessons}/${r.targetLessons} lessons)',
-                            color: r.coveragePercent >= 100
-                                ? p.success
-                                : p.primary,
-                          ),
-                        ),
+                        (r) {
+                          final streamDelivered = selected.lessons
+                              .where(
+                                (lp) =>
+                                    lp.substrandId == r.substrand.id &&
+                                    lp.status != LessonStatus.planned,
+                              )
+                              .fold<int>(
+                                0,
+                                (sum, lp) => sum + lp.lessonsDelivered,
+                              );
+                          final streamTarget = r.substrand.targetLessons;
+                          final streamPct = streamTarget <= 0
+                              ? 0
+                              : ((streamDelivered / streamTarget) * 100)
+                                  .round()
+                                  .clamp(0, 100);
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: ProgressBarChart(
+                              title:
+                                  '${r.strand?.code ?? ''} · ${r.substrand.code}: ${r.substrand.title}',
+                              value: (streamPct / 100).clamp(0.0, 1.0),
+                              label:
+                                  '$streamPct% ($streamDelivered/$streamTarget lessons)',
+                              color: streamPct >= 100 ? p.success : p.primary,
+                            ),
+                          );
+                        },
                       )
                       .toList(),
                 ),

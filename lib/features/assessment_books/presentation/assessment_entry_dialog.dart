@@ -88,11 +88,20 @@ Future<void> showAssessmentEntryDialog({
       return StatefulBuilder(
         builder: (ctx, setState) {
           final learner = state.findAnyLearnerById(selectedLearnerId);
+          final learnerCls = learner == null
+              ? null
+              : state.classrooms
+                  .where((c) => c.id == learner.classroomId)
+                  .firstOrNull;
           final classStrands = state.activeYearStrands
               .where(
                 (s) =>
                     s.subjectId == selectedSubjectId &&
-                    (learner == null || s.classroomId == learner.classroomId),
+                    (learnerCls == null ||
+                        s.appliesToClassroom(
+                          learnerCls,
+                          allClassrooms: state.classrooms,
+                        )),
               )
               .toList();
           final strands = classStrands.isNotEmpty
@@ -112,11 +121,6 @@ Future<void> showAssessmentEntryDialog({
           final activeSubstrand = substrands
               .where((sub) => sub.id == selectedSubstrandId)
               .firstOrNull;
-          final learnerCls = learner == null
-              ? null
-              : state.classrooms
-                  .where((c) => c.id == learner.classroomId)
-                  .firstOrNull;
 
           return AlertDialog(
             title: Text(

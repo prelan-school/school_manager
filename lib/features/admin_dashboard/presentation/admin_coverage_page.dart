@@ -556,6 +556,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 if (q.isEmpty) return true;
                 return r.substrand.code.toLowerCase().contains(q) ||
                     r.substrand.title.toLowerCase().contains(q) ||
+                    r.gradeLevel.toLowerCase().contains(q) ||
                     (r.classroom?.name.toLowerCase().contains(q) ?? false) ||
                     (r.classroom?.gradeLevel.toLowerCase().contains(q) ??
                         false);
@@ -640,7 +641,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                               padding: const EdgeInsets.only(bottom: 14),
                               child: ProgressBarChart(
                                 title:
-                                    '${r.classroom?.name ?? 'Class'} · ${r.substrand.code}: ${r.substrand.title}',
+                                    '${r.gradeLevel.isNotEmpty ? r.gradeLevel : (r.classroom?.name ?? 'Grade')} · ${r.substrand.code}: ${r.substrand.title}',
                                 value: (r.coveragePercent / 100).clamp(
                                   0.0,
                                   1.0,

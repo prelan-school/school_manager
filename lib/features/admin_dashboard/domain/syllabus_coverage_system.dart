@@ -11,6 +11,7 @@ class SubstrandCoverageReport {
     required this.substrand,
     required this.strand,
     required this.classroom,
+    this.gradeLevel = '',
     required this.subject,
     required this.deliveredLessons,
     required this.targetLessons,
@@ -20,6 +21,7 @@ class SubstrandCoverageReport {
   final SchemeSubstrandEntity substrand;
   final SchemeStrandEntity? strand;
   final ClassroomEntity? classroom;
+  final String gradeLevel;
   final SubjectEntity? subject;
   final int deliveredLessons;
   final int targetLessons;
@@ -219,27 +221,46 @@ class SyllabusCoverageSystem {
     final yearLessonPlans = state.activeYearLessonPlans;
     return yearSubstrands.map((sub) {
       final strand = yearStrands.where((s) => s.id == sub.strandId).firstOrNull;
-      final classroom = strand == null
-          ? null
-          : state.classrooms.where((c) => c.id == strand.classroomId).firstOrNull;
+      final gradeStreams = strand == null
+          ? const <ClassroomEntity>[]
+          : state.classrooms
+              .where(
+                (c) => strand.appliesToClassroom(
+                  c,
+                  allClassrooms: state.classrooms,
+                ),
+              )
+              .toList();
+      final gradeStreamIds = gradeStreams.map((c) => c.id).toSet();
+      final classroom = gradeStreams.firstOrNull;
+      final resolvedGrade = (strand?.resolvedGradeLevel(state.classrooms) ?? '').isNotEmpty
+          ? strand!.resolvedGradeLevel(state.classrooms)
+          : normalizeGradeLevel(sub.gradeLevel ?? '');
       final subject = state.subjects.where((s) => s.id == sub.subjectId).firstOrNull;
-      final linkedPlans = yearLessonPlans.where((lp) =>
-          lp.substrandId == sub.id &&
-          (strand == null || lp.classroomId == strand.classroomId));
+      final linkedPlans = yearLessonPlans.where(
+        (lp) =>
+            lp.substrandId == sub.id &&
+            (strand == null ||
+                gradeStreamIds.isEmpty ||
+                gradeStreamIds.contains(lp.classroomId)),
+      );
       final delivered = linkedPlans.fold<int>(
         0,
         (sum, lp) => lp.status == LessonStatus.planned ? sum : sum + lp.lessonsDelivered,
       );
-      final pct = sub.targetLessons <= 0
+      final effectiveTarget =
+          gradeStreams.length > 1 ? sub.targetLessons * gradeStreams.length : sub.targetLessons;
+      final pct = effectiveTarget <= 0
           ? 0
-          : ((delivered / sub.targetLessons) * 100).round().clamp(0, 100);
+          : ((delivered / effectiveTarget) * 100).round().clamp(0, 100);
       return SubstrandCoverageReport(
         substrand: sub,
         strand: strand,
         classroom: classroom,
+        gradeLevel: resolvedGrade,
         subject: subject,
         deliveredLessons: delivered,
-        targetLessons: sub.targetLessons,
+        targetLessons: effectiveTarget,
         coveragePercent: pct,
       );
     }).toList();

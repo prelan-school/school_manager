@@ -88,7 +88,6 @@ class _DataEntryTemplatesDialogState
     extends ConsumerState<_DataEntryTemplatesDialog> {
   late String _selectedClassroomId;
   late String _selectedSubjectId;
-  bool _schemeTargetWholeGrade = false;
   bool _scopeGuideToFilter = false;
 
   @override
@@ -158,11 +157,9 @@ class _DataEntryTemplatesDialogState
             .firstOrNull;
     final activeGradeLabel = activeClass != null
         ? normalizeGradeLevel(activeClass.gradeLevel)
-        : '';
+        : 'Grade 5';
     final classSlug = _fileSlug(activeClass?.name ?? 'all-classes');
-    final schemeSlug = _schemeTargetWholeGrade && activeGradeLabel.isNotEmpty
-        ? _fileSlug(activeGradeLabel)
-        : classSlug;
+    final schemeSlug = _fileSlug(activeGradeLabel);
     final yearSubstrands = ecs.activeYearSubstrands;
     final activeSub = (widget.initialSubstrandId != null &&
             yearSubstrands.any((s) => s.id == widget.initialSubstrandId))
@@ -177,8 +174,7 @@ class _DataEntryTemplatesDialogState
 
     final schemePrefilled = buildSchemeEntryTemplateCsv(
       ecs,
-      classroomId: _schemeTargetWholeGrade ? null : _selectedClassroomId,
-      gradeLevel: _schemeTargetWholeGrade ? activeGradeLabel : null,
+      gradeLevel: activeGradeLabel,
       subjectId: _selectedSubjectId,
     );
     final lessonPrefilled = buildLessonPlanEntryTemplateCsv(
@@ -206,12 +202,14 @@ class _DataEntryTemplatesDialogState
           )
         : 'all-school';
 
+    final guideClass = (guideClassroomId != null && guideClassroomId != 'ALL')
+        ? ecs.classrooms.where((c) => c.id == guideClassroomId).firstOrNull
+        : null;
     final guideStrandIds = ecs.activeYearStrands
         .where(
           (st) =>
-              guideClassroomId == null ||
-              guideClassroomId == 'ALL' ||
-              st.classroomId == guideClassroomId,
+              guideClass == null ||
+              st.appliesToClassroom(guideClass, allClassrooms: ecs.classrooms),
         )
         .map((st) => st.id)
         .toSet();
@@ -252,10 +250,10 @@ class _DataEntryTemplatesDialogState
         id: 'schemes',
         title: 'Schemes of Work & CBE Rubrics (${ecs.activeAcademicYear})',
         description:
-            'Upload Strands, Substrands, Learning Outcomes, Inquiry Questions, Experiences, comma-separated Resources/Method codes (e.g. "LR-FRC, LR-PVG" & "OBS, ORL, WRT"), Competencies, and EE/ME/AE/BE Rubrics. Accepts stream names or grade shorthand (1, grade_1, G1, Grade 1).',
+            'Upload whole-grade Strands, Substrands, Learning Outcomes, Inquiry Questions, Experiences, comma-separated Resources/Method codes (e.g. "LR-FRC, LR-PVG" & "OBS, ORL, WRT"), Competencies, and EE/ME/AE/BE Rubrics. Schemes are shared automatically across all streams of each grade.',
         columnCountLabel: '23 Columns',
         requiredColumns:
-            'Required: classroom (or grade), subject, strand_code, strand_title, substrand_code, substrand_title, learning_outcome · Term: Term 1-3 (or 1-3) · Week: Week 1 / Weeks 1-2',
+            'Required: grade, subject, strand_code, strand_title, substrand_code, substrand_title, learning_outcome · Term: Term 1-3 (or 1-3) · Week: Week 1 / Weeks 1-2',
         sampleFileBase: 'schemes-of-work-template',
         sampleCsv: schemeCsvTemplate,
         prefilledFileBase:
@@ -420,24 +418,6 @@ class _DataEntryTemplatesDialogState
                         },
                       ),
                     ),
-                    if (activeGradeLabel.isNotEmpty)
-                      ScholaSegmentedSwitch<bool>(
-                        compact: true,
-                        selected: _schemeTargetWholeGrade,
-                        onChanged: (wholeGrade) => setState(
-                          () => _schemeTargetWholeGrade = wholeGrade,
-                        ),
-                        options: [
-                          const ScholaSegmentOption(
-                            value: false,
-                            label: 'Stream Sheet',
-                          ),
-                          ScholaSegmentOption(
-                            value: true,
-                            label: 'Grade-Wide ($activeGradeLabel)',
-                          ),
-                        ],
-                      ),
                   ],
                 ),
               ),
