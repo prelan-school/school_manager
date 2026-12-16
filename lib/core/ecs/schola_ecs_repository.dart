@@ -55,6 +55,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
                   pageWidgets: initialSchoolEcsState.pageWidgets,
                   learningResources: initialSchoolEcsState.learningResources,
                   assessmentMethods: initialSchoolEcsState.assessmentMethods,
+                  curriculumTags: initialSchoolEcsState.curriculumTags,
                   isLiveSynced: true,
                 )
               : initialSchoolEcsState,
@@ -1732,6 +1733,11 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             'assessment_methods',
             deniedOptional,
           ),
+          _optionalCatalogDocs(
+            db.collection('curriculum_tags'),
+            'curriculum_tags',
+            deniedOptional,
+          ),
         ]);
         final snaps = await coreFuture;
         if (!mounted) return;
@@ -1787,6 +1793,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             .map((d) => AssessmentMethodEntity.fromMap(d.id, d.data()))
             .toList()
           ..sort((a, b) => a.code.compareTo(b.code));
+        final storedTags = optionalFutures[4]
+            .map((d) => CurriculumTagEntity.fromMap(d.id, d.data()))
+            .toList();
 
         final resolvedYears = fetchedYears.isEmpty
             ? (state.academicYears.isEmpty
@@ -1825,6 +1834,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           assessmentMethods: methods.isEmpty
               ? initialSchoolEcsState.assessmentMethods
               : methods,
+          curriculumTags: mergeCurriculumTagsWithDefaults(storedTags),
         );
         if (deniedOptional.isNotEmpty) {
           final projectId = db.app.options.projectId;
@@ -4166,6 +4176,98 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       targetLabel: target != null ? '${target.code}: ${target.name}' : methodId,
       detail: 'Removed reusable assessment method from school catalog',
     );
+  }
+
+  Future<UniqueConflict?> upsertCurriculumTag(CurriculumTagEntity tag) async {
+    final now = _nowIso();
+    final normalizedCode = normalizeCatalogCode(tag.code);
+    final enriched = tag.copyWith(
+      code: normalizedCode.isEmpty
+          ? normalizeCatalogCode(tag.id)
+          : normalizedCode,
+      updatedBy: _actorName,
+      updatedAt: now,
+    );
+    final localConflict = UniquenessRegistry.checkCurriculumTag(
+      state,
+      enriched.code,
+      ignoreId: enriched.id,
+    );
+    if (localConflict != null) {
+      return localConflict;
+    }
+    final existing =
+        state.curriculumTags.where((t) => t.id == enriched.id).firstOrNull;
+    final prevLock = existing == null
+        ? null
+        : UniquenessRegistry.curriculumTagSpec(existing);
+    final nextLock = UniquenessRegistry.curriculumTagSpec(enriched);
+    final remoteConflict = await _runWithUniqueLock(
+      nextLock: nextLock,
+      previousLock: prevLock,
+      writeEntities: (tx, db) {
+        tx.set(
+          db.collection('curriculum_tags').doc(enriched.id),
+          enriched.toMap(),
+        );
+      },
+    );
+    if (remoteConflict != null) {
+      return remoteConflict;
+    }
+    final exists = existing != null;
+    final next = exists
+        ? state.curriculumTags
+            .map((t) => t.id == enriched.id ? enriched : t)
+            .toList()
+        : [...state.curriculumTags, enriched]
+      ..sort(compareCurriculumTags);
+    state = state.copyWith(curriculumTags: next);
+    await _recordAudit(
+      action: exists ? 'updated' : 'created',
+      entityType: 'curriculum_tag',
+      entityId: enriched.id,
+      targetLabel: '${enriched.code}: ${enriched.name}',
+      detail: 'Updated reusable ${enriched.kind.label} catalog',
+    );
+    return null;
+  }
+
+  /// Removes a school-added tag. Returns a message when the delete is refused
+  /// (built-in tags and tags still referenced by schemes or diary entries).
+  Future<String?> deleteCurriculumTag(String tagId) async {
+    final target =
+        state.curriculumTags.where((t) => t.id == tagId).firstOrNull;
+    if (target == null) return null;
+    if (isBuiltInCurriculumTagId(tagId)) {
+      return '"${target.code}" is a built-in KICD ${target.kind.label}; '
+          'it can be renamed but not deleted.';
+    }
+    final inUse = state.curriculumTagUsageCount(target);
+    if (inUse > 0) {
+      return '"${target.code}" is still used by $inUse scheme/diary '
+          'record(s). Replace it there first, then delete it.';
+    }
+    final lock = UniquenessRegistry.curriculumTagSpec(target);
+    state = state.copyWith(
+      curriculumTags: state.curriculumTags.where((t) => t.id != tagId).toList(),
+    );
+    await _writeFirestore((db) {
+      final batch = db.batch();
+      batch.delete(db.collection('curriculum_tags').doc(tagId));
+      if (lock != null) {
+        batch.delete(db.collection('unique_keys').doc(lock.keyId));
+      }
+      return batch.commit();
+    });
+    await _recordAudit(
+      action: 'deleted',
+      entityType: 'curriculum_tag',
+      entityId: tagId,
+      targetLabel: '${target.code}: ${target.name}',
+      detail: 'Removed reusable ${target.kind.label} from school catalog',
+    );
+    return null;
   }
 
   Future<void> deleteSchemeSubstrand(

@@ -200,7 +200,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 ScholaSegmentOption(
                   value: 7,
                   label:
-                      'Resources & Methods (${ecsState.learningResources.length + ecsState.assessmentMethods.length})',
+                      'Content Codes (${ecsState.learningResources.length + ecsState.assessmentMethods.length + ecsState.curriculumTags.length})',
                   icon: Icons.fact_check_outlined,
                 ),
               ],
@@ -516,6 +516,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     'subject' => 'Subject Code',
     'learning_resource' => 'Learning Resource',
     'assessment_method' => 'Assessment Method',
+    'curriculum_tag' => 'Competency / Value / PCI',
     'teacher' => 'Staff Email',
     'classroom' => 'Classroom Stream',
     'location' => 'Catchment Zone',

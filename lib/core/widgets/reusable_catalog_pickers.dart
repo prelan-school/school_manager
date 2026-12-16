@@ -852,8 +852,248 @@ Future<List<String>?> showAssessmentMethodMultiSelectDialog(
   );
 }
 
-/// Opens a full registration & management modal for reusable Learning Resources
-/// and Assessment Methods (accessible from Schemes, Lesson Plans, and Setup).
+/// Dialog for registering or editing a reusable Core Competency, Core Value
+/// or PCI. Codes are fixed once registered so existing links stay valid.
+Future<String?> showCurriculumTagFormDialog(
+  BuildContext context,
+  WidgetRef ref,
+  CurriculumTagKind kind, {
+  CurriculumTagEntity? existing,
+}) async {
+  final codeCtrl = TextEditingController(text: existing?.code ?? '');
+  final nameCtrl = TextEditingController(text: existing?.name ?? '');
+  final descCtrl = TextEditingController(text: existing?.description ?? '');
+  final codeLocked = existing != null;
+  String? error;
+  UniqueConflict? serverConflict;
+  var isSubmitting = false;
+
+  String withPrefix(String raw) {
+    final normalized = normalizeCatalogCode(raw);
+    if (normalized.isEmpty) return '';
+    final prefix = '${kind.codePrefix}-';
+    return normalized.startsWith(prefix) ? normalized : '$prefix$normalized';
+  }
+
+  return showDialog<String>(
+    context: context,
+    builder: (dialogCtx) => StatefulBuilder(
+      builder: (ctx, setModalState) {
+        final p = ctx.schola;
+        final normalizedPreview = existing?.code ?? withPrefix(codeCtrl.text);
+        final liveConflict = UniquenessRegistry.checkCurriculumTag(
+          ref.read(schoolEcsProvider),
+          normalizedPreview,
+          ignoreId: existing?.id,
+        );
+        final activeConflict = serverConflict ?? liveConflict;
+        return AlertDialog(
+          title: Text(
+            existing == null
+                ? 'Register ${kind.label}'
+                : 'Edit ${kind.label} (${existing.code})',
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: codeCtrl,
+                    enabled: !codeLocked,
+                    onChanged: (_) => setModalState(() {
+                      serverConflict = null;
+                      error = null;
+                    }),
+                    decoration: InputDecoration(
+                      labelText:
+                          'Short Code * (e.g. ${kind.codePrefix}-XYZ)',
+                      helperText: codeLocked
+                          ? 'Codes stay fixed so schemes and diary entries keep their link.'
+                          : 'Saved as ${normalizedPreview.isEmpty ? '${kind.codePrefix}-…' : normalizedPreview}. Use it in spreadsheets.',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: InputDecoration(
+                      labelText: '${kind.label} Name *',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: descCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Description (optional)',
+                    ),
+                  ),
+                  if (activeConflict != null) ...[
+                    const SizedBox(height: 10),
+                    UniqueConflictBanner(conflict: activeConflict),
+                  ],
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: p.dangerSoftBg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: p.dangerBorder),
+                      ),
+                      child: Text(
+                        error!,
+                        style: TextStyle(
+                          color: p.danger,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed:
+                  isSubmitting ? null : () => Navigator.of(dialogCtx).pop(null),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: isSubmitting || liveConflict != null
+                  ? null
+                  : () async {
+                      final code = existing?.code ?? withPrefix(codeCtrl.text);
+                      final name = nameCtrl.text.trim();
+                      if (code.isEmpty || name.isEmpty) {
+                        setModalState(() {
+                          error = 'Enter both a short code and a name.';
+                        });
+                        return;
+                      }
+                      final conflictNow = UniquenessRegistry.checkCurriculumTag(
+                        ref.read(schoolEcsProvider),
+                        code,
+                        ignoreId: existing?.id,
+                      );
+                      if (conflictNow != null) {
+                        setModalState(() => serverConflict = conflictNow);
+                        return;
+                      }
+                      setModalState(() {
+                        isSubmitting = true;
+                        error = null;
+                        serverConflict = null;
+                      });
+                      final item = CurriculumTagEntity(
+                        id: existing?.id ??
+                            '${kind.codePrefix.toLowerCase()}_${slugifyFieldKey(code)}_${DateTime.now().millisecondsSinceEpoch % 10000}',
+                        kind: kind,
+                        code: code,
+                        name: name,
+                        description: descCtrl.text.trim(),
+                      );
+                      final savedConflict = await ref
+                          .read(schoolEcsProvider.notifier)
+                          .upsertCurriculumTag(item);
+                      if (savedConflict != null) {
+                        if (dialogCtx.mounted) {
+                          setModalState(() {
+                            isSubmitting = false;
+                            serverConflict = savedConflict;
+                          });
+                        }
+                        return;
+                      }
+                      if (dialogCtx.mounted) {
+                        Navigator.of(dialogCtx).pop(item.code);
+                      }
+                      if (context.mounted) {
+                        showActionSnackBar(
+                          context,
+                          kind: ActionFeedbackKind.success,
+                          message:
+                              'Saved ${kind.label.toLowerCase()} "${item.code}: ${item.name}".',
+                        );
+                      }
+                    },
+              child: Text(
+                isSubmitting
+                    ? 'Saving...'
+                    : (existing == null ? 'Register ${kind.label}' : 'Save Changes'),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+Future<List<String>?> showCurriculumTagMultiSelectDialog(
+  BuildContext context,
+  WidgetRef ref,
+  CurriculumTagKind kind, {
+  required List<String> initialSelected,
+  String? title,
+}) {
+  final pool = effectiveCurriculumTags(
+    ref.read(schoolEcsProvider).curriculumTags,
+    kind,
+  );
+  return showCatalogMultiSelectDialog(
+    context: context,
+    title: title ?? 'Select ${kind.pluralLabel}',
+    initialSelected: initialSelected,
+    registerLabel: 'New ${kind.label}',
+    options: [
+      for (final t in pool)
+        CatalogPickerOption(
+          code: t.code,
+          name: t.name,
+          subtitle: t.description,
+        ),
+    ],
+    onQuickRegister: () => showCurriculumTagFormDialog(context, ref, kind),
+  );
+}
+
+/// Dropdown items for a single-select tag field. Values are catalog codes and
+/// labels are names; an unknown legacy value is kept selectable so the
+/// dropdown never asserts on a value that is not in its items.
+List<DropdownMenuItem<String>> curriculumTagDropdownItems(
+  List<CurriculumTagEntity> catalog,
+  CurriculumTagKind kind,
+  String selected,
+) {
+  final pool = effectiveCurriculumTags(catalog, kind);
+  final items = <DropdownMenuItem<String>>[
+    for (final t in pool)
+      DropdownMenuItem<String>(
+        value: t.code,
+        child: Text(t.name, overflow: TextOverflow.ellipsis),
+      ),
+  ];
+  final sel = selected.trim();
+  if (sel.isNotEmpty && !pool.any((t) => t.code == sel)) {
+    items.insert(
+      0,
+      DropdownMenuItem<String>(
+        value: sel,
+        child: Text(sel, overflow: TextOverflow.ellipsis),
+      ),
+    );
+  }
+  return items;
+}
+
+/// Opens a full registration & management modal for reusable Learning Resources,
+/// Assessment Methods, Core Competencies, Core Values and PCIs (accessible from
+/// Schemes, Lesson Plans, and Setup).
 Future<void> showCatalogRegistryDialog(
   BuildContext context,
   WidgetRef ref, {
@@ -863,7 +1103,7 @@ Future<void> showCatalogRegistryDialog(
   return showDialog<void>(
     context: context,
     builder: (dialogCtx) => AlertDialog(
-      title: const Text('Reusable Learning Resources & Assessment Methods'),
+      title: const Text('Reusable School Content Codes'),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 740, maxHeight: 580),
         child: SingleChildScrollView(
@@ -884,7 +1124,7 @@ Future<void> showCatalogRegistryDialog(
   );
 }
 
-/// Embeddable two-tab registration widget used inside School Setup and modals.
+/// Embeddable five-tab registration widget used inside School Setup and modals.
 class ReusableCatalogRegistryView extends ConsumerStatefulWidget {
   const ReusableCatalogRegistryView({
     super.key,
@@ -994,9 +1234,22 @@ class _ReusableCatalogRegistryViewState
           m.description.toLowerCase().contains(q);
     }).toList();
 
+    final tagKind = _tab >= 2 ? CurriculumTagKind.values[_tab - 2] : null;
+    final tags = tagKind == null
+        ? const <CurriculumTagEntity>[]
+        : effectiveCurriculumTags(ecs.curriculumTags, tagKind);
+    final filteredTags = tags.where((t) {
+      if (q.isEmpty) return true;
+      return t.code.toLowerCase().contains(q) ||
+          t.name.toLowerCase().contains(q) ||
+          t.description.toLowerCase().contains(q);
+    }).toList();
+
     final codeSummary = _tab == 0
         ? resources.map((r) => r.code).join(', ')
-        : methods.map((m) => m.code).join(', ');
+        : _tab == 1
+            ? methods.map((m) => m.code).join(', ')
+            : tags.map((t) => t.code).join('; ');
 
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1023,19 +1276,43 @@ class _ReusableCatalogRegistryViewState
                   label: 'Assessment Methods (${methods.length})',
                   icon: Icons.fact_check_outlined,
                 ),
+                ScholaSegmentOption(
+                  value: 2,
+                  label:
+                      'Competencies (${curriculumTagsOfKind(ecs.curriculumTags, CurriculumTagKind.competency).length})',
+                  icon: Icons.psychology_outlined,
+                ),
+                ScholaSegmentOption(
+                  value: 3,
+                  label:
+                      'Core Values (${curriculumTagsOfKind(ecs.curriculumTags, CurriculumTagKind.coreValue).length})',
+                  icon: Icons.favorite_border,
+                ),
+                ScholaSegmentOption(
+                  value: 4,
+                  label:
+                      'PCIs (${curriculumTagsOfKind(ecs.curriculumTags, CurriculumTagKind.pci).length})',
+                  icon: Icons.public,
+                ),
               ],
             ),
             FilledButton.icon(
               onPressed: () {
                 if (_tab == 0) {
                   showLearningResourceFormDialog(context, ref);
-                } else {
+                } else if (_tab == 1) {
                   showAssessmentMethodFormDialog(context, ref);
+                } else if (tagKind != null) {
+                  showCurriculumTagFormDialog(context, ref, tagKind);
                 }
               },
               icon: const Icon(Icons.add, size: 16),
               label: Text(
-                _tab == 0 ? 'Register Resource' : 'Register Method',
+                _tab == 0
+                    ? 'Register Resource'
+                    : _tab == 1
+                        ? 'Register Method'
+                        : 'Register ${tagKind?.label ?? 'Tag'}',
               ),
             ),
           ],
@@ -1049,7 +1326,9 @@ class _ReusableCatalogRegistryViewState
             border: Border.all(color: p.primarySoftBorder),
           ),
           child: Text(
-            'Spreadsheet comma-separated codes: $codeSummary',
+            _tab < 2
+                ? 'Spreadsheet comma-separated codes: $codeSummary'
+                : 'Spreadsheet codes (separate several with ";"): $codeSummary',
             style: TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
@@ -1064,7 +1343,9 @@ class _ReusableCatalogRegistryViewState
           decoration: InputDecoration(
             labelText: _tab == 0
                 ? 'Search learning resources by code, name, or category'
-                : 'Search assessment methods by code or name',
+                : _tab == 1
+                    ? 'Search assessment methods by code or name'
+                    : 'Search ${tagKind?.pluralLabel.toLowerCase() ?? 'tags'} by code or name',
             prefixIcon: const Icon(Icons.search, size: 18),
             suffixIcon: _search.isNotEmpty
                 ? IconButton(
@@ -1181,7 +1462,7 @@ class _ReusableCatalogRegistryViewState
               ),
             );
           })
-        else
+        else if (_tab == 1)
           ...filteredMethods.map((m) {
             final usage = _countMethodUsage(
               m,
@@ -1265,6 +1546,111 @@ class _ReusableCatalogRegistryViewState
                             context,
                             kind: ActionFeedbackKind.info,
                             message: 'Removed assessment method "${m.code}".',
+                          );
+                        }
+                      },
+                      icon: Icon(
+                        Icons.delete_outline,
+                        size: 17,
+                        color: p.danger,
+                      ),
+                    ),
+                ],
+              ),
+            );
+          })
+        else
+          ...filteredTags.map((t) {
+            final usage = ecs.curriculumTagUsageCount(t);
+            final builtIn = isBuiltInCurriculumTagId(t.id);
+            return ScholaCard(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              color: p.surfaceSubtle,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            ScholaBadge(
+                              label: t.code,
+                              foreground: p.indigo,
+                              background: p.indigoSoftBg,
+                              borderColor: p.indigoSoftBorder,
+                            ),
+                            Text(
+                              t.name,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            if (builtIn)
+                              ScholaBadge(
+                                label: 'KICD built-in',
+                                foreground: p.textSecondary,
+                                background: p.surfaceMuted,
+                                borderColor: p.border,
+                              ),
+                            if (usage > 0)
+                              ScholaBadge(
+                                label: '$usage linked',
+                                foreground: p.success,
+                                background: p.successSoftBg,
+                                borderColor: p.successBorder,
+                              ),
+                          ],
+                        ),
+                        if (t.description.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            t.description,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: p.textMuted,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Edit ${t.kind.label}',
+                    onPressed: () => showCurriculumTagFormDialog(
+                      context,
+                      ref,
+                      t.kind,
+                      existing: t,
+                    ),
+                    icon: Icon(
+                      Icons.edit_outlined,
+                      size: 17,
+                      color: p.textSecondary,
+                    ),
+                  ),
+                  if (widget.allowDelete && !builtIn)
+                    IconButton(
+                      tooltip: 'Delete ${t.kind.label}',
+                      onPressed: () async {
+                        final refusal = await ref
+                            .read(schoolEcsProvider.notifier)
+                            .deleteCurriculumTag(t.id);
+                        if (context.mounted) {
+                          showActionSnackBar(
+                            context,
+                            kind: refusal == null
+                                ? ActionFeedbackKind.info
+                                : ActionFeedbackKind.warning,
+                            message:
+                                refusal ?? 'Removed ${t.kind.label.toLowerCase()} "${t.code}".',
                           );
                         }
                       },

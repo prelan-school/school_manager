@@ -216,8 +216,14 @@ class LearnerLongitudinalSystem {
           ? null
           : state.subjects.where((s) => s.id == d.subjectId).firstOrNull;
       final cbeTags = [
-        if (d.coreCompetency != null) d.coreCompetency!,
-        if (d.coreValue != null) 'Value: ${d.coreValue}',
+        if (d.coreCompetency != null)
+          formatCurriculumTagName(
+            d.coreCompetency,
+            state.curriculumTags,
+            CurriculumTagKind.competency,
+          ),
+        if (d.coreValue != null)
+          'Value: ${formatCurriculumTagName(d.coreValue, state.curriculumTags, CurriculumTagKind.coreValue)}',
         if (award != null && award.toString().trim().isNotEmpty) 'Award: $award',
       ].join(' · ');
       timeline.add(
@@ -431,9 +437,16 @@ class LearnerReportFormatter {
             : state.subjects.where((s) => s.id == d.subjectId).firstOrNull;
         final cbeMeta = [
           if (subj != null) subj.name,
-          if (d.coreCompetency != null) d.coreCompetency!,
-          if (d.coreValue != null) 'Value: ${d.coreValue}',
-          if (d.pciFocus != null) 'PCI: ${d.pciFocus}',
+          if (d.coreCompetency != null)
+            formatCurriculumTagName(
+              d.coreCompetency,
+              state.curriculumTags,
+              CurriculumTagKind.competency,
+            ),
+          if (d.coreValue != null)
+            'Value: ${formatCurriculumTagName(d.coreValue, state.curriculumTags, CurriculumTagKind.coreValue)}',
+          if (d.pciFocus != null)
+            'PCI: ${formatCurriculumTagName(d.pciFocus, state.curriculumTags, CurriculumTagKind.pci)}',
         ].join(' · ');
         buf.writeln(
           '- ${d.date}${cbeMeta.isNotEmpty ? ' [$cbeMeta]' : ''} | Homework: ${d.homeworkSummary}${d.cslActivity != null && d.cslActivity!.isNotEmpty ? ' | CSL/Home: ${d.cslActivity}' : ''}${d.teacherNote.isNotEmpty ? ' | Note: ${d.teacherNote}' : ''}',

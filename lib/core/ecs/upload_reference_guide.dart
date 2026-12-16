@@ -169,19 +169,22 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
       UploadColumnSpec(
         header: 'core_competencies',
         requiredInUpload: false,
-        acceptedValues: 'Multiple items separated by semicolon ";".',
+        acceptedValues:
+            'Registered Core Competency codes separated by semicolon ";" (e.g. CC-CTP;CC-COM). Full names are matched too. Codes are listed in the school content codes reference.',
         aliases: ['competencies'],
       ),
       UploadColumnSpec(
         header: 'core_values',
         requiredInUpload: false,
-        acceptedValues: 'Multiple items separated by semicolon ";".',
+        acceptedValues:
+            'Registered Core Value codes separated by semicolon ";" (e.g. CV-RSP;CV-INT). Full names are matched too. Codes are listed in the school content codes reference.',
         aliases: ['values'],
       ),
       UploadColumnSpec(
         header: 'pci_focus',
         requiredInUpload: false,
-        acceptedValues: 'Multiple PCIs separated by semicolon ";".',
+        acceptedValues:
+            'Registered PCI codes separated by semicolon ";" (e.g. PCI-FIN;PCI-ENV). Full names are matched too. Codes are listed in the school content codes reference.',
         aliases: ['pcis', 'pertinent_contemporary_issues'],
       ),
       UploadColumnSpec(
@@ -725,7 +728,7 @@ String buildUploadReferenceCodesCsv(
       cls?.name ?? sub.gradeLevel ?? '',
       subj?.code ?? '',
       strand?.code ?? '',
-      'Year ${state.activeAcademicYear} | ${strand?.term ?? 'Term 1'} | ${sub.weekLabel.isEmpty ? 'No week' : sub.weekLabel} | Target Lessons: ${sub.targetLessons} | Resources: ${sub.learningResources.join(', ')} | Methods: ${sub.assessmentMethods.join(', ')}',
+      'Year ${state.activeAcademicYear} | ${strand?.term ?? 'Term 1'} | ${sub.weekLabel.isEmpty ? 'No week' : sub.weekLabel} | Target Lessons: ${sub.targetLessons} | Resources: ${sub.learningResources.join(', ')} | Methods: ${sub.assessmentMethods.join(', ')} | Competencies: ${sub.coreCompetencies.join(';')} | Values: ${sub.coreValues.join(';')} | PCIs: ${sub.pciFocus.join(';')}',
       'Schemes (substrand_code), Lesson Plans (substrand_code), Assessments (substrand_code)',
     ]);
   }
@@ -785,6 +788,32 @@ String buildUploadReferenceCodesCsv(
       m.description,
       'Schemes (assessment_methods), Lesson Plans (assessment_methods) — comma-separated',
     ]);
+  }
+
+  // 5b. Core Competencies, Core Values & PCIs
+  const tagSectionNames = {
+    CurriculumTagKind.competency: 'CORE_COMPETENCY',
+    CurriculumTagKind.coreValue: 'CORE_VALUE',
+    CurriculumTagKind.pci: 'PCI_FOCUS',
+  };
+  const tagColumns = {
+    CurriculumTagKind.competency: 'core_competencies',
+    CurriculumTagKind.coreValue: 'core_values',
+    CurriculumTagKind.pci: 'pci_focus',
+  };
+  for (final kind in CurriculumTagKind.values) {
+    for (final t in effectiveCurriculumTags(state.curriculumTags, kind)) {
+      rows.add([
+        tagSectionNames[kind]!,
+        t.code,
+        t.name,
+        '',
+        '',
+        kind.label,
+        t.description,
+        'Schemes (${tagColumns[kind]}) — separate several with ";"',
+      ]);
+    }
   }
 
   // 6. Teachers
@@ -1234,6 +1263,9 @@ String buildUploadSupportGuideHtml(
     '<a class="nav-link" href="#sec-resources">Learning Resources</a>',
   );
   buf.writeln('<a class="nav-link" href="#sec-methods">Assessment Methods</a>');
+  buf.writeln(
+    '<a class="nav-link" href="#sec-tags">Competencies, Values &amp; PCIs</a>',
+  );
   buf.writeln('<a class="nav-link" href="#sec-teachers">Teachers</a>');
   buf.writeln('<a class="nav-link" href="#sec-learners">Enrolled Learners</a>');
   buf.writeln(
@@ -1417,10 +1449,42 @@ String buildUploadSupportGuideHtml(
   buf.writeln('</tbody></table></div>');
   buf.writeln('</section>');
 
+  // 5b. Core Competencies, Core Values & PCIs
+  buf.writeln('<section id="sec-tags" class="card">');
+  buf.writeln('<div class="card-header">');
+  buf.writeln('<h2>6. Core Competencies, Core Values &amp; PCI Codes</h2>');
+  buf.writeln(
+    '<span class="chip">${state.curriculumTags.length} Codes</span>',
+  );
+  buf.writeln('</div>');
+  buf.writeln(
+    '<p class="card-note">Enter registered codes separated by semicolons in <code>core_competencies</code>, <code>core_values</code> and <code>pci_focus</code> (for example: <code>CC-CTP;CC-COM</code>). Full names are also matched, and codes never change once registered.</p>',
+  );
+  for (final kind in CurriculumTagKind.values) {
+    final kindTags = effectiveCurriculumTags(state.curriculumTags, kind);
+    buf.writeln('<h3>${_htmlEscape(kind.pluralLabel)}</h3>');
+    buf.writeln('<div class="table-wrap"><table><thead><tr>');
+    buf.writeln(
+      '<th>${_htmlEscape(kind.label)} Code</th><th>Name</th><th>Description</th>',
+    );
+    buf.writeln('</tr></thead><tbody>');
+    for (final t in kindTags) {
+      buf.writeln('<tr class="filterable">');
+      buf.writeln(
+        '<td><button class="code-btn" type="button" onclick="copyCode(this)">${_htmlEscape(t.code)}</button></td>',
+      );
+      buf.writeln('<td>${_htmlEscape(t.name)}</td>');
+      buf.writeln('<td>${_htmlEscape(t.description)}</td>');
+      buf.writeln('</tr>');
+    }
+    buf.writeln('</tbody></table></div>');
+  }
+  buf.writeln('</section>');
+
   // 6. Teachers
   buf.writeln('<section id="sec-teachers" class="card">');
   buf.writeln('<div class="card-header">');
-  buf.writeln('<h2>6. Teachers &amp; Staff Reference</h2>');
+  buf.writeln('<h2>7. Teachers &amp; Staff Reference</h2>');
   buf.writeln('<span class="chip">${refData.teachers.length} Teachers</span>');
   buf.writeln('</div>');
   buf.writeln(
@@ -1451,7 +1515,7 @@ String buildUploadSupportGuideHtml(
   // 7. Enrolled Learners
   buf.writeln('<section id="sec-learners" class="card">');
   buf.writeln('<div class="card-header">');
-  buf.writeln('<h2>7. Enrolled Learners (Admission Numbers)</h2>');
+  buf.writeln('<h2>8. Enrolled Learners (Admission Numbers)</h2>');
   buf.writeln('<span class="chip">${refData.learners.length} Learners</span>');
   buf.writeln('</div>');
   buf.writeln(
@@ -1485,7 +1549,7 @@ String buildUploadSupportGuideHtml(
   // 8. Upload Field Specifications
   buf.writeln('<section id="sec-fields" class="card">');
   buf.writeln('<div class="card-header">');
-  buf.writeln('<h2>8. Spreadsheet Upload Field Specifications</h2>');
+  buf.writeln('<h2>9. Spreadsheet Upload Field Specifications</h2>');
   buf.writeln(
     '<span class="chip">${orderedTemplateSpecs.length} Templates</span>',
   );

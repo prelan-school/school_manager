@@ -284,6 +284,21 @@ abstract final class UniquenessRegistry {
     );
   }
 
+  static UniqueKeyLockSpec? curriculumTagSpec(CurriculumTagEntity tag) {
+    final norm = canonicalCompactKey(tag.code);
+    if (norm.isEmpty) return null;
+    final codeDisplay = normalizeCatalogCode(tag.code);
+    return UniqueKeyLockSpec(
+      keyId: _capKeyId('tag_code__$norm'),
+      entityType: 'curriculum_tag',
+      entityId: tag.id,
+      scopeKey: 'global',
+      normalizedValue: norm,
+      displayValue: codeDisplay.isEmpty ? tag.code.trim() : codeDisplay,
+      ownerLabel: '$codeDisplay: ${tag.name.trim()}',
+    );
+  }
+
   static UniqueKeyLockSpec? teacherEmailSpec(
     TeacherEntity teacher, {
     bool archived = false,
@@ -675,6 +690,30 @@ abstract final class UniquenessRegistry {
     return null;
   }
 
+  static UniqueConflict? checkCurriculumTag(
+    SchoolEcsState state,
+    String code, {
+    String? ignoreId,
+  }) {
+    final norm = canonicalCompactKey(code);
+    if (norm.isEmpty) return null;
+    for (final t in state.curriculumTags) {
+      if (t.id == ignoreId) continue;
+      if (canonicalCompactKey(t.code) == norm) {
+        return UniqueConflict(
+          keyId: _capKeyId('tag_code__$norm'),
+          entityType: 'curriculum_tag',
+          conflictingEntityId: t.id,
+          ownerLabel: '${t.code}: ${t.name}',
+          displayValue: t.code,
+          message:
+              '${t.kind.label} code "${normalizeCatalogCode(code)}" is already assigned to "${t.name}".',
+        );
+      }
+    }
+    return null;
+  }
+
   static UniqueConflict? checkTeacherEmail(
     SchoolEcsState state,
     String email, {
@@ -1048,6 +1087,9 @@ abstract final class UniquenessRegistry {
     }
     for (final m in state.assessmentMethods) {
       collect(assessmentMethodSpec(m));
+    }
+    for (final t in state.curriculumTags) {
+      collect(curriculumTagSpec(t));
     }
     for (final t in state.teachers) {
       collect(teacherEmailSpec(t));

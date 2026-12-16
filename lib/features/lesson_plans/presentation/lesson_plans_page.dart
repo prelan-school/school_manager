@@ -1628,7 +1628,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                   allowDelete: isAdmin,
                 ),
                 icon: const Icon(Icons.inventory_2_outlined, size: 16),
-                label: const Text('Resources & Methods'),
+                label: const Text('Content Codes'),
               ),
               OutlinedButton.icon(
                 onPressed: () => showDataEntryTemplatesDialog(

@@ -533,6 +533,21 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       state.assessmentMethods,
       existing?.assessmentMethods ?? const [],
     ).canonical;
+    var selectedCompetencies = canonicalizeCurriculumTagTokens(
+      state.curriculumTags,
+      CurriculumTagKind.competency,
+      existing?.coreCompetencies ?? const [],
+    ).canonical;
+    var selectedValues = canonicalizeCurriculumTagTokens(
+      state.curriculumTags,
+      CurriculumTagKind.coreValue,
+      existing?.coreValues ?? const [],
+    ).canonical;
+    var selectedPcis = canonicalizeCurriculumTagTokens(
+      state.curriculumTags,
+      CurriculumTagKind.pci,
+      existing?.pciFocus ?? const [],
+    ).canonical;
     final evidenceCtrl =
         TextEditingController(text: existing?.suggestedEvidence ?? '');
     final eeCtrl = TextEditingController(text: existing?.rubricFor('EE') ?? '');
@@ -834,6 +849,126 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                             () => selectedMethods = next,
                           ),
                         ),
+                        const SizedBox(height: 12),
+                        ReusableCatalogMultiSelect(
+                          label: 'Core Competencies (Reusable Catalog)',
+                          hint: 'Select core competencies',
+                          selectedTokens: selectedCompetencies,
+                          enabled: !isSubmitting,
+                          options: [
+                            for (final t in effectiveCurriculumTags(
+                              liveEcs.curriculumTags,
+                              CurriculumTagKind.competency,
+                            ))
+                              CatalogPickerOption(
+                                code: t.code,
+                                name: t.name,
+                                subtitle: t.description,
+                              ),
+                          ],
+                          resolveDisplayLabel: (token) =>
+                              formatCurriculumTagLabel(
+                            token,
+                            liveEcs.curriculumTags,
+                            CurriculumTagKind.competency,
+                          ),
+                          onOpenPicker: () =>
+                              showCurriculumTagMultiSelectDialog(
+                            ctx,
+                            ref,
+                            CurriculumTagKind.competency,
+                            initialSelected: selectedCompetencies,
+                            title: 'Select Substrand Core Competencies',
+                          ),
+                          onQuickRegister: () => showCurriculumTagFormDialog(
+                            ctx,
+                            ref,
+                            CurriculumTagKind.competency,
+                          ),
+                          onChanged: (next) => setDialogState(
+                            () => selectedCompetencies = next,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        ReusableCatalogMultiSelect(
+                          label: 'Core Values (Reusable Catalog)',
+                          hint: 'Select core values',
+                          selectedTokens: selectedValues,
+                          enabled: !isSubmitting,
+                          options: [
+                            for (final t in effectiveCurriculumTags(
+                              liveEcs.curriculumTags,
+                              CurriculumTagKind.coreValue,
+                            ))
+                              CatalogPickerOption(
+                                code: t.code,
+                                name: t.name,
+                                subtitle: t.description,
+                              ),
+                          ],
+                          resolveDisplayLabel: (token) =>
+                              formatCurriculumTagLabel(
+                            token,
+                            liveEcs.curriculumTags,
+                            CurriculumTagKind.coreValue,
+                          ),
+                          onOpenPicker: () =>
+                              showCurriculumTagMultiSelectDialog(
+                            ctx,
+                            ref,
+                            CurriculumTagKind.coreValue,
+                            initialSelected: selectedValues,
+                            title: 'Select Substrand Core Values',
+                          ),
+                          onQuickRegister: () => showCurriculumTagFormDialog(
+                            ctx,
+                            ref,
+                            CurriculumTagKind.coreValue,
+                          ),
+                          onChanged: (next) => setDialogState(
+                            () => selectedValues = next,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        ReusableCatalogMultiSelect(
+                          label: 'PCI Focus (Reusable Catalog)',
+                          hint: 'Select pertinent & contemporary issues',
+                          selectedTokens: selectedPcis,
+                          enabled: !isSubmitting,
+                          options: [
+                            for (final t in effectiveCurriculumTags(
+                              liveEcs.curriculumTags,
+                              CurriculumTagKind.pci,
+                            ))
+                              CatalogPickerOption(
+                                code: t.code,
+                                name: t.name,
+                                subtitle: t.description,
+                              ),
+                          ],
+                          resolveDisplayLabel: (token) =>
+                              formatCurriculumTagLabel(
+                            token,
+                            liveEcs.curriculumTags,
+                            CurriculumTagKind.pci,
+                          ),
+                          onOpenPicker: () =>
+                              showCurriculumTagMultiSelectDialog(
+                            ctx,
+                            ref,
+                            CurriculumTagKind.pci,
+                            initialSelected: selectedPcis,
+                            title: 'Select Substrand PCIs',
+                          ),
+                          onQuickRegister: () => showCurriculumTagFormDialog(
+                            ctx,
+                            ref,
+                            CurriculumTagKind.pci,
+                          ),
+                          onChanged: (next) => setDialogState(
+                            () => selectedPcis = next,
+                          ),
+                        ),
                         const SizedBox(height: 10),
                         ExpansionTile(
                           tilePadding: EdgeInsets.zero,
@@ -989,6 +1124,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                           splitMultiValueCell(kiqCtrl.text),
                                       learningResources: selectedResources,
                                       assessmentMethods: selectedMethods,
+                                      coreCompetencies: selectedCompetencies,
+                                      coreValues: selectedValues,
+                                      pciFocus: selectedPcis,
                                       suggestedEvidence:
                                           evidenceCtrl.text.trim(),
                                       rubrics: rubrics,
@@ -1010,6 +1148,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                           splitMultiValueCell(kiqCtrl.text),
                                       learningResources: selectedResources,
                                       assessmentMethods: selectedMethods,
+                                      coreCompetencies: selectedCompetencies,
+                                      coreValues: selectedValues,
+                                      pciFocus: selectedPcis,
                                       suggestedEvidence:
                                           evidenceCtrl.text.trim(),
                                       rubrics: rubrics,
@@ -1224,7 +1365,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                   allowDelete: role == PortalRole.admin,
                 ),
                 icon: const Icon(Icons.inventory_2_outlined, size: 16),
-                label: const Text('Resources & Methods'),
+                label: const Text('Content Codes'),
               ),
               OutlinedButton.icon(
                 onPressed: () => showDataEntryTemplatesDialog(
@@ -1618,6 +1759,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                             ],
                                           ),
                                           if (sub.coreCompetencies.isNotEmpty ||
+                                              sub.coreValues.isNotEmpty ||
+                                              sub.pciFocus.isNotEmpty ||
                                               sub.learningResources
                                                   .isNotEmpty ||
                                               sub.assessmentMethods
@@ -1634,11 +1777,46 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                                     in sub.coreCompetencies
                                                         .take(3))
                                                   ScholaBadge(
-                                                    label: comp,
+                                                    label:
+                                                        formatCurriculumTagName(
+                                                      comp,
+                                                      ecs.curriculumTags,
+                                                      CurriculumTagKind
+                                                          .competency,
+                                                    ),
                                                     foreground: p.primary,
                                                     background: p.primarySoftBg,
                                                     borderColor:
                                                         p.primarySoftBorder,
+                                                  ),
+                                                for (final val
+                                                    in sub.coreValues.take(3))
+                                                  ScholaBadge(
+                                                    label:
+                                                        formatCurriculumTagName(
+                                                      val,
+                                                      ecs.curriculumTags,
+                                                      CurriculumTagKind
+                                                          .coreValue,
+                                                    ),
+                                                    foreground: p.success,
+                                                    background: p.successSoftBg,
+                                                    borderColor:
+                                                        p.successBorder,
+                                                  ),
+                                                for (final pci
+                                                    in sub.pciFocus.take(2))
+                                                  ScholaBadge(
+                                                    label:
+                                                        formatCurriculumTagName(
+                                                      pci,
+                                                      ecs.curriculumTags,
+                                                      CurriculumTagKind.pci,
+                                                    ),
+                                                    foreground: p.warning,
+                                                    background: p.warningSoftBg,
+                                                    borderColor:
+                                                        p.warningBorder,
                                                   ),
                                                 for (final res
                                                     in sub.learningResources)

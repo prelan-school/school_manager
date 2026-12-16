@@ -6,6 +6,7 @@ import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../../core/widgets/unique_conflict_banner.dart';
 import '../domain/cbe_curriculum_reference.dart';
 import '../domain/diary_entry.dart';
@@ -39,9 +40,19 @@ Future<void> showDiaryEntryDialog({
       state.subjects.isNotEmpty ? state.subjects.first.id : null;
   String? selectedStrandId;
   String? selectedSubstrandId;
-  var selectedCompetency = CbeCurriculumReference.coreCompetencies.first;
-  var selectedValue = CbeCurriculumReference.coreValues[1]; // Responsibility
-  var selectedPci = CbeCurriculumReference.pertinentContemporaryIssues.first;
+  var selectedCompetency = defaultCurriculumTagCode(
+    state.curriculumTags,
+    CurriculumTagKind.competency,
+  );
+  var selectedValue = defaultCurriculumTagCode(
+    state.curriculumTags,
+    CurriculumTagKind.coreValue,
+    preferCode: 'CV-RSP',
+  );
+  var selectedPci = defaultCurriculumTagCode(
+    state.curriculumTags,
+    CurriculumTagKind.pci,
+  );
 
   final yearStrands = state.activeYearStrands;
   final yearSubstrands = state.activeYearSubstrands;
@@ -144,9 +155,21 @@ Future<void> showDiaryEntryDialog({
                                     .firstOrNull
                                     ?.id;
                           }
-                          selectedCompetency = tpl.coreCompetency;
-                          selectedValue = tpl.coreValue;
-                          selectedPci = tpl.pciFocus;
+                          selectedCompetency = curriculumTagCodeFor(
+                            state.curriculumTags,
+                            CurriculumTagKind.competency,
+                            tpl.coreCompetency,
+                          );
+                          selectedValue = curriculumTagCodeFor(
+                            state.curriculumTags,
+                            CurriculumTagKind.coreValue,
+                            tpl.coreValue,
+                          );
+                          selectedPci = curriculumTagCodeFor(
+                            state.curriculumTags,
+                            CurriculumTagKind.pci,
+                            tpl.pciFocus,
+                          );
                           hwCtrl.text = tpl.homeworkSummary;
                           cslCtrl.text = tpl.cslActivity;
                           noteCtrl.text = tpl.teacherNote;
@@ -319,14 +342,11 @@ Future<void> showDiaryEntryDialog({
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
-                      items: CbeCurriculumReference.coreCompetencies
-                          .map(
-                            (c) => DropdownMenuItem(
-                              value: c,
-                              child: Text(c, overflow: TextOverflow.ellipsis),
-                            ),
-                          )
-                          .toList(),
+                      items: curriculumTagDropdownItems(
+                        state.curriculumTags,
+                        CurriculumTagKind.competency,
+                        selectedCompetency,
+                      ),
                       onChanged: (v) {
                         if (v != null) {
                           setState(() => selectedCompetency = v);
@@ -346,14 +366,11 @@ Future<void> showDiaryEntryDialog({
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
-                            items: CbeCurriculumReference.coreValues
-                                .map(
-                                  (v) => DropdownMenuItem(
-                                    value: v,
-                                    child: Text(v, overflow: TextOverflow.ellipsis),
-                                  ),
-                                )
-                                .toList(),
+                            items: curriculumTagDropdownItems(
+                        state.curriculumTags,
+                        CurriculumTagKind.coreValue,
+                        selectedValue,
+                      ),
                             onChanged: (v) {
                               if (v != null) {
                                 setState(() => selectedValue = v);
@@ -372,14 +389,11 @@ Future<void> showDiaryEntryDialog({
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
-                            items: CbeCurriculumReference.pertinentContemporaryIssues
-                                .map(
-                                  (p) => DropdownMenuItem(
-                                    value: p,
-                                    child: Text(p, overflow: TextOverflow.ellipsis),
-                                  ),
-                                )
-                                .toList(),
+                            items: curriculumTagDropdownItems(
+                        state.curriculumTags,
+                        CurriculumTagKind.pci,
+                        selectedPci,
+                      ),
                             onChanged: (v) {
                               if (v != null) {
                                 setState(() => selectedPci = v);
@@ -770,9 +784,19 @@ Future<void> showBroadcastDiaryDialog({
       state.subjects.isNotEmpty ? state.subjects.first.id : null;
   String? selectedStrandId;
   String? selectedSubstrandId;
-  var selectedCompetency = CbeCurriculumReference.coreCompetencies.first;
-  var selectedValue = CbeCurriculumReference.coreValues[1];
-  var selectedPci = CbeCurriculumReference.pertinentContemporaryIssues.first;
+  var selectedCompetency = defaultCurriculumTagCode(
+    state.curriculumTags,
+    CurriculumTagKind.competency,
+  );
+  var selectedValue = defaultCurriculumTagCode(
+    state.curriculumTags,
+    CurriculumTagKind.coreValue,
+    preferCode: 'CV-RSP',
+  );
+  var selectedPci = defaultCurriculumTagCode(
+    state.curriculumTags,
+    CurriculumTagKind.pci,
+  );
 
   final yearStrands = state.activeYearStrands;
   final yearSubstrands = state.activeYearSubstrands;
@@ -882,9 +906,21 @@ Future<void> showBroadcastDiaryDialog({
                                     .firstOrNull
                                     ?.id;
                           }
-                          selectedCompetency = tpl.coreCompetency;
-                          selectedValue = tpl.coreValue;
-                          selectedPci = tpl.pciFocus;
+                          selectedCompetency = curriculumTagCodeFor(
+                            state.curriculumTags,
+                            CurriculumTagKind.competency,
+                            tpl.coreCompetency,
+                          );
+                          selectedValue = curriculumTagCodeFor(
+                            state.curriculumTags,
+                            CurriculumTagKind.coreValue,
+                            tpl.coreValue,
+                          );
+                          selectedPci = curriculumTagCodeFor(
+                            state.curriculumTags,
+                            CurriculumTagKind.pci,
+                            tpl.pciFocus,
+                          );
                           hwCtrl.text = tpl.homeworkSummary;
                           cslCtrl.text = tpl.cslActivity;
                           noteCtrl.text = tpl.teacherNote;
@@ -1059,14 +1095,11 @@ Future<void> showBroadcastDiaryDialog({
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
-                      items: CbeCurriculumReference.coreCompetencies
-                          .map(
-                            (c) => DropdownMenuItem(
-                              value: c,
-                              child: Text(c, overflow: TextOverflow.ellipsis),
-                            ),
-                          )
-                          .toList(),
+                      items: curriculumTagDropdownItems(
+                        state.curriculumTags,
+                        CurriculumTagKind.competency,
+                        selectedCompetency,
+                      ),
                       onChanged: (v) {
                         if (v != null) {
                           setState(() => selectedCompetency = v);
@@ -1086,14 +1119,11 @@ Future<void> showBroadcastDiaryDialog({
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
-                            items: CbeCurriculumReference.coreValues
-                                .map(
-                                  (v) => DropdownMenuItem(
-                                    value: v,
-                                    child: Text(v, overflow: TextOverflow.ellipsis),
-                                  ),
-                                )
-                                .toList(),
+                            items: curriculumTagDropdownItems(
+                        state.curriculumTags,
+                        CurriculumTagKind.coreValue,
+                        selectedValue,
+                      ),
                             onChanged: (v) {
                               if (v != null) {
                                 setState(() => selectedValue = v);
@@ -1112,14 +1142,11 @@ Future<void> showBroadcastDiaryDialog({
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
-                            items: CbeCurriculumReference.pertinentContemporaryIssues
-                                .map(
-                                  (p) => DropdownMenuItem(
-                                    value: p,
-                                    child: Text(p, overflow: TextOverflow.ellipsis),
-                                  ),
-                                )
-                                .toList(),
+                            items: curriculumTagDropdownItems(
+                        state.curriculumTags,
+                        CurriculumTagKind.pci,
+                        selectedPci,
+                      ),
                             onChanged: (v) {
                               if (v != null) {
                                 setState(() => selectedPci = v);

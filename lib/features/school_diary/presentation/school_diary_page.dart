@@ -85,7 +85,12 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
         return false;
       }
       if (_selectedCompetency != 'all' &&
-          entry.coreCompetency != _selectedCompetency) {
+          curriculumTagCodeFor(
+                ecs.curriculumTags,
+                CurriculumTagKind.competency,
+                entry.coreCompetency,
+              ) !=
+              _selectedCompetency) {
         return false;
       }
       if (_ackFilter == 'pending' && entry.parentAcknowledged) {
@@ -194,11 +199,14 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                     labelText: 'KICD Core Competency',
                   ),
                   items: [
-                    const DropdownMenuItem(value: 'all', child: Text('All 7 Competencies')),
-                    ...CbeCurriculumReference.coreCompetencies.map(
+                    const DropdownMenuItem(value: 'all', child: Text('All Competencies')),
+                    ...effectiveCurriculumTags(
+                      ecs.curriculumTags,
+                      CurriculumTagKind.competency,
+                    ).map(
                       (c) => DropdownMenuItem(
-                        value: c,
-                        child: Text(c, overflow: TextOverflow.ellipsis),
+                        value: c.code,
+                        child: Text(c.name, overflow: TextOverflow.ellipsis),
                       ),
                     ),
                   ],
@@ -393,7 +401,8 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                       if (entry.coreCompetency != null &&
                           entry.coreCompetency!.isNotEmpty)
                         ScholaBadge(
-                          label: 'Competency: ${entry.coreCompetency}',
+                          label:
+                              'Competency: ${formatCurriculumTagName(entry.coreCompetency, ecs.curriculumTags, CurriculumTagKind.competency)}',
                           background: p.indigoSoftBg,
                           foreground: p.indigo,
                           borderColor: p.indigoSoftBorder,
@@ -401,14 +410,16 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                       if (entry.coreValue != null &&
                           entry.coreValue!.isNotEmpty)
                         ScholaBadge(
-                          label: 'Value: ${entry.coreValue}',
+                          label:
+                              'Value: ${formatCurriculumTagName(entry.coreValue, ecs.curriculumTags, CurriculumTagKind.coreValue)}',
                           background: p.successSoftBg,
                           foreground: p.success,
                           borderColor: p.successBorder,
                         ),
                       if (entry.pciFocus != null && entry.pciFocus!.isNotEmpty)
                         ScholaBadge(
-                          label: 'PCI: ${entry.pciFocus}',
+                          label:
+                              'PCI: ${formatCurriculumTagName(entry.pciFocus, ecs.curriculumTags, CurriculumTagKind.pci)}',
                           background: p.warningSoftBg,
                           foreground: p.warning,
                           borderColor: p.warningBorder,
@@ -616,6 +627,11 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
       context: context,
       builder: (ctx) {
         final dp = ctx.schola;
+        final tags = ref.read(schoolEcsProvider).curriculumTags;
+        String tagNames(CurriculumTagKind kind) => effectiveCurriculumTags(
+              tags,
+              kind,
+            ).map((t) => t.name).join(' · ');
         return AlertDialog(
           title: const Text('KICD BECF Competency-Based Education Guide'),
           content: ConstrainedBox(
@@ -630,7 +646,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    '7 Core Competencies',
+                    'Core Competencies',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -639,12 +655,12 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    CbeCurriculumReference.coreCompetencies.join(' · '),
+                    tagNames(CurriculumTagKind.competency),
                     style: TextStyle(fontSize: 12, color: dp.textSecondary),
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    '11 Core Values',
+                    'Core Values',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -653,7 +669,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    CbeCurriculumReference.coreValues.join(' · '),
+                    tagNames(CurriculumTagKind.coreValue),
                     style: TextStyle(fontSize: 12, color: dp.textSecondary),
                   ),
                   const SizedBox(height: 12),
@@ -667,7 +683,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    CbeCurriculumReference.pertinentContemporaryIssues.join(' · '),
+                    tagNames(CurriculumTagKind.pci),
                     style: TextStyle(fontSize: 12, color: dp.textSecondary),
                   ),
                   const SizedBox(height: 12),

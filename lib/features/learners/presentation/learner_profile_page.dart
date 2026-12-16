@@ -1907,11 +1907,11 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                               [
                                 if (subj != null) subj.name,
                                 if (d.coreCompetency?.isNotEmpty ?? false)
-                                  'Competency: ${d.coreCompetency}',
+                                  'Competency: ${formatCurriculumTagName(d.coreCompetency, ecs.curriculumTags, CurriculumTagKind.competency)}',
                                 if (d.coreValue?.isNotEmpty ?? false)
-                                  'Value: ${d.coreValue}',
+                                  'Value: ${formatCurriculumTagName(d.coreValue, ecs.curriculumTags, CurriculumTagKind.coreValue)}',
                                 if (d.pciFocus?.isNotEmpty ?? false)
-                                  'PCI: ${d.pciFocus}',
+                                  'PCI: ${formatCurriculumTagName(d.pciFocus, ecs.curriculumTags, CurriculumTagKind.pci)}',
                               ].join(' · '),
                               style: TextStyle(
                                 fontSize: 11,

@@ -35,6 +35,7 @@ class SchoolEcsState {
     this.locations = const [],
     this.learningResources = const [],
     this.assessmentMethods = const [],
+    this.curriculumTags = const [],
     this.auditLogs = const [],
     this.archivedSubjects = const [],
     this.archivedClassrooms = const [],
@@ -72,6 +73,7 @@ class SchoolEcsState {
   final List<LocationEntity> locations;
   final List<LearningResourceEntity> learningResources;
   final List<AssessmentMethodEntity> assessmentMethods;
+  final List<CurriculumTagEntity> curriculumTags;
   final List<AuditLogEntry> auditLogs;
   final List<ArchivedRecord<SubjectEntity>> archivedSubjects;
   final List<ArchivedRecord<ClassroomEntity>> archivedClassrooms;
@@ -454,6 +456,35 @@ class SchoolEcsState {
   bool isScopeLoading(String scope) => loadingScopes.contains(scope);
   bool get hasAnyLoadingScope => loadingScopes.isNotEmpty;
 
+  /// Number of scheme substrands and diary entries that reference [tag]
+  /// (by code, id or legacy name).
+  int curriculumTagUsageCount(CurriculumTagEntity tag) {
+    bool matches(String? raw) {
+      if (raw == null || raw.trim().isEmpty) return false;
+      return findCurriculumTagByToken(curriculumTags, tag.kind, raw)?.id ==
+          tag.id;
+    }
+
+    var count = 0;
+    for (final s in substrands) {
+      final list = switch (tag.kind) {
+        CurriculumTagKind.competency => s.coreCompetencies,
+        CurriculumTagKind.coreValue => s.coreValues,
+        CurriculumTagKind.pci => s.pciFocus,
+      };
+      if (list.any(matches)) count++;
+    }
+    for (final d in diaryEntries) {
+      final raw = switch (tag.kind) {
+        CurriculumTagKind.competency => d.coreCompetency,
+        CurriculumTagKind.coreValue => d.coreValue,
+        CurriculumTagKind.pci => d.pciFocus,
+      };
+      if (matches(raw)) count++;
+    }
+    return count;
+  }
+
   SchoolEcsState copyWith({
     List<SubjectEntity>? subjects,
     List<ClassroomEntity>? classrooms,
@@ -476,6 +507,7 @@ class SchoolEcsState {
     List<LocationEntity>? locations,
     List<LearningResourceEntity>? learningResources,
     List<AssessmentMethodEntity>? assessmentMethods,
+    List<CurriculumTagEntity>? curriculumTags,
     List<AuditLogEntry>? auditLogs,
     List<ArchivedRecord<SubjectEntity>>? archivedSubjects,
     List<ArchivedRecord<ClassroomEntity>>? archivedClassrooms,
@@ -514,6 +546,7 @@ class SchoolEcsState {
       locations: locations ?? this.locations,
       learningResources: learningResources ?? this.learningResources,
       assessmentMethods: assessmentMethods ?? this.assessmentMethods,
+      curriculumTags: curriculumTags ?? this.curriculumTags,
       auditLogs: auditLogs ?? this.auditLogs,
       archivedSubjects: archivedSubjects ?? this.archivedSubjects,
       archivedClassrooms: archivedClassrooms ?? this.archivedClassrooms,
@@ -553,6 +586,7 @@ const emptySchoolEcsState = SchoolEcsState(
   locations: [],
   learningResources: [],
   assessmentMethods: [],
+  curriculumTags: [],
   auditLogs: [],
   isLiveSynced: false,
   isLoading: false,
@@ -566,6 +600,7 @@ final initialSchoolEcsState = SchoolEcsState(
   activeAcademicYear: '2026',
   learningResources: defaultLearningResources,
   assessmentMethods: defaultAssessmentMethods,
+  curriculumTags: defaultCurriculumTags,
   subjects: const [
     SubjectEntity(id: 'sub_math', code: 'MATH', name: 'Mathematics'),
     SubjectEntity(id: 'sub_sci', code: 'SCI', name: 'Integrated Science'),
@@ -1011,9 +1046,9 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_math',
       strandId: 'str_m1',
       substrandId: 'sub_m1_1',
-      coreCompetency: 'Communication & Collaboration',
-      coreValue: 'Responsibility',
-      pciFocus: 'Financial Literacy',
+      coreCompetency: 'CC-COM',
+      coreValue: 'CV-RSP',
+      pciFocus: 'PCI-FIN',
       homeworkSummary: 'Complete Fraction Equivalence worksheet Q1-Q8 in workbook.',
       cslActivity: 'Compare two household shopping receipts into tenths and whole units with guardian.',
       teacherNote: 'Zuri led her table group during the decimal number-line activity.',
@@ -1036,9 +1071,9 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_eng',
       strandId: 'str_e1',
       substrandId: 'sub_e1_1',
-      coreCompetency: 'Critical Thinking & Problem Solving',
-      coreValue: 'Integrity',
-      pciFocus: 'Life Skills & Values Education',
+      coreCompetency: 'CC-CTP',
+      coreValue: 'CV-INT',
+      pciFocus: 'PCI-LSV',
       homeworkSummary: 'Draft two evidence sentences from Chapter 4.',
       cslActivity: 'Read aloud one civic story and discuss honest choices with a family member.',
       teacherNote: 'Needs reminder to underline supporting quotes before writing.',
@@ -1059,9 +1094,9 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_sci',
       strandId: 'str_s1',
       substrandId: 'sub_s1_1',
-      coreCompetency: 'Imagination & Creativity',
-      coreValue: 'Care',
-      pciFocus: 'Environmental Conservation',
+      coreCompetency: 'CC-IMC',
+      coreValue: 'CV-CAR',
+      pciFocus: 'PCI-ENV',
       homeworkSummary: 'Sketch three green leaves from the compound and label the midrib and veins.',
       cslActivity: 'Help water or tidy one home garden plant and observe sunlight direction.',
       teacherNote: 'Nadia carefully observed leaf starch test color changes in Lab 1.',
@@ -1082,9 +1117,9 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_eng',
       strandId: 'str_e2',
       substrandId: 'sub_e2_1',
-      coreCompetency: 'Citizenship',
-      coreValue: 'Patriotism',
-      pciFocus: 'Health, Hygiene & Nutrition',
+      coreCompetency: 'CC-CIT',
+      coreValue: 'CV-PAT',
+      pciFocus: 'PCI-HHN',
       homeworkSummary: 'Synthesize two primary source quotes comparing clean-water community projects.',
       cslActivity: 'Lead a 5-minute family check on clean drinking water storage and handwashing.',
       teacherNote: 'Maya delivered a persuasive peer summary citing two textual sources.',
@@ -1107,9 +1142,9 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_math',
       strandId: 'str_m1',
       substrandId: 'sub_m1_1',
-      coreCompetency: 'Learning to Learn',
-      coreValue: 'Excellence',
-      pciFocus: 'Financial Literacy',
+      coreCompetency: 'CC-L2L',
+      coreValue: 'CV-EXC',
+      pciFocus: 'PCI-FIN',
       homeworkSummary: 'Complete Term 1 diagnostic fraction puzzle.',
       cslActivity: 'Practice measuring 1/2 and 1/4 cups during evening kitchen preparation.',
       teacherNote: 'Settled quickly into Grade 5A numeracy routines.',
