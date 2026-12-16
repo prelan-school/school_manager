@@ -13,7 +13,6 @@ import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
 import '../../../features/assessment_books/domain/assessment_entry.dart';
 import '../../../features/auth/data/firebase_auth_repository.dart';
-import '../../../features/auth/domain/auth_user.dart';
 import '../../../features/class_register/domain/attendance_record.dart';
 import '../../../features/learners/domain/learner.dart';
 import '../../../features/learners/domain/learner_longitudinal_system.dart';
@@ -68,10 +67,12 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     final visibleSubjects = scope.visibleSubjects(ecsState);
     final visibleLearners = scope.visibleLearners(ecsState.activeLearners);
 
-    final totalLearners =
-        isTeacher ? visibleLearners.length : ecsState.activeLearners.length;
-    final totalClassrooms =
-        isTeacher ? visibleClassrooms.length : ecsState.classrooms.length;
+    final totalLearners = isTeacher
+        ? visibleLearners.length
+        : ecsState.activeLearners.length;
+    final totalClassrooms = isTeacher
+        ? visibleClassrooms.length
+        : ecsState.classrooms.length;
     final totalTeachers = ecsState.teachers.length;
     final totalEvents = visibleEventsForPortal(
       events: ecsState.activeYearSchoolEvents,
@@ -129,9 +130,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
         : ((presentCount / yearAttendance.length) * 100).round();
 
     final yearPlans = isTeacher
-        ? ecsState.activeYearLessonPlans
-              .where(scope.canViewLessonPlan)
-              .toList()
+        ? ecsState.activeYearLessonPlans.where(scope.canViewLessonPlan).toList()
         : ecsState.activeYearLessonPlans;
     final taughtCount = yearPlans
         .where((l) => l.status == LessonStatus.taught)
@@ -263,10 +262,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                           : (isTeacher
                                 ? 'Your scheduled periods, registers to complete, and lesson plans ready to teach.'
                                 : 'Unresolved school tasks, daily attendance health, upcoming events, and curriculum pacing.'),
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        color: p.textSecondary,
-                      ),
+                      style: TextStyle(fontSize: 13.5, color: p.textSecondary),
                     ),
                   ],
                 ),
@@ -289,8 +285,8 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                       label: const Text('Data Templates'),
                     ),
                     FilledButton.icon(
-                      onPressed: isBusy ||
-                              (isTeacher && visibleClassrooms.isEmpty)
+                      onPressed:
+                          isBusy || (isTeacher && visibleClassrooms.isEmpty)
                           ? null
                           : () => showDayEventsCrudDialog(
                               context: context,
@@ -845,12 +841,13 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     }
     final teacher = scope.teacher;
     final teacherId = scope.resolvedTeacherId ?? '';
-    final daySlots = scope.timetableSlots
-        .where(
-          (s) => s.day.toLowerCase() == _teacherDayFilter.toLowerCase(),
-        )
-        .toList()
-      ..sort((a, b) => a.period.compareTo(b.period));
+    final daySlots =
+        scope.timetableSlots
+            .where(
+              (s) => s.day.toLowerCase() == _teacherDayFilter.toLowerCase(),
+            )
+            .toList()
+          ..sort((a, b) => a.period.compareTo(b.period));
     final pendingPlans = ecsState.activeYearLessonPlans
         .where(
           (lp) =>
