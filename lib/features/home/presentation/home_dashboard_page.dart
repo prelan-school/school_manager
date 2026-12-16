@@ -13,12 +13,17 @@ import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
 import '../../../features/assessment_books/domain/assessment_entry.dart';
 import '../../../features/auth/data/firebase_auth_repository.dart';
+import '../../../features/auth/domain/auth_user.dart';
 import '../../../features/class_register/domain/attendance_record.dart';
 import '../../../features/learners/domain/learner.dart';
 import '../../../features/learners/domain/learner_longitudinal_system.dart';
 import '../../../features/lesson_plans/domain/lesson_plan.dart';
 import '../domain/school_event.dart';
 import 'school_calendar_card.dart';
+
+enum AdminDashboardTab { overview, insightsHealth, tools }
+
+enum TeacherDashboardTab { workspace, healthTools }
 
 class HomeDashboardPage extends ConsumerStatefulWidget {
   const HomeDashboardPage({super.key});
@@ -32,6 +37,8 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
   DateTime selectedCalendarDate = DateTime.now();
   String _teacherDayFilter = 'Wed';
   bool _checklistExpanded = false;
+  AdminDashboardTab _adminTab = AdminDashboardTab.overview;
+  TeacherDashboardTab _teacherTab = TeacherDashboardTab.workspace;
 
   String tr(String en) => translate(ref.read(langProvider), en);
 
@@ -135,9 +142,22 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     final taughtCount = yearPlans
         .where((l) => l.status == LessonStatus.taught)
         .length;
+    final pendingPlanCount = yearPlans.length - taughtCount;
     final lessonCompletionRate = yearPlans.isEmpty
         ? 0
         : ((taughtCount / yearPlans.length) * 100).round();
+
+    final unsignedDiaryCount = ecsState.activeYearDiaryEntries
+        .where((d) => !d.parentAcknowledged)
+        .length;
+    final adminAttentionCount = unsignedDiaryCount + pendingPlanCount;
+    final teacherTodayPeriodCount = isTeacher
+        ? scope.timetableSlots
+              .where(
+                (s) => s.day.toLowerCase() == _teacherDayFilter.toLowerCase(),
+              )
+              .length
+        : 0;
 
     // Mastery distribution
     var exceeding = 0;
@@ -435,177 +455,483 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           p: p,
         ),
 
-        // 3. Core Workspace: Live Calendar Spotlight + Role-Specific Priority Panel
+        // 3. Role-Scoped Workspace Navigation & Content
         const SizedBox(height: 18),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final calendarCard = SchoolCalendarCard(
+        if (isParent)
+          _buildCalendarPrioritySplit(
+            calendarCard: SchoolCalendarCard(
               role: role,
               user: user,
               selectedDate: selectedCalendarDate,
               onDateSelected: (dt) => setState(() => selectedCalendarDate = dt),
               isBusy: isBusy,
               onRunLocked: runLockedAction,
+            ),
+            priorityPanel: _buildParentChildrenSection(
+              context,
+              ecsState,
+              linkedChildren,
+              false,
+              p,
+            ),
+            isParent: true,
+          )
+        else ...[
+          _buildDashboardTabToolbar(
+            isAdmin: isAdmin,
+            adminAttentionCount: adminAttentionCount,
+            avgCoverage: avgCoverage,
+            attendanceRate: attendanceRate,
+            teacherTodayPeriodCount: teacherTodayPeriodCount,
+            teacherPendingPlansCount: pendingPlanCount,
+            p: p,
+          ),
+          const SizedBox(height: 16),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: isAdmin
+                ? KeyedSubtree(
+                    key: ValueKey('admin_${_adminTab.name}'),
+                    child: _buildAdminTabBody(
+                      context: context,
+                      role: role,
+                      user: user,
+                      ecsState: ecsState,
+                      width: width,
+                      exceeding: exceeding,
+                      meeting: meeting,
+                      approaching: approaching,
+                      developing: developing,
+                      avgCoverage: avgCoverage,
+                      attendanceRate: attendanceRate,
+                      lessonCompletionRate: lessonCompletionRate,
+                      p: p,
+                    ),
+                  )
+                : KeyedSubtree(
+                    key: ValueKey('teacher_${_teacherTab.name}'),
+                    child: _buildTeacherTabBody(
+                      context: context,
+                      role: role,
+                      user: user,
+                      ecsState: ecsState,
+                      scope: scope,
+                      width: width,
+                      exceeding: exceeding,
+                      meeting: meeting,
+                      approaching: approaching,
+                      developing: developing,
+                      avgCoverage: avgCoverage,
+                      attendanceRate: attendanceRate,
+                      lessonCompletionRate: lessonCompletionRate,
+                      p: p,
+                    ),
+                  ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildDashboardTabToolbar({
+    required bool isAdmin,
+    required int adminAttentionCount,
+    required int avgCoverage,
+    required int attendanceRate,
+    required int teacherTodayPeriodCount,
+    required int teacherPendingPlansCount,
+    required ScholaPalette p,
+  }) {
+    final summaryText = isAdmin
+        ? '$adminAttentionCount attention ${adminAttentionCount == 1 ? 'item' : 'items'} · $avgCoverage% coverage · $attendanceRate% attendance'
+        : '$teacherTodayPeriodCount periods ($_teacherDayFilter) · $teacherPendingPlansCount pending ${teacherPendingPlansCount == 1 ? 'lesson' : 'lessons'} · $avgCoverage% coverage';
+
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 10,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: isAdmin
+              ? ScholaSegmentedSwitch<AdminDashboardTab>(
+                  selected: _adminTab,
+                  onChanged: (tab) => setState(() => _adminTab = tab),
+                  options: const [
+                    ScholaSegmentOption(
+                      value: AdminDashboardTab.overview,
+                      label: 'Overview',
+                      icon: Icons.dashboard_outlined,
+                    ),
+                    ScholaSegmentOption(
+                      value: AdminDashboardTab.insightsHealth,
+                      label: 'Insights & Health',
+                      icon: Icons.insights_outlined,
+                    ),
+                    ScholaSegmentOption(
+                      value: AdminDashboardTab.tools,
+                      label: 'Tools (11)',
+                      icon: Icons.apps_outlined,
+                    ),
+                  ],
+                )
+              : ScholaSegmentedSwitch<TeacherDashboardTab>(
+                  selected: _teacherTab,
+                  onChanged: (tab) => setState(() => _teacherTab = tab),
+                  options: const [
+                    ScholaSegmentOption(
+                      value: TeacherDashboardTab.workspace,
+                      label: 'Workspace',
+                      icon: Icons.today_outlined,
+                    ),
+                    ScholaSegmentOption(
+                      value: TeacherDashboardTab.healthTools,
+                      label: 'Health & Tools',
+                      icon: Icons.insights_outlined,
+                    ),
+                  ],
+                ),
+        ),
+        Text(
+          summaryText,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: p.textMuted,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCalendarPrioritySplit({
+    required Widget calendarCard,
+    required Widget priorityPanel,
+    required bool isParent,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 980) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: isParent ? 6 : 7,
+                child: isParent ? priorityPanel : calendarCard,
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                flex: isParent ? 6 : 5,
+                child: isParent ? calendarCard : priorityPanel,
+              ),
+            ],
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            priorityPanel,
+            const SizedBox(height: 18),
+            calendarCard,
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildAdminTabBody({
+    required BuildContext context,
+    required PortalRole role,
+    required AuthUser? user,
+    required SchoolEcsState ecsState,
+    required double width,
+    required int exceeding,
+    required int meeting,
+    required int approaching,
+    required int developing,
+    required int avgCoverage,
+    required int attendanceRate,
+    required int lessonCompletionRate,
+    required ScholaPalette p,
+  }) {
+    switch (_adminTab) {
+      case AdminDashboardTab.overview:
+        return _buildCalendarPrioritySplit(
+          calendarCard: SchoolCalendarCard(
+            role: role,
+            user: user,
+            selectedDate: selectedCalendarDate,
+            onDateSelected: (dt) => setState(() => selectedCalendarDate = dt),
+            isBusy: isBusy,
+            onRunLocked: runLockedAction,
+          ),
+          priorityPanel: _buildAdminAttentionCard(context, ecsState, p),
+          isParent: false,
+        );
+      case AdminDashboardTab.insightsHealth:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AdminAiBriefingCard(ecsState: ecsState),
+            const SizedBox(height: 20),
+            _buildMasteryAndHealthSection(
+              title: 'Mastery & Curriculum Health',
+              subtitle:
+                  'Learner mastery distribution, syllabus coverage, and attendance pulse.',
+              exceeding: exceeding,
+              meeting: meeting,
+              approaching: approaching,
+              developing: developing,
+              avgCoverage: avgCoverage,
+              attendanceRate: attendanceRate,
+              lessonCompletionRate: lessonCompletionRate,
+              p: p,
+            ),
+          ],
+        );
+      case AdminDashboardTab.tools:
+        return _buildToolsDirectoryCard(context, role, width, true, p);
+    }
+  }
+
+  Widget _buildTeacherTabBody({
+    required BuildContext context,
+    required PortalRole role,
+    required AuthUser? user,
+    required SchoolEcsState ecsState,
+    required TeacherScope scope,
+    required double width,
+    required int exceeding,
+    required int meeting,
+    required int approaching,
+    required int developing,
+    required int avgCoverage,
+    required int attendanceRate,
+    required int lessonCompletionRate,
+    required ScholaPalette p,
+  }) {
+    switch (_teacherTab) {
+      case TeacherDashboardTab.workspace:
+        return _buildCalendarPrioritySplit(
+          calendarCard: SchoolCalendarCard(
+            role: role,
+            user: user,
+            selectedDate: selectedCalendarDate,
+            onDateSelected: (dt) => setState(() => selectedCalendarDate = dt),
+            isBusy: isBusy,
+            onRunLocked: runLockedAction,
+          ),
+          priorityPanel: _buildTeacherWorkspace(
+            context,
+            ecsState,
+            scope,
+            false,
+            p,
+          ),
+          isParent: false,
+        );
+      case TeacherDashboardTab.healthTools:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildMasteryAndHealthSection(
+              title: 'My Mastery & Curriculum Health',
+              subtitle:
+                  'Learner mastery in your homerooms, assigned syllabus coverage, and attendance pulse.',
+              exceeding: exceeding,
+              meeting: meeting,
+              approaching: approaching,
+              developing: developing,
+              avgCoverage: avgCoverage,
+              attendanceRate: attendanceRate,
+              lessonCompletionRate: lessonCompletionRate,
+              p: p,
+            ),
+            const SizedBox(height: 20),
+            _buildToolsDirectoryCard(context, role, width, false, p),
+          ],
+        );
+    }
+  }
+
+  Widget _buildMasteryAndHealthSection({
+    required String title,
+    required String subtitle,
+    required int exceeding,
+    required int meeting,
+    required int approaching,
+    required int developing,
+    required int avgCoverage,
+    required int attendanceRate,
+    required int lessonCompletionRate,
+    required ScholaPalette p,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 6,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                ),
+              ],
+            ),
+            Text(
+              '$avgCoverage% Coverage · $attendanceRate% Attendance · $lessonCompletionRate% Taught',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: p.textMuted,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final masteryChart = MasteryBreakdownChart(
+              exceedingCount: exceeding,
+              meetingCount: meeting,
+              approachingCount: approaching,
+              developingCount: developing,
             );
-
-            final Widget rolePriorityPanel;
-            if (isAdmin) {
-              rolePriorityPanel = _buildAdminAttentionCard(
-                context,
-                ecsState,
-                p,
-              );
-            } else if (isTeacher) {
-              rolePriorityPanel = _buildTeacherWorkspace(
-                context,
-                ecsState,
-                scope,
-                false,
-                p,
-              );
-            } else {
-              rolePriorityPanel = _buildParentChildrenSection(
-                context,
-                ecsState,
-                linkedChildren,
-                false,
-                p,
-              );
-            }
-
-            if (constraints.maxWidth >= 980) {
+            final healthCard = ScholaCard(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Curriculum & Attendance Quick Health',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  ProgressBarChart(
+                    title: 'Syllabus Substrand Coverage',
+                    value: avgCoverage / 100.0,
+                    label: '$avgCoverage% Complete',
+                    color: const Color(0xFF10B981),
+                  ),
+                  const SizedBox(height: 14),
+                  ProgressBarChart(
+                    title: 'Average Daily Attendance Rate',
+                    value: attendanceRate / 100.0,
+                    label: '$attendanceRate% Present',
+                    color: p.primary,
+                  ),
+                  const SizedBox(height: 14),
+                  ProgressBarChart(
+                    title: 'Teacher Lesson Plan Delivery',
+                    value: lessonCompletionRate / 100.0,
+                    label: '$lessonCompletionRate% Taught',
+                    color: const Color(0xFF7C3AED),
+                  ),
+                ],
+              ),
+            );
+            if (constraints.maxWidth >= 820) {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    flex: isParent ? 6 : 7,
-                    child: isParent ? rolePriorityPanel : calendarCard,
-                  ),
-                  const SizedBox(width: 18),
-                  Expanded(
-                    flex: isParent ? 6 : 5,
-                    child: isParent ? calendarCard : rolePriorityPanel,
-                  ),
+                  Expanded(child: masteryChart),
+                  const SizedBox(width: 16),
+                  Expanded(child: healthCard),
                 ],
               );
             }
-
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                rolePriorityPanel,
-                const SizedBox(height: 18),
-                calendarCard,
+                masteryChart,
+                const SizedBox(height: 16),
+                healthCard,
               ],
             );
           },
         ),
-
-        // 4. Progressive Disclosure Sections (Admin AI Briefing, Mastery & Health, Grouped Tools)
-        if (isAdmin) ...[
-          const SizedBox(height: 18),
-          ScholaCollapsibleSection(
-            title: 'AI School Overview & Priority Insights',
-            subtitle:
-                'Executive analytics ranked from what needs the most attention to the least across your school.',
-            icon: Icons.auto_awesome_outlined,
-            badgeText: 'Admin Only',
-            initiallyExpanded: true,
-            child: AdminAiBriefingCard(ecsState: ecsState),
-          ),
-        ],
-
-        if (!isParent) ...[
-          const SizedBox(height: 18),
-          ScholaCollapsibleSection(
-            title: isTeacher
-                ? 'My Mastery & Curriculum Health'
-                : 'Mastery & Curriculum Health',
-            subtitle: isTeacher
-                ? 'Learner mastery in your homerooms, assigned syllabus coverage, and attendance pulse.'
-                : 'Learner mastery distribution, syllabus coverage, and attendance pulse.',
-            icon: Icons.insights_outlined,
-            badgeText: '$avgCoverage% Coverage · $attendanceRate% Attendance',
-            initiallyExpanded: true,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final masteryChart = MasteryBreakdownChart(
-                  exceedingCount: exceeding,
-                  meetingCount: meeting,
-                  approachingCount: approaching,
-                  developingCount: developing,
-                );
-                final healthCard = ScholaCard(
-                  padding: const EdgeInsets.all(20),
-                  color: p.surfaceSubtle,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Curriculum & Attendance Quick Health',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      ProgressBarChart(
-                        title: 'Syllabus Substrand Coverage',
-                        value: avgCoverage / 100.0,
-                        label: '$avgCoverage% Complete',
-                        color: const Color(0xFF10B981),
-                      ),
-                      const SizedBox(height: 14),
-                      ProgressBarChart(
-                        title: 'Average Daily Attendance Rate',
-                        value: attendanceRate / 100.0,
-                        label: '$attendanceRate% Present',
-                        color: p.primary,
-                      ),
-                      const SizedBox(height: 14),
-                      ProgressBarChart(
-                        title: 'Teacher Lesson Plan Delivery',
-                        value: lessonCompletionRate / 100.0,
-                        label: '$lessonCompletionRate% Taught',
-                        color: const Color(0xFF7C3AED),
-                      ),
-                    ],
-                  ),
-                );
-                if (constraints.maxWidth >= 820) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: masteryChart),
-                      const SizedBox(width: 16),
-                      Expanded(child: healthCard),
-                    ],
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    masteryChart,
-                    const SizedBox(height: 16),
-                    healthCard,
-                  ],
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 18),
-          ScholaCollapsibleSection(
-            title: 'School Tools Directory',
-            subtitle:
-                'Organized shortcuts for daily operations, planning, and administration.',
-            icon: Icons.apps_outlined,
-            badgeText: isAdmin ? '11 Tools' : '7 Tools',
-            initiallyExpanded: false,
-            child: _buildQuickModulesGrid(context, role, width, p),
-          ),
-        ],
       ],
+    );
+  }
+
+  Widget _buildToolsDirectoryCard(
+    BuildContext context,
+    PortalRole role,
+    double width,
+    bool isAdmin,
+    ScholaPalette p,
+  ) {
+    return ScholaCard(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 6,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'School Tools Directory',
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Organized shortcuts for daily operations, planning, and administration.',
+                    style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                  ),
+                ],
+              ),
+              Text(
+                isAdmin ? '11 Tools · 3 Groups' : '7 Tools · 2 Groups',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: p.textMuted,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Divider(height: 1, color: p.divider),
+          const SizedBox(height: 16),
+          _buildQuickModulesGrid(context, role, width, p),
+        ],
+      ),
     );
   }
 
