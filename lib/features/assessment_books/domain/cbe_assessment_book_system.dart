@@ -1,4 +1,5 @@
 import '../../../core/ecs/ecs_seed_data.dart';
+import '../../../core/ecs/school_entity.dart';
 import '../../lesson_plans/domain/lesson_plan.dart';
 import 'assessment_entry.dart';
 
@@ -30,6 +31,30 @@ class LearnerCbeSubstrandBreakdown {
   final List<String> assessmentMethods;
   final String suggestedEvidence;
   final Map<String, String> rubrics;
+
+  String? rubricFor(String shortCode) {
+    final normalized = shortCode.trim().toUpperCase();
+    final direct = (rubrics[normalized] ?? rubrics[shortCode])?.trim();
+    if (direct != null && direct.isNotEmpty) return direct;
+    for (final entry in rubrics.entries) {
+      if (entry.key.trim().toUpperCase() == normalized) {
+        final val = entry.value.trim();
+        if (val.isNotEmpty) return val;
+      }
+    }
+    return null;
+  }
+
+  String? resolvedRubricFor(
+    String shortCode,
+    List<RubricDescriptorEntity> catalog,
+  ) {
+    return resolveRubricDescription(
+      rubricFor(shortCode),
+      catalog,
+      RubricLevel.fromKey(shortCode),
+    );
+  }
 }
 
 class LearnerCbeStrandBreakdown {
@@ -189,7 +214,7 @@ LearnerCbeReport? buildLearnerCbeReport(
         for (final key in sub.rubrics.keys) {
           final desc = sub.resolvedRubricFor(key, state.rubricDescriptors);
           if (desc != null && desc.isNotEmpty) {
-            resolvedRubrics[key] = desc;
+            resolvedRubrics[key.trim().toUpperCase()] = desc;
           }
         }
         return LearnerCbeSubstrandBreakdown(
