@@ -623,7 +623,7 @@ String buildLearnersRosterHtml(
         <td>${_escHtml(streamName)}</td>
         <td>${_escHtml(statusText)}</td>
         <td>${_escHtml(contactParts.isEmpty ? '-' : contactParts.join(' / '))}</td>
-        <td class="num">${_escHtml(ex != null ? ex.exitDate : l.registeredAt)}</td>
+        <td class="num">${_escHtml(ex != null ? ex.exitedDatePart : l.registeredAt)}</td>
       </tr>''');
   }
 

@@ -10,6 +10,7 @@ import '../../../core/utils/csv.dart';
 import '../../../core/utils/print_report.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../auth/data/firebase_auth_repository.dart';
+import '../../learners/domain/learner.dart';
 import '../domain/attendance_record.dart';
 
 class ClassRegisterPage extends ConsumerStatefulWidget {
@@ -144,13 +145,16 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                 onPressed: isBusy
                     ? null
                     : () async {
+                        final yearInt =
+                            int.tryParse(ecs.activeAcademicYear) ??
+                            DateTime.now().year;
                         final initial = DateTime.tryParse(activeDate) ??
-                            DateTime(ecs.activeAcademicYear, 11, 25);
+                            DateTime(yearInt, 11, 25);
                         final picked = await showDatePicker(
                           context: context,
                           initialDate: initial,
-                          firstDate: DateTime(ecs.activeAcademicYear, 1, 1),
-                          lastDate: DateTime(ecs.activeAcademicYear, 12, 31),
+                          firstDate: DateTime(yearInt, 1, 1),
+                          lastDate: DateTime(yearInt, 12, 31),
                         );
                         if (picked != null && mounted) {
                           final mm = picked.month.toString().padLeft(2, '0');
