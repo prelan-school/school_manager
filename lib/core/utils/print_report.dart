@@ -121,10 +121,22 @@ String buildCbeTermReportHtml(
       for (final sub in strand.substrands) {
         if (sub.assessment != null) {
           for (final c in sub.coreCompetencies) {
-            competencySet.add(formatCurriculumTagLabel(c, ecs.curriculumTags));
+            competencySet.add(
+              formatCurriculumTagLabel(
+                c,
+                ecs.curriculumTags,
+                CurriculumTagKind.competency,
+              ),
+            );
           }
           for (final v in sub.coreValues) {
-            valueSet.add(formatCurriculumTagLabel(v, ecs.curriculumTags));
+            valueSet.add(
+              formatCurriculumTagLabel(
+                v,
+                ecs.curriculumTags,
+                CurriculumTagKind.coreValue,
+              ),
+            );
           }
         }
       }

@@ -404,7 +404,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                         await _loadDashboardData(forceRefresh: true);
                         if (!context.mounted) return;
                         if (flushed > 0) {
-                          showActionFeedback(
+                          showActionSnackBar(
                             context,
                             message:
                                 'Synced $flushed queued change${flushed == 1 ? '' : 's'} to cloud.',
