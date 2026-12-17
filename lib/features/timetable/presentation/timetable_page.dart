@@ -70,6 +70,11 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
               ecs.subjects.where((s) => s.id == liveSlot.subjectId).firstOrNull;
           final teacher =
               ecs.teachers.where((t) => t.id == liveSlot.teacherId).firstOrNull;
+          final subTeacher = liveSlot.hasSubstituteCover
+              ? ecs.teachers
+                  .where((t) => t.id == liveSlot.substituteTeacherId)
+                  .firstOrNull
+              : null;
 
           return AlertDialog(
             title: Text(
@@ -100,6 +105,42 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                       'Assigned Teacher: ${teacher?.name ?? liveSlot.teacherId}',
                       style: TextStyle(fontSize: 12.5, color: dp.textSecondary),
                     ),
+                    if (liveSlot.hasSubstituteCover) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: dp.warningSoftBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: dp.warningBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Cover Teacher: ${subTeacher?.name ?? liveSlot.substituteTeacherId}',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: dp.warning,
+                              ),
+                            ),
+                            if (liveSlot.substituteNote != null &&
+                                liveSlot.substituteNote!.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Note: ${liveSlot.substituteNote}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: dp.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     Text(
                       'Academic Year: ${liveSlot.effectiveAcademicYear}',
@@ -129,6 +170,27 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                   },
                   child: const Text('Delete Slot'),
                 ),
+                if (liveSlot.hasSubstituteCover)
+                  OutlinedButton(
+                    onPressed: () async {
+                      Navigator.of(dialogCtx).pop();
+                      await ref
+                          .read(schoolEcsProvider.notifier)
+                          .upsertTimetableSlot(
+                            liveSlot.copyWith(clearSubstitute: true),
+                            ignoreSlotId: liveSlot.id,
+                          );
+                      if (mounted) {
+                        showActionSnackBar(
+                          context,
+                          kind: ActionFeedbackKind.info,
+                          message:
+                              'Cleared cover assignment on ${liveSlot.day} Period ${liveSlot.period}.',
+                        );
+                      }
+                    },
+                    child: const Text('Clear Cover'),
+                  ),
                 OutlinedButton(
                   onPressed: () {
                     Navigator.of(dialogCtx).pop();
@@ -193,6 +255,14 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
     final roomCtrl = TextEditingController(
       text: existing?.room ?? classRoomObj?.roomCode ?? 'B2-04',
     );
+    var substituteTeacherId =
+        (existing != null && existing.hasSubstituteCover &&
+                ecs.teachers.any((t) => t.id == existing.substituteTeacherId))
+            ? existing.substituteTeacherId!
+            : '';
+    final subNoteCtrl = TextEditingController(
+      text: existing?.substituteNote ?? '',
+    );
     String? error;
     var isSubmitting = false;
 
@@ -220,6 +290,11 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
             timeRange: timeCtrl.text.trim(),
             room: roomCtrl.text.trim(),
             academicYear: targetYear,
+            substituteTeacherId:
+                substituteTeacherId.isNotEmpty && substituteTeacherId != teacherId
+                    ? substituteTeacherId
+                    : null,
+            substituteNote: subNoteCtrl.text.trim(),
           );
           final liveConflicts = TimetableConflictValidator.detectConflicts(
             existingSlots: liveEcs.timetableSlotsForYear(targetYear),
@@ -393,10 +468,62 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                         if (v != null) {
                           setModalState(() {
                             teacherId = v;
+                            if (substituteTeacherId == v) {
+                              substituteTeacherId = '';
+                            }
                           });
                         }
                       },
                     ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_sub', substituteTeacherId, teacherId)),
+                      initialValue: ecs.teachers.any(
+                        (t) => t.id == substituteTeacherId && t.id != teacherId,
+                      )
+                          ? substituteTeacherId
+                          : '',
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Cover / Substitute Teacher (Optional)',
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('None (Regular Assigned Teacher)'),
+                        ),
+                        ...ecs.teachers
+                            .where((t) => t.id != teacherId)
+                            .map(
+                              (t) => DropdownMenuItem(
+                                value: t.id,
+                                child: Text(
+                                  t.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setModalState(() {
+                            substituteTeacherId = v;
+                            error = null;
+                          });
+                        }
+                      },
+                    ),
+                    if (substituteTeacherId.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: subNoteCtrl,
+                        onChanged: (_) => setModalState(() => error = null),
+                        decoration: const InputDecoration(
+                          labelText: 'Cover Note / Reason (Optional)',
+                          hintText: 'e.g. Covering staff absence on duty',
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     Row(
                       children: [
@@ -536,6 +663,11 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           room: room,
                           academicYear:
                               existing?.effectiveAcademicYear ?? currentEcs.activeAcademicYear,
+                          substituteTeacherId: substituteTeacherId.isNotEmpty &&
+                                  substituteTeacherId != teacherId
+                              ? substituteTeacherId
+                              : null,
+                          substituteNote: subNoteCtrl.text.trim(),
                         );
                         final conflicts = TimetableConflictValidator.detectConflicts(
                           existingSlots: currentEcs.timetableSlotsForYear(
@@ -1564,6 +1696,11 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                           final tch = ecs.teachers
                               .where((t) => t.id == slot.teacherId)
                               .firstOrNull;
+                          final subTch = slot.hasSubstituteCover
+                              ? ecs.teachers
+                                  .where((t) => t.id == slot.substituteTeacherId)
+                                  .firstOrNull
+                              : null;
                           return InkWell(
                             onTap: () => _openSlotDialog(slot, role),
                             borderRadius: BorderRadius.circular(10),
@@ -1571,9 +1708,15 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                               width: 255,
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: p.surfaceSubtle,
+                                color: slot.hasSubstituteCover
+                                    ? p.warningSoftBg
+                                    : p.surfaceSubtle,
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: p.border),
+                                border: Border.all(
+                                  color: slot.hasSubstituteCover
+                                      ? p.warningBorder
+                                      : p.border,
+                                ),
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1611,10 +1754,17 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    tch?.name ?? slot.teacherId,
+                                    slot.hasSubstituteCover
+                                        ? 'Cover: ${subTch?.name ?? slot.substituteTeacherId} (for ${tch?.name ?? slot.teacherId})'
+                                        : (tch?.name ?? slot.teacherId),
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: p.textSecondary,
+                                      fontWeight: slot.hasSubstituteCover
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                      color: slot.hasSubstituteCover
+                                          ? p.warning
+                                          : p.textSecondary,
                                     ),
                                   ),
                                 ],
@@ -1908,7 +2058,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
     final subjectById = {for (final s in ecs.subjects) s.id: s};
 
     final allTeacherSlots = ecs.activeYearTimetableSlots
-        .where((s) => teacherIds.contains(s.teacherId))
+        .where((s) => teacherIds.any(s.involvesTeacher))
         .toList();
 
     final coveredSubjectIds = <String>{
@@ -2634,9 +2784,13 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
   }) {
     final subjCode = subject?.code ?? slot.subjectId;
     final subjName = subject?.name ?? 'Learning Area';
+    final isCover = slot.hasSubstituteCover;
+    final accent = isCover ? p.warning : p.success;
+    final bg = isCover ? p.warningSoftBg : p.successSoftBg;
+    final border = isCover ? p.warningBorder : p.successBorder;
 
     return Material(
-      color: p.successSoftBg,
+      color: bg,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
@@ -2644,7 +2798,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: p.successBorder, width: 1.2),
+            border: Border.all(color: border, width: 1.2),
           ),
           clipBehavior: Clip.antiAlias,
           child: IntrinsicHeight(
@@ -2653,7 +2807,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
               children: [
                 Container(
                   width: 4,
-                  color: p.success,
+                  color: accent,
                 ),
                 Expanded(
                   child: Padding(
@@ -2674,11 +2828,11 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: p.success,
+                                  color: accent,
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: Text(
-                                  subjCode,
+                                  isCover ? '$subjCode COVER' : subjCode,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -2696,7 +2850,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w800,
-                                color: p.success,
+                                color: accent,
                                 fontFeatures: const [
                                   FontFeature.tabularFigures(),
                                 ],

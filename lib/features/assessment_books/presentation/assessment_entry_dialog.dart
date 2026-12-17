@@ -39,9 +39,10 @@ Future<void> showAssessmentEntryDialog({
   final preselectedId = existingEntry?.learnerId ?? initialLearnerId;
   final preselectedLearner =
       preselectedId != null ? state.findAnyLearnerById(preselectedId) : null;
-  final scopedActiveLearners = scope.visibleLearners(state.activeLearners);
+  final scopedActiveLearners =
+      scope.visibleTeachingLearners(state.activeLearners);
   final allowedPreselected =
-      (preselectedLearner != null && scope.canViewLearner(preselectedLearner))
+      (preselectedLearner != null && scope.canTeachLearner(preselectedLearner))
           ? preselectedLearner
           : null;
   final selectableLearners = [
@@ -57,7 +58,7 @@ Future<void> showAssessmentEntryDialog({
         context,
         kind: ActionFeedbackKind.warning,
         message: scope.isTeacher
-            ? 'You need an assigned homeroom stream and learning area before recording assessments.'
+            ? 'You need an assigned homeroom or timetabled stream and learning area before recording assessments.'
             : 'Add at least one active learner and subject in School Setup before recording assessments.',
       );
     }

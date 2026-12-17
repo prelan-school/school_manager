@@ -59,7 +59,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     if (!scope.isTeacher) return rawEcs;
     return rawEcs.copyWith(
       subjects: scope.visibleSubjects(rawEcs),
-      classrooms: scope.visibleClassrooms(rawEcs),
+      classrooms: scope.visibleTeachingClassrooms(rawEcs),
       teachers: scope.visibleTeachers(rawEcs),
       strands: rawEcs.strands.where(scope.canViewSchemeStrand).toList(),
       substrands: rawEcs.substrands.where(scope.canViewSchemeSubstrand).toList(),
@@ -81,7 +81,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
         context,
         kind: ActionFeedbackKind.warning,
         message:
-            'Assign at least one homeroom class and learning area before importing lesson plans.',
+            'Assign at least one homeroom or timetabled stream and learning area before importing lesson plans.',
       );
       return;
     }
@@ -213,7 +213,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final yearStrands = scope.isTeacher
         ? ecs.activeYearStrands.where(scope.canViewSchemeStrand).toList()
         : ecs.activeYearStrands;
-    final baseClassrooms = scope.visibleClassrooms(ecs);
+    final baseClassrooms = scope.visibleTeachingClassrooms(ecs);
     final dialogClassrooms = <ClassroomEntity>[
       ...baseClassrooms,
       if (existing != null &&
@@ -228,7 +228,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
         context,
         kind: ActionFeedbackKind.warning,
         message: scope.isTeacher
-            ? 'Ensure your teacher profile has at least one assigned homeroom class and scheme substrand for your subjects.'
+            ? 'Ensure your teacher profile has at least one assigned homeroom or timetabled stream and scheme substrand for your subjects.'
             : 'Configure classrooms, teachers, and scheme substrands before creating lesson plans.',
       );
       return;
@@ -1090,7 +1090,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
         ? (scope.resolvedTeacherId ?? '')
         : (user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_default');
 
-    final visibleClassrooms = scope.visibleClassrooms(ecs);
+    final visibleClassrooms = scope.visibleTeachingClassrooms(ecs);
     final effectiveClassFilter = (_classroomFilter == 'ALL' ||
             visibleClassrooms.any((c) => c.id == _classroomFilter))
         ? _classroomFilter

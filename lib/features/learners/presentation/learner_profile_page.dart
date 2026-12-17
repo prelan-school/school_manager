@@ -169,6 +169,31 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
               onPressed: () => Navigator.of(dialogCtx).pop(),
               child: const Text('Close'),
             ),
+            OutlinedButton.icon(
+              onPressed: () {
+                final cbe = buildLearnerCbeReport(
+                  ecs,
+                  report.learner.id,
+                  allowedSubjectIds: allowedSubjectIds,
+                );
+                printHtml(
+                  cbe != null
+                      ? buildCbeTermReportHtml(
+                          ecs,
+                          cbe,
+                          longitudinalReport: report,
+                          allowedSubjectIds: allowedSubjectIds,
+                        )
+                      : markdownToPrintableHtml(
+                          markdown,
+                          title:
+                              'Term Progress Report · ${report.learner.name}',
+                        ),
+                );
+              },
+              icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+              label: const Text('Print Official PDF'),
+            ),
             FilledButton.icon(
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: markdown));
@@ -938,17 +963,31 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                         label: Text(tr('Export Report')),
                       ),
                       OutlinedButton.icon(
-                        onPressed: () => printHtml(
-                          markdownToPrintableHtml(
-                            LearnerReportFormatter.toMarkdown(
-                              ecs,
-                              report,
-                              allowedSubjectIds: allowedSubjectIds,
-                            ),
-                            title:
-                                'Term Progress Report · ${report.learner.name}',
-                          ),
-                        ),
+                        onPressed: () {
+                          final cbe = buildLearnerCbeReport(
+                            ecs,
+                            report.learner.id,
+                            allowedSubjectIds: allowedSubjectIds,
+                          );
+                          printHtml(
+                            cbe != null
+                                ? buildCbeTermReportHtml(
+                                    ecs,
+                                    cbe,
+                                    longitudinalReport: report,
+                                    allowedSubjectIds: allowedSubjectIds,
+                                  )
+                                : markdownToPrintableHtml(
+                                    LearnerReportFormatter.toMarkdown(
+                                      ecs,
+                                      report,
+                                      allowedSubjectIds: allowedSubjectIds,
+                                    ),
+                                    title:
+                                        'Term Progress Report · ${report.learner.name}',
+                                  ),
+                          );
+                        },
                         icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
                         label: Text(tr('Print / Save as PDF')),
                       ),

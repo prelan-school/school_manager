@@ -101,7 +101,7 @@ class _DataEntryTemplatesDialogState
     final scope = widget.teacherScope;
     final isTeacherScoped = scope != null && scope.isTeacher;
     final sortedClasses = isTeacherScoped
-        ? scope.visibleClassrooms(widget.fallbackEcs)
+        ? scope.visibleTeachingClassrooms(widget.fallbackEcs)
         : sortClassroomsByGrade(widget.fallbackEcs.classrooms);
     final allowedSubjects = isTeacherScoped
         ? scope.visibleSubjects(widget.fallbackEcs)
@@ -156,9 +156,9 @@ class _DataEntryTemplatesDialogState
     final ecs = isTeacherScoped
         ? rawEcs.copyWith(
             subjects: scope.visibleSubjects(rawEcs),
-            classrooms: scope.visibleClassrooms(rawEcs),
+            classrooms: scope.visibleTeachingClassrooms(rawEcs),
             teachers: scope.visibleTeachers(rawEcs),
-            learners: scope.visibleLearners(rawEcs.learners),
+            learners: scope.visibleTeachingLearners(rawEcs.learners),
             strands:
                 rawEcs.strands.where(scope.canViewSchemeStrand).toList(),
             substrands:
@@ -168,6 +168,12 @@ class _DataEntryTemplatesDialogState
             assessments: rawEcs.assessments
                 .where((a) => scope.canViewAssessment(a, rawEcs))
                 .toList(),
+          )
+        : rawEcs;
+    final pastoralEcs = isTeacherScoped
+        ? ecs.copyWith(
+            classrooms: scope.visibleClassrooms(rawEcs),
+            learners: scope.visibleLearners(rawEcs.learners),
           )
         : rawEcs;
     final p = context.schola;
@@ -219,10 +225,16 @@ class _DataEntryTemplatesDialogState
       classroomId: _selectedClassroomId,
       substrandId: activeSub?.id,
     );
-    final learnerPrefilled = buildLearnerEntryTemplateCsv(
-      ecs,
-      classroomId: _selectedClassroomId,
-    );
+    final learnerPrefilled = isTeacherScoped && pastoralEcs.classrooms.isEmpty
+        ? learnerCsvTemplate
+        : buildLearnerEntryTemplateCsv(
+            pastoralEcs,
+            classroomId: isTeacherScoped &&
+                    !pastoralEcs.classrooms
+                        .any((c) => c.id == _selectedClassroomId)
+                ? 'ALL'
+                : _selectedClassroomId,
+          );
     final staffPrefilled =
         isTeacherScoped ? staffCsvTemplate : buildStaffEntryTemplateCsv(ecs);
 

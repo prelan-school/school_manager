@@ -18,6 +18,7 @@ import '../../../features/class_register/domain/attendance_record.dart';
 import '../../../features/learners/domain/learner.dart';
 import '../../../features/learners/domain/learner_longitudinal_system.dart';
 import '../../../features/lesson_plans/domain/lesson_plan.dart';
+import '../domain/attention_items.dart';
 import '../domain/school_event.dart';
 import 'school_calendar_card.dart';
 
@@ -99,7 +100,8 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     final coverageReports = SyllabusCoverageSystem.computeSubstrandCoverage(
       ecsState,
     );
-    final teacherGrades = visibleClassrooms
+    final teachingClassrooms = scope.visibleTeachingClassrooms(ecsState);
+    final teacherGrades = teachingClassrooms
         .map((c) => normalizeGradeLevel(c.gradeLevel))
         .where((g) => g.isNotEmpty)
         .toSet();
@@ -147,10 +149,21 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
         ? 0
         : ((taughtCount / yearPlans.length) * 100).round();
 
+    final todayIso = isoDate(DateTime.now());
+    final missingRegisterCount = isAdmin
+        ? ecsState.classrooms
+            .where(
+              (c) => !ecsState.activeYearAttendanceRecords.any(
+                (r) => r.classroomId == c.id && r.date == todayIso,
+              ),
+            )
+            .length
+        : 0;
     final unsignedDiaryCount = ecsState.activeYearDiaryEntries
         .where((d) => !d.parentAcknowledged)
         .length;
-    final adminAttentionCount = unsignedDiaryCount + pendingPlanCount;
+    final adminAttentionCount =
+        unsignedDiaryCount + pendingPlanCount + missingRegisterCount;
     final teacherTodayPeriodCount = isTeacher
         ? scope.timetableSlots
               .where(
@@ -338,46 +351,76 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
         ),
 
         // Sync notice banner
-        if (effectiveSyncAlert != null) ...[
+        if (effectiveSyncAlert != null || ecsState.pendingSyncCount > 0) ...[
           const SizedBox(height: 14),
-          ScholaCard(
-            color: p.dangerSoftBg,
-            borderColor: p.dangerBorder,
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          Builder(
+            builder: (context) {
+              final hasQueuedOnly =
+                  ecsState.pendingSyncCount > 0 && authWarning == null;
+              final bannerBg =
+                  hasQueuedOnly ? p.warningSoftBg : p.dangerSoftBg;
+              final bannerBorder =
+                  hasQueuedOnly ? p.warningBorder : p.dangerBorder;
+              final bannerFg = hasQueuedOnly ? p.warning : p.danger;
+              final bannerIcon = hasQueuedOnly
+                  ? Icons.cloud_upload_outlined
+                  : Icons.error_outline;
+              final noticeText = effectiveSyncAlert ??
+                  '${ecsState.pendingSyncCount} offline change(s) queued and awaiting cloud sync.';
+              return ScholaCard(
+                color: bannerBg,
+                borderColor: bannerBorder,
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.error_outline, color: p.danger, size: 18),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Sync Notice: $effectiveSyncAlert',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: p.danger,
-                          fontWeight: FontWeight.w600,
+                    Row(
+                      children: [
+                        Icon(bannerIcon, color: bannerFg, size: 18),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            hasQueuedOnly
+                                ? 'Offline Queue (${ecsState.pendingSyncCount}): $noticeText'
+                                : 'Sync Notice: $noticeText',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: bannerFg,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton(
+                      onPressed: () async {
+                        ref
+                            .read(firebaseAuthSyncWarningProvider.notifier)
+                            .state = null;
+                        final notifier = ref.read(schoolEcsProvider.notifier);
+                        final flushed = await notifier.flushOfflineQueue();
+                        ref.invalidate(currentUserProvider);
+                        await _loadDashboardData(forceRefresh: true);
+                        if (!context.mounted) return;
+                        if (flushed > 0) {
+                          showActionFeedback(
+                            context,
+                            message:
+                                'Synced $flushed queued change${flushed == 1 ? '' : 's'} to cloud.',
+                            kind: ActionFeedbackKind.success,
+                          );
+                        }
+                      },
+                      child: Text(
+                        hasQueuedOnly ? 'Sync Now' : 'Retry Sync',
+                        style: const TextStyle(fontSize: 12),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                OutlinedButton(
-                  onPressed: () {
-                    ref.read(firebaseAuthSyncWarningProvider.notifier).state =
-                        null;
-                    ref.invalidate(currentUserProvider);
-                    _loadDashboardData(forceRefresh: true);
-                  },
-                  child: const Text(
-                    'Retry Sync',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
+              );
+            },
           ),
         ],
 
@@ -940,6 +983,14 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     SchoolEcsState ecsState,
     ScholaPalette p,
   ) {
+    final todayIso = isoDate(DateTime.now());
+    final missingRegisterClasses = ecsState.classrooms
+        .where(
+          (c) => !ecsState.activeYearAttendanceRecords.any(
+            (r) => r.classroomId == c.id && r.date == todayIso,
+          ),
+        )
+        .toList();
     final unsignedCount = ecsState.activeYearDiaryEntries
         .where((d) => !d.parentAcknowledged)
         .length;
@@ -1106,14 +1157,28 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, constraints) {
-              final twoCols = constraints.maxWidth >= 680;
-              final tileWidth = twoCols
-                  ? (constraints.maxWidth - 12) / 2
-                  : constraints.maxWidth;
+              final cols = constraints.maxWidth >= 900
+                  ? 3
+                  : (constraints.maxWidth >= 600 ? 2 : 1);
+              final tileWidth =
+                  (constraints.maxWidth - (cols - 1) * 12) / cols;
               return Wrap(
                 spacing: 12,
                 runSpacing: 12,
                 children: [
+                  SizedBox(
+                    width: tileWidth,
+                    child: _AttentionTile(
+                      title:
+                          'Missing Today\'s Register (${missingRegisterClasses.length})',
+                      detail: missingRegisterClasses.isNotEmpty
+                          ? '${missingRegisterClasses.take(3).map((c) => c.name).join(', ')}${missingRegisterClasses.length > 3 ? '...' : ''} need morning roll call.'
+                          : 'All active classrooms submitted attendance today.',
+                      actionLabel: 'Open Register',
+                      isWarning: missingRegisterClasses.isNotEmpty,
+                      onTap: () => PortalNavigator.go(context, '/register'),
+                    ),
+                  ),
                   SizedBox(
                     width: tileWidth,
                     child: _AttentionTile(
@@ -1259,13 +1324,19 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   .where((c) => c.id == slot.classroomId)
                   .firstOrNull;
               final isHomeroom = scope.canViewClassroom(slot.classroomId);
+              final isCoveringTeacher = slot.hasSubstituteCover &&
+                  scope.teacherIds.contains(slot.substituteTeacherId);
+              final isCoveredByOther = slot.hasSubstituteCover &&
+                  !isCoveringTeacher;
               return Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: p.surfaceSubtle,
+                  color: slot.hasSubstituteCover ? p.warningSoftBg : p.surfaceSubtle,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: p.border),
+                  border: Border.all(
+                    color: slot.hasSubstituteCover ? p.warningBorder : p.border,
+                  ),
                 ),
                 child: Wrap(
                   alignment: WrapAlignment.spaceBetween,
@@ -1295,7 +1366,21 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                         ),
                       ],
                     ),
-                    if (isHomeroom)
+                    if (isCoveringTeacher)
+                      ScholaBadge(
+                        label: 'Covering Period',
+                        foreground: p.warning,
+                        background: p.warningSoftBg,
+                        borderColor: p.warningBorder,
+                      )
+                    else if (isCoveredByOther)
+                      ScholaBadge(
+                        label: 'Covered',
+                        foreground: p.warning,
+                        background: p.warningSoftBg,
+                        borderColor: p.warningBorder,
+                      )
+                    else if (isHomeroom)
                       FilledButton(
                         onPressed: () =>
                             PortalNavigator.go(context, '/register'),

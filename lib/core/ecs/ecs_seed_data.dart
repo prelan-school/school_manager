@@ -48,6 +48,7 @@ class SchoolEcsState {
     this.isLiveSynced = false,
     this.isLoading = false,
     this.syncError,
+    this.pendingSyncCount = 0,
     this.loadedScopes = const {},
     this.loadingScopes = const {},
     this.lastSyncByScope = const {},
@@ -87,6 +88,7 @@ class SchoolEcsState {
   final bool isLiveSynced;
   final bool isLoading;
   final String? syncError;
+  final int pendingSyncCount;
   final Set<String> loadedScopes;
   final Set<String> loadingScopes;
   final Map<String, DateTime> lastSyncByScope;
@@ -552,6 +554,7 @@ class SchoolEcsState {
     bool? isLoading,
     String? syncError,
     bool clearSyncError = false,
+    int? pendingSyncCount,
     Set<String>? loadedScopes,
     Set<String>? loadingScopes,
     Map<String, DateTime>? lastSyncByScope,
@@ -591,6 +594,7 @@ class SchoolEcsState {
       isLiveSynced: isLiveSynced ?? this.isLiveSynced,
       isLoading: isLoading ?? this.isLoading,
       syncError: clearSyncError ? null : (syncError ?? this.syncError),
+      pendingSyncCount: pendingSyncCount ?? this.pendingSyncCount,
       loadedScopes: loadedScopes ?? this.loadedScopes,
       loadingScopes: loadingScopes ?? this.loadingScopes,
       lastSyncByScope: lastSyncByScope ?? this.lastSyncByScope,

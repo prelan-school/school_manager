@@ -147,6 +147,84 @@ service cloud.firestore {
         && data.classroomId.size() > 0;
     }
 
+    function callerTeacherId() {
+      return ('teacherId' in userDoc() && userDoc().teacherId is string && userDoc().teacherId.size() > 0)
+        ? userDoc().teacherId
+        : '';
+    }
+
+    function isOwnerTeacher(tid) {
+      return hasRole('teacher')
+        && tid is string
+        && tid.size() > 0
+        && (callerTeacherId() == '' || callerTeacherId() == tid);
+    }
+
+    function isHomeroomTeacherOf(classroomId) {
+      return hasRole('teacher')
+        && classroomId is string
+        && classroomId.size() > 0
+        && (
+          callerTeacherId() == ''
+          || (
+            exists(/databases/$(database)/documents/classrooms/$(classroomId))
+            && get(/databases/$(database)/documents/classrooms/$(classroomId)).data.classTeacherId == callerTeacherId()
+          )
+        );
+    }
+
+    function isValidDiaryPayload(data) {
+      return data.keys().hasAll(['learnerId', 'classroomId', 'teacherId', 'date'])
+        && data.learnerId is string && data.learnerId.size() > 0 && data.learnerId.size() <= 128
+        && data.classroomId is string && data.classroomId.size() > 0 && data.classroomId.size() <= 128
+        && data.teacherId is string && data.teacherId.size() > 0 && data.teacherId.size() <= 128
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+        && (!('academicYear' in data) || data.academicYear == null || isValidYearId(data.academicYear));
+    }
+
+    function isValidAssessmentPayload(data) {
+      return data.keys().hasAll(['learnerId', 'subjectId', 'strandId', 'substrandId', 'teacherId', 'date', 'scorePercent'])
+        && data.learnerId is string && data.learnerId.size() > 0 && data.learnerId.size() <= 128
+        && data.subjectId is string && data.subjectId.size() > 0 && data.subjectId.size() <= 128
+        && data.teacherId is string && data.teacherId.size() > 0 && data.teacherId.size() <= 128
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+        && data.scorePercent is int && data.scorePercent >= 0 && data.scorePercent <= 100
+        && (!('academicYear' in data) || data.academicYear == null || isValidYearId(data.academicYear));
+    }
+
+    function isValidAttendancePayload(data) {
+      return data.keys().hasAll(['learnerId', 'classroomId', 'teacherId', 'date', 'status'])
+        && data.learnerId is string && data.learnerId.size() > 0 && data.learnerId.size() <= 128
+        && data.classroomId is string && data.classroomId.size() > 0 && data.classroomId.size() <= 128
+        && data.teacherId is string && data.teacherId.size() > 0 && data.teacherId.size() <= 128
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+        && data.status is string && data.status.size() > 0 && data.status.size() <= 32
+        && (!('academicYear' in data) || data.academicYear == null || isValidYearId(data.academicYear));
+    }
+
+    function isValidLessonPlanPayload(data) {
+      return data.keys().hasAll(['teacherId', 'classroomId', 'subjectId', 'strandId', 'substrandId', 'title', 'scheduledDate'])
+        && data.teacherId is string && data.teacherId.size() > 0 && data.teacherId.size() <= 128
+        && data.classroomId is string && data.classroomId.size() > 0 && data.classroomId.size() <= 128
+        && data.subjectId is string && data.subjectId.size() > 0 && data.subjectId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.scheduledDate is string && data.scheduledDate.size() >= 8 && data.scheduledDate.size() <= 20
+        && (!('academicYear' in data) || data.academicYear == null || isValidYearId(data.academicYear));
+    }
+
+    function isValidTimetableSlot(data) {
+      return data.keys().hasAll(['classroomId', 'subjectId', 'teacherId', 'day', 'period', 'timeRange'])
+        && data.classroomId is string && data.classroomId.size() > 0 && data.classroomId.size() <= 128
+        && data.subjectId is string && data.subjectId.size() > 0 && data.subjectId.size() <= 128
+        && data.teacherId is string && data.teacherId.size() > 0 && data.teacherId.size() <= 128
+        && data.day is string && data.day.size() >= 2 && data.day.size() <= 32
+        && data.period is int && data.period >= 1 && data.period <= 24
+        && data.timeRange is string && data.timeRange.size() >= 3 && data.timeRange.size() <= 64
+        && (!('academicYear' in data) || data.academicYear == null || isValidYearId(data.academicYear))
+        && (!('substituteTeacherId' in data) || data.substituteTeacherId == null || (data.substituteTeacherId is string && data.substituteTeacherId.size() <= 128))
+        && (!('substituteNote' in data) || data.substituteNote == null || (data.substituteNote is string && data.substituteNote.size() <= 240));
+    }
+
     function isInitialAdminSignup() {
       return isVerifiedEmail()
         && 'email' in request.auth.token
@@ -437,7 +515,8 @@ service cloud.firestore {
 
     match /timetable_slots/{slotId} {
       allow get, list: if signedIn();
-      allow create, update, delete: if isValidId(slotId) && isAdmin();
+      allow create, update: if isValidId(slotId) && isAdmin() && isValidTimetableSlot(incoming());
+      allow delete: if isValidId(slotId) && isAdmin();
     }
 
     match /schedule_days/{dayId} {
@@ -454,13 +533,18 @@ service cloud.firestore {
     match /school_events/{eventId} {
       allow get, list: if signedIn();
       allow create: if isValidId(eventId) && isValidSchoolEvent(incoming()) && (
-        isAdmin() || (isStaff() && isClassScopedEvent(incoming()))
+        isAdmin() || (isClassScopedEvent(incoming()) && isHomeroomTeacherOf(incoming().classroomId))
       );
       allow update: if isValidId(eventId) && isValidSchoolEvent(incoming()) && (
-        isAdmin() || (isStaff() && isClassScopedEvent(existing()) && isClassScopedEvent(incoming()))
+        isAdmin() || (
+          isClassScopedEvent(existing())
+          && isClassScopedEvent(incoming())
+          && isHomeroomTeacherOf(existing().classroomId)
+          && isHomeroomTeacherOf(incoming().classroomId)
+        )
       );
       allow delete: if isValidId(eventId) && (
-        isAdmin() || (isStaff() && isClassScopedEvent(existing()))
+        isAdmin() || (isClassScopedEvent(existing()) && isHomeroomTeacherOf(existing().classroomId))
       );
     }
 
@@ -625,15 +709,27 @@ service cloud.firestore {
 
       match /entries/{entryId} {
         allow get, list: if isValidYearId(year) && (isStaff() || isParentOf(resource.data.learnerId));
-        allow create: if isValidYearId(year) && isValidId(entryId) && isStaff();
+        allow create: if isValidYearId(year)
+          && isValidId(entryId)
+          && isValidDiaryPayload(incoming())
+          && (!('academicYear' in incoming()) || incoming().academicYear == year)
+          && (isAdmin() || isOwnerTeacher(incoming().teacherId) || isHomeroomTeacherOf(incoming().classroomId));
         allow update: if isValidYearId(year) && isValidId(entryId) && (
-          isStaff() || (
+          (
+            isValidDiaryPayload(incoming())
+            && (!('academicYear' in incoming()) || incoming().academicYear == year)
+            && (isAdmin() || isOwnerTeacher(incoming().teacherId) || isHomeroomTeacherOf(incoming().classroomId))
+          ) || (
             isParentOf(resource.data.learnerId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['parentAcknowledged', 'parentComment', 'acknowledgedAt', 'updatedAt'])
             && (!('parentComment' in incoming()) || incoming().parentComment == null || (incoming().parentComment is string && incoming().parentComment.size() <= 1000))
           )
         );
-        allow delete: if isValidYearId(year) && isValidId(entryId) && isStaff();
+        allow delete: if isValidYearId(year) && isValidId(entryId) && (
+          isAdmin()
+          || isOwnerTeacher(existing().teacherId)
+          || (('classroomId' in existing()) && isHomeroomTeacherOf(existing().classroomId))
+        );
       }
     }
 
@@ -644,7 +740,11 @@ service cloud.firestore {
 
       match /entries/{entryId} {
         allow get, list: if isValidYearId(year) && (isStaff() || isParentOf(resource.data.learnerId));
-        allow create, update: if isValidYearId(year) && isValidId(entryId) && isStaff();
+        allow create, update: if isValidYearId(year)
+          && isValidId(entryId)
+          && isValidAssessmentPayload(incoming())
+          && (!('academicYear' in incoming()) || incoming().academicYear == year)
+          && (isAdmin() || isOwnerTeacher(incoming().teacherId));
         allow delete: if isValidYearId(year) && isValidId(entryId) && isAdmin();
       }
     }
@@ -656,7 +756,22 @@ service cloud.firestore {
 
       match /entries/{planId} {
         allow get, list: if isValidYearId(year) && isStaff();
-        allow create, update, delete: if isValidYearId(year) && isValidId(planId) && isStaff();
+        allow create: if isValidYearId(year)
+          && isValidId(planId)
+          && isValidLessonPlanPayload(incoming())
+          && (!('academicYear' in incoming()) || incoming().academicYear == year)
+          && (isAdmin() || isOwnerTeacher(incoming().teacherId));
+        allow update: if isValidYearId(year)
+          && isValidId(planId)
+          && isValidLessonPlanPayload(incoming())
+          && (!('academicYear' in incoming()) || incoming().academicYear == year)
+          && (
+            isAdmin()
+            || (isOwnerTeacher(existing().teacherId) && isOwnerTeacher(incoming().teacherId))
+          );
+        allow delete: if isValidYearId(year) && isValidId(planId) && (
+          isAdmin() || isOwnerTeacher(existing().teacherId)
+        );
       }
     }
 
@@ -667,19 +782,27 @@ service cloud.firestore {
 
       match /entries/{recordId} {
         allow get, list: if isValidYearId(year) && (isStaff() || isParentOf(resource.data.learnerId));
-        allow create, update: if isValidYearId(year) && isValidId(recordId) && isStaff();
+        allow create, update: if isValidYearId(year)
+          && isValidId(recordId)
+          && isValidAttendancePayload(incoming())
+          && (!('academicYear' in incoming()) || incoming().academicYear == year)
+          && (isAdmin() || isOwnerTeacher(incoming().teacherId) || isHomeroomTeacherOf(incoming().classroomId));
         allow delete: if isValidYearId(year) && isValidId(recordId) && isAdmin();
       }
     }
 
     match /timetable_by_year/{year} {
       allow get, list: if isValidYearId(year) && signedIn();
-      allow create, update: if isValidYearId(year) && isStaff();
-      allow delete: if isValidYearId(year) && isAdmin();
+      allow create, update, delete: if isValidYearId(year) && isAdmin();
 
       match /entries/{slotId} {
         allow get, list: if isValidYearId(year) && signedIn();
-        allow create, update, delete: if isValidYearId(year) && isValidId(slotId) && isAdmin();
+        allow create, update: if isValidYearId(year)
+          && isValidId(slotId)
+          && isAdmin()
+          && isValidTimetableSlot(incoming())
+          && (!('academicYear' in incoming()) || incoming().academicYear == year);
+        allow delete: if isValidYearId(year) && isValidId(slotId) && isAdmin();
       }
     }
 
@@ -690,14 +813,25 @@ service cloud.firestore {
 
       match /entries/{eventId} {
         allow get, list: if isValidYearId(year) && signedIn();
-        allow create: if isValidYearId(year) && isValidId(eventId) && isValidSchoolEvent(incoming()) && (
-          isAdmin() || (isStaff() && isClassScopedEvent(incoming()))
-        );
-        allow update: if isValidYearId(year) && isValidId(eventId) && isValidSchoolEvent(incoming()) && (
-          isAdmin() || (isStaff() && isClassScopedEvent(existing()) && isClassScopedEvent(incoming()))
-        );
+        allow create: if isValidYearId(year)
+          && isValidId(eventId)
+          && isValidSchoolEvent(incoming())
+          && (!('academicYear' in incoming()) || incoming().academicYear == year)
+          && (isAdmin() || (isClassScopedEvent(incoming()) && isHomeroomTeacherOf(incoming().classroomId)));
+        allow update: if isValidYearId(year)
+          && isValidId(eventId)
+          && isValidSchoolEvent(incoming())
+          && (!('academicYear' in incoming()) || incoming().academicYear == year)
+          && (
+            isAdmin() || (
+              isClassScopedEvent(existing())
+              && isClassScopedEvent(incoming())
+              && isHomeroomTeacherOf(existing().classroomId)
+              && isHomeroomTeacherOf(incoming().classroomId)
+            )
+          );
         allow delete: if isValidYearId(year) && isValidId(eventId) && (
-          isAdmin() || (isStaff() && isClassScopedEvent(existing()))
+          isAdmin() || (isClassScopedEvent(existing()) && isHomeroomTeacherOf(existing().classroomId))
         );
       }
     }

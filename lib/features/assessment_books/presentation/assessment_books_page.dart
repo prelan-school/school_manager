@@ -7,6 +7,8 @@ import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/teacher_scope.dart';
+import '../../../core/platform/web_io.dart';
+import '../../../core/utils/print_report.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/widgets/action_feedback.dart';
@@ -63,7 +65,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     final role = user?.role ?? PortalRole.admin;
     final isParent = role == PortalRole.parent;
     final scope = TeacherScope.resolve(ecs, role: role, user: user);
-    final visibleClassrooms = scope.visibleClassrooms(ecs);
+    final visibleClassrooms = scope.visibleTeachingClassrooms(ecs);
     final parentLearner = isParent
         ? [
             for (final id in user?.linkedLearnerIds ?? const <String>[])
@@ -170,7 +172,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     final ecs = ref.watch(schoolEcsProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
     final scope = TeacherScope.resolve(ecs, role: role, user: user);
-    final visibleClassrooms = scope.visibleClassrooms(ecs);
+    final visibleClassrooms = scope.visibleTeachingClassrooms(ecs);
     final visibleSubjects = scope.visibleSubjects(ecs);
 
     if (!_tabInitialized) {
@@ -247,7 +249,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
               if (ecs.findAnyLearnerById(id) != null)
                 ecs.findAnyLearnerById(id)!,
           ]
-        : scope.visibleLearners(ecs.activeLearners);
+        : scope.visibleTeachingLearners(ecs.activeLearners);
     if (_selectedStudentId.isEmpty ||
         !parentLearners.any((l) => l.id == _selectedStudentId)) {
       _selectedStudentId = parentLearners.firstOrNull?.id ?? '';
@@ -512,9 +514,9 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
   SchoolEcsState _scopedAssessmentEcs(SchoolEcsState ecs, TeacherScope scope) {
     if (!scope.isTeacher) return ecs;
     return ecs.copyWith(
-      classrooms: scope.visibleClassrooms(ecs),
+      classrooms: scope.visibleTeachingClassrooms(ecs),
       subjects: scope.visibleSubjects(ecs),
-      learners: scope.visibleLearners(ecs.learners),
+      learners: scope.visibleTeachingLearners(ecs.learners),
       graduatedLearners: const [],
       transferredLearners: const [],
       strands: ecs.strands.where(scope.canViewSchemeStrand).toList(),
@@ -543,7 +545,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
     final matrixLearners = _selectedClassroomId.isEmpty
         ? const <dynamic>[]
         : scope
-            .visibleLearners(ecs.activeLearners)
+            .visibleTeachingLearners(ecs.activeLearners)
             .where((l) => l.classroomId == _selectedClassroomId)
             .toList();
 
@@ -607,7 +609,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   decoration: InputDecoration(
                     labelText: 'Classroom',
                     hintText: visibleClassrooms.isEmpty
-                        ? 'No homeroom assigned'
+                        ? 'No assigned stream'
                         : null,
                   ),
                   items: visibleClassrooms
@@ -1229,10 +1231,10 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
           ScholaEmptyState(
             icon: Icons.school_outlined,
             title: visibleClassrooms.isEmpty
-                ? 'No homeroom class assigned'
+                ? 'No assigned stream'
                 : 'No learning areas assigned',
             message: visibleClassrooms.isEmpty
-                ? 'Your teacher profile must be assigned as class teacher for at least one stream to record assessments here.'
+                ? 'Your teacher profile must be assigned a homeroom or timetabled stream to record assessments here.'
                 : 'No learning areas are assigned to your teacher profile yet.',
           )
         else
@@ -1325,11 +1327,35 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       ),
               ),
               if (report != null)
-                OutlinedButton.icon(
-                  onPressed: () =>
-                      _showOfficialCbeReportDialog(context, report),
-                  icon: const Icon(Icons.assignment_outlined, size: 16),
-                  label: const Text('Official CBE Report Card'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => _showOfficialCbeReportDialog(
+                        context,
+                        ecs,
+                        report,
+                        allowedSubjectIds:
+                            scope.isTeacher ? scope.assignedSubjectIds : null,
+                      ),
+                      icon: const Icon(Icons.assignment_outlined, size: 16),
+                      label: const Text('Official CBE Report Card'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () => printHtml(
+                        buildCbeTermReportHtml(
+                          ecs,
+                          report,
+                          allowedSubjectIds: scope.isTeacher
+                              ? scope.assignedSubjectIds
+                              : null,
+                        ),
+                      ),
+                      icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                      label: const Text('Print / Save PDF'),
+                    ),
+                  ],
                 ),
             ],
           ),
@@ -1691,7 +1717,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   decoration: InputDecoration(
                     labelText: 'Classroom',
                     hintText: visibleClassrooms.isEmpty
-                        ? 'No homeroom assigned'
+                        ? 'No assigned stream'
                         : null,
                   ),
                   items: visibleClassrooms
@@ -1760,11 +1786,11 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
             icon: Icons.verified_outlined,
             title: scope.isTeacher &&
                     (visibleClassrooms.isEmpty || visibleSubjects.isEmpty)
-                ? 'No assigned homeroom or learning area to audit'
+                ? 'No assigned stream or learning area to audit'
                 : 'No substrands found for this audit',
             message: scope.isTeacher &&
                     (visibleClassrooms.isEmpty || visibleSubjects.isEmpty)
-                ? 'Ensure your teacher profile has a homeroom stream and assigned learning areas.'
+                ? 'Ensure your teacher profile has a homeroom or timetabled stream and assigned learning areas.'
                 : 'No scheme substrands match this classroom and subject yet.',
             action: OutlinedButton.icon(
               onPressed: () => PortalNavigator.go(context, '/schemes'),
@@ -2209,8 +2235,10 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
 
   Future<void> _showOfficialCbeReportDialog(
     BuildContext context,
-    LearnerCbeReport report,
-  ) async {
+    SchoolEcsState ecs,
+    LearnerCbeReport report, {
+    Set<String>? allowedSubjectIds,
+  }) async {
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) {
@@ -2286,6 +2314,17 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
             ),
           ),
           actions: [
+            OutlinedButton.icon(
+              onPressed: () => printHtml(
+                buildCbeTermReportHtml(
+                  ecs,
+                  report,
+                  allowedSubjectIds: allowedSubjectIds,
+                ),
+              ),
+              icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+              label: const Text('Print / Save PDF'),
+            ),
             FilledButton(
               onPressed: () => Navigator.of(dialogCtx).pop(),
               child: const Text('Close'),

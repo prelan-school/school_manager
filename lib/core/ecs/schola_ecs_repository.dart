@@ -16,6 +16,7 @@ import 'annual_rollover.dart';
 import 'archived_record.dart';
 import 'audit_log.dart';
 import 'ecs_seed_data.dart';
+import 'offline_sync_queue.dart';
 import 'school_entity.dart';
 import 'uniqueness_engine.dart';
 
@@ -61,6 +62,16 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
                 )
               : initialSchoolEcsState,
         ) {
+    _offlineQueue = OfflineWriteQueueStore(
+      userKey: currentUser?.uid ?? 'local',
+    );
+    if (_offlineQueue.isNotEmpty) {
+      state = state.copyWith(
+        pendingSyncCount: _offlineQueue.length,
+        syncError:
+            '${_offlineQueue.length} offline change(s) queued and awaiting cloud sync.',
+      );
+    }
     if (useFirestore && _db != null && currentUser != null) {
       unawaited(_bootstrapCoreCatalog(currentUser));
     }
@@ -69,6 +80,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   final bool useFirestore;
   final FirebaseFirestore? _db;
   final AuthUser? _currentUser;
+  late final OfflineWriteQueueStore _offlineQueue;
+  bool _isFlushingQueue = false;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   final Map<String, String> _streamErrors = {};
   final Map<String, Future<void>> _inFlightLoads = {};
@@ -111,21 +124,122 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
+  bool _isOfflineException(Object err) {
+    if (err is FirebaseException) {
+      final lower = (err.message ?? '').toLowerCase();
+      if (err.code == 'unavailable' ||
+          err.code == 'deadline-exceeded' ||
+          err.code == 'aborted' ||
+          lower.contains('offline') ||
+          lower.contains('network') ||
+          lower.contains(
+            'failed to get document because the client is offline',
+          )) {
+        return true;
+      }
+    }
+    final msg = err.toString().toLowerCase();
+    return msg.contains('client is offline') ||
+        msg.contains('network error') ||
+        msg.contains('unavailable');
+  }
+
   void _clearStreamError(String key) {
     if (!mounted) return;
     final removed = _streamErrors.remove(key);
     if (removed != null) {
       if (_streamErrors.isEmpty) {
-        state = state.copyWith(clearSyncError: true);
+        if (_offlineQueue.isEmpty) {
+          state = state.copyWith(clearSyncError: true, pendingSyncCount: 0);
+        } else {
+          state = state.copyWith(
+            pendingSyncCount: _offlineQueue.length,
+            syncError:
+                '${_offlineQueue.length} offline change(s) queued and awaiting cloud sync.',
+          );
+        }
       } else {
         state = state.copyWith(syncError: _streamErrors.values.first);
       }
     }
+    if (_offlineQueue.isNotEmpty) {
+      unawaited(flushOfflineQueue());
+    }
+  }
+
+  Future<int> flushOfflineQueue() async {
+    final db = _db;
+    if (!useFirestore ||
+        db == null ||
+        _offlineQueue.isEmpty ||
+        _isFlushingQueue) {
+      return 0;
+    }
+    _isFlushingQueue = true;
+    var flushedCount = 0;
+    try {
+      final pending = [..._offlineQueue.items];
+      const batchLimit = 150;
+      for (var i = 0; i < pending.length; i += batchLimit) {
+        final slice = pending.sublist(
+          i,
+          (i + batchLimit) > pending.length ? pending.length : (i + batchLimit),
+        );
+        final batch = db.batch();
+        final touchedYears = <String>{};
+        for (final op in slice) {
+          if (op.yearRootCollection != null && op.yearId != null) {
+            final yearKey = '${op.yearRootCollection}::${op.yearId}';
+            if (touchedYears.add(yearKey)) {
+              _touchYearDoc(batch, db, op.yearRootCollection!, op.yearId!);
+            }
+          }
+          final docRef = db.collection(op.collectionPath).doc(op.docId);
+          if (op.merge) {
+            batch.set(docRef, op.payload, SetOptions(merge: true));
+          } else {
+            batch.set(docRef, op.payload);
+          }
+        }
+        await batch.commit();
+        _offlineQueue.removeIds(slice.map((op) => op.id).toSet());
+        flushedCount += slice.length;
+      }
+      if (mounted) {
+        if (_offlineQueue.isEmpty) {
+          state = state.copyWith(
+            pendingSyncCount: 0,
+            clearSyncError: _streamErrors.isEmpty,
+            syncError:
+                _streamErrors.isNotEmpty ? _streamErrors.values.first : null,
+          );
+        } else {
+          state = state.copyWith(
+            pendingSyncCount: _offlineQueue.length,
+            syncError:
+                '${_offlineQueue.length} offline change(s) still awaiting cloud sync.',
+          );
+        }
+      }
+    } catch (err) {
+      if (!_isOfflineException(err) && mounted) {
+        final msg =
+            _friendlyFirestoreError(err, contextLabel: 'Offline queue');
+        state = state.copyWith(
+          pendingSyncCount: _offlineQueue.length,
+          syncError: msg,
+        );
+      }
+    } finally {
+      _isFlushingQueue = false;
+    }
+    return flushedCount;
   }
 
   Future<void> _writeFirestore(
     Future<void> Function(FirebaseFirestore db) writeOp, {
     String blockingMessage = 'Saving changes...',
+    List<OfflineWriteOp> Function()? offlineFallbackOps,
   }) async {
     final db = _db;
     if (!useFirestore || db == null) {
@@ -136,12 +250,28 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         () => writeOp(db),
         message: blockingMessage,
       );
-      if (mounted && _streamErrors.isEmpty && state.syncError != null) {
+      if (_offlineQueue.isNotEmpty) {
+        unawaited(flushOfflineQueue());
+      } else if (mounted && _streamErrors.isEmpty && state.syncError != null) {
         state = state.copyWith(clearSyncError: true);
       }
     } on DuplicateRecordException {
       rethrow;
     } catch (err) {
+      if (offlineFallbackOps != null && _isOfflineException(err)) {
+        final ops = offlineFallbackOps();
+        if (ops.isNotEmpty) {
+          _offlineQueue.enqueueAll(ops);
+          if (mounted) {
+            state = state.copyWith(
+              pendingSyncCount: _offlineQueue.length,
+              syncError:
+                  '${_offlineQueue.length} change(s) saved locally offline and will sync automatically when connected.',
+            );
+          }
+          return;
+        }
+      }
       final msg = _friendlyFirestoreError(err);
       if (mounted) {
         state = state.copyWith(syncError: msg);
@@ -332,6 +462,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     unawaited(
       pending.catchError((Object err) {
         if (mounted) {
+          if (_isOfflineException(err) && _offlineQueue.isNotEmpty) {
+            return;
+          }
           state = state.copyWith(syncError: _friendlyFirestoreError(err));
         }
       }),
@@ -693,6 +826,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         );
       }
       await ensureYearWorkspaceLoaded(normalized);
+      _attachRealtimeOperationalListeners(academicYear: normalized);
     }
   }
 
@@ -1450,13 +1584,228 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
     if (user.role == PortalRole.parent) {
       await _loadParentScopedData(user);
+      if (!mounted) return;
     }
+    _attachRealtimeOperationalListeners(academicYear: state.activeAcademicYear);
+    if (_offlineQueue.isNotEmpty) {
+      unawaited(flushOfflineQueue());
+    }
+  }
+
+  List<T> _applySnapshotDocChanges<T>(
+    List<T> current,
+    List<DocumentChange<Map<String, dynamic>>> changes,
+    T Function(String id, Map<String, dynamic> data) fromDoc,
+    String Function(T item) idOf, {
+    int Function(T a, T b)? sortBy,
+  }) {
+    if (changes.isEmpty) return current;
+    final byId = <String, T>{
+      for (final item in current) idOf(item): item,
+    };
+    for (final change in changes) {
+      final doc = change.doc;
+      if (change.type == DocumentChangeType.removed) {
+        byId.remove(doc.id);
+      } else {
+        final data = doc.data();
+        if (data != null) {
+          final parsed = fromDoc(doc.id, data);
+          byId[idOf(parsed)] = parsed;
+        }
+      }
+    }
+    final next = byId.values.toList();
+    if (sortBy != null) {
+      next.sort(sortBy);
+    }
+    return next;
+  }
+
+  void _attachRealtimeOperationalListeners({String? academicYear}) {
+    _cancelSubscriptions();
+    final db = _db;
+    final user = _currentUser;
+    if (!useFirestore || db == null || user == null || !mounted) return;
+
+    final targetYear =
+        normalizeAcademicYear(academicYear ?? state.activeAcademicYear);
+
+    // 1. Live school & class calendar events for active year
+    _subscriptions.add(
+      db
+          .collection('events_by_year')
+          .doc(targetYear)
+          .collection('entries')
+          .snapshots()
+          .listen(
+            (snap) {
+              if (!mounted) return;
+              _clearStreamError('Events live sync');
+              if (snap.docChanges.isEmpty) return;
+              final nextEvents = _applySnapshotDocChanges(
+                state.schoolEvents,
+                snap.docChanges,
+                (id, data) {
+                  final evt = SchoolEventEntity.fromMap(id, data);
+                  return evt.academicYear == null
+                      ? evt.copyWith(academicYear: targetYear)
+                      : evt;
+                },
+                (e) => e.id,
+                sortBy: (a, b) => a.date.compareTo(b.date),
+              );
+              state = state.copyWith(schoolEvents: nextEvents);
+            },
+            onError: (err) => _recordStreamError('Events live sync', err),
+          ),
+    );
+
+    if (user.role == PortalRole.parent) {
+      final linkedIds = user.linkedLearnerIds
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toSet()
+          .toList();
+      if (linkedIds.isEmpty) return;
+      final chunks = _chunksOf10(linkedIds);
+      for (final chunk in chunks) {
+        _subscriptions.add(
+          db
+              .collection('diary_by_year')
+              .doc(targetYear)
+              .collection('entries')
+              .where('learnerId', whereIn: chunk)
+              .snapshots()
+              .listen(
+                (snap) {
+                  if (!mounted) return;
+                  _clearStreamError('Diary live sync');
+                  if (snap.docChanges.isEmpty) return;
+                  final nextDiary = _applySnapshotDocChanges(
+                    state.diaryEntries,
+                    snap.docChanges,
+                    (id, data) {
+                      final e = DiaryEntryEntity.fromMap(id, data);
+                      return e.academicYear == null
+                          ? e.copyWith(academicYear: targetYear)
+                          : e;
+                    },
+                    (e) => '${e.effectiveAcademicYear}::${e.id}',
+                    sortBy: (a, b) => b.date.compareTo(a.date),
+                  );
+                  state = state.copyWith(diaryEntries: nextDiary);
+                },
+                onError: (err) => _recordStreamError('Diary live sync', err),
+              ),
+        );
+        _subscriptions.add(
+          db
+              .collection('attendance_by_year')
+              .doc(targetYear)
+              .collection('entries')
+              .where('learnerId', whereIn: chunk)
+              .snapshots()
+              .listen(
+                (snap) {
+                  if (!mounted) return;
+                  _clearStreamError('Attendance live sync');
+                  if (snap.docChanges.isEmpty) return;
+                  final nextAtt = _applySnapshotDocChanges(
+                    state.attendanceRecords,
+                    snap.docChanges,
+                    (id, data) {
+                      final r = AttendanceRecordEntity.fromMap(id, data);
+                      return r.academicYear == null
+                          ? r.copyWith(academicYear: targetYear)
+                          : r;
+                    },
+                    (r) =>
+                        '${r.effectiveAcademicYear}::${r.learnerId}_${r.date}',
+                    sortBy: (a, b) => b.date.compareTo(a.date),
+                  );
+                  state = state.copyWith(attendanceRecords: nextAtt);
+                },
+                onError: (err) =>
+                    _recordStreamError('Attendance live sync', err),
+              ),
+        );
+      }
+      return;
+    }
+
+    // Staff live operational sync: recent 14 days of attendance + active-year diary
+    final recentAttCutoff = DateTime.now()
+        .subtract(const Duration(days: 14))
+        .toIso8601String()
+        .substring(0, 10);
+    _subscriptions.add(
+      db
+          .collection('diary_by_year')
+          .doc(targetYear)
+          .collection('entries')
+          .snapshots()
+          .listen(
+            (snap) {
+              if (!mounted) return;
+              _clearStreamError('Diary live sync');
+              if (snap.docChanges.isEmpty) return;
+              final nextDiary = _applySnapshotDocChanges(
+                state.diaryEntries,
+                snap.docChanges,
+                (id, data) {
+                  final e = DiaryEntryEntity.fromMap(id, data);
+                  return e.academicYear == null
+                      ? e.copyWith(academicYear: targetYear)
+                      : e;
+                },
+                (e) => '${e.effectiveAcademicYear}::${e.id}',
+                sortBy: (a, b) => b.date.compareTo(a.date),
+              );
+              state = state.copyWith(diaryEntries: nextDiary);
+            },
+            onError: (err) => _recordStreamError('Diary live sync', err),
+          ),
+    );
+    _subscriptions.add(
+      db
+          .collection('attendance_by_year')
+          .doc(targetYear)
+          .collection('entries')
+          .where('date', isGreaterThanOrEqualTo: recentAttCutoff)
+          .snapshots()
+          .listen(
+            (snap) {
+              if (!mounted) return;
+              _clearStreamError('Attendance live sync');
+              if (snap.docChanges.isEmpty) return;
+              final nextAtt = _applySnapshotDocChanges(
+                state.attendanceRecords,
+                snap.docChanges,
+                (id, data) {
+                  final r = AttendanceRecordEntity.fromMap(id, data);
+                  return r.academicYear == null
+                      ? r.copyWith(academicYear: targetYear)
+                      : r;
+                },
+                (r) => '${r.effectiveAcademicYear}::${r.learnerId}_${r.date}',
+                sortBy: (a, b) => b.date.compareTo(a.date),
+              );
+              state = state.copyWith(attendanceRecords: nextAtt);
+            },
+            onError: (err) => _recordStreamError('Attendance live sync', err),
+          ),
+    );
   }
 
   Future<void> _loadParentScopedData(AuthUser user) async {
     final db = _db;
     if (!useFirestore || db == null) return;
-    final scopedIds = user.linkedLearnerIds.take(10).toList();
+    final scopedIds = user.linkedLearnerIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
     if (scopedIds.isEmpty) {
       state = state.copyWith(
         learners: const [],
@@ -1485,51 +1834,77 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           ...state.academicYears.map((y) => y.year),
           state.activeAcademicYear,
         }.toList();
+        final chunks = _chunksOf10(scopedIds);
 
-        final learnerSnapFuture = db
-            .collection('learners')
-            .where(FieldPath.documentId, whereIn: scopedIds)
-            .get();
-        final legacyFutures = Future.wait([
-          db.collection('diary_entries').where('learnerId', whereIn: scopedIds).get(),
-          db
-              .collection('assessment_entries')
-              .where('learnerId', whereIn: scopedIds)
-              .get(),
-          db
-              .collection('attendance_records')
-              .where('learnerId', whereIn: scopedIds)
-              .get(),
+        final learnerSnapsFuture = Future.wait([
+          for (final chunk in chunks)
+            db
+                .collection('learners')
+                .where(FieldPath.documentId, whereIn: chunk)
+                .get(),
+        ]);
+        final legacyDiaryFuture = Future.wait([
+          for (final chunk in chunks)
+            db
+                .collection('diary_entries')
+                .where('learnerId', whereIn: chunk)
+                .get(),
+        ]);
+        final legacyAssessFuture = Future.wait([
+          for (final chunk in chunks)
+            db
+                .collection('assessment_entries')
+                .where('learnerId', whereIn: chunk)
+                .get(),
+        ]);
+        final legacyAttFuture = Future.wait([
+          for (final chunk in chunks)
+            db
+                .collection('attendance_records')
+                .where('learnerId', whereIn: chunk)
+                .get(),
         ]);
         final yearFutures = Future.wait([
           for (final y in years)
             Future.wait([
-              db
-                  .collection('diary_by_year')
-                  .doc(y)
-                  .collection('entries')
-                  .where('learnerId', whereIn: scopedIds)
-                  .get(),
-              db
-                  .collection('assessments_by_year')
-                  .doc(y)
-                  .collection('entries')
-                  .where('learnerId', whereIn: scopedIds)
-                  .get(),
-              db
-                  .collection('attendance_by_year')
-                  .doc(y)
-                  .collection('entries')
-                  .where('learnerId', whereIn: scopedIds)
-                  .get(),
+              Future.wait([
+                for (final chunk in chunks)
+                  db
+                      .collection('diary_by_year')
+                      .doc(y)
+                      .collection('entries')
+                      .where('learnerId', whereIn: chunk)
+                      .get(),
+              ]),
+              Future.wait([
+                for (final chunk in chunks)
+                  db
+                      .collection('assessments_by_year')
+                      .doc(y)
+                      .collection('entries')
+                      .where('learnerId', whereIn: chunk)
+                      .get(),
+              ]),
+              Future.wait([
+                for (final chunk in chunks)
+                  db
+                      .collection('attendance_by_year')
+                      .doc(y)
+                      .collection('entries')
+                      .where('learnerId', whereIn: chunk)
+                      .get(),
+              ]),
             ]),
         ]);
 
-        final learnerSnap = await learnerSnapFuture;
-        final legacySnaps = await legacyFutures;
+        final learnerSnaps = await learnerSnapsFuture;
+        final legacyDiarySnaps = await legacyDiaryFuture;
+        final legacyAssessSnaps = await legacyAssessFuture;
+        final legacyAttSnaps = await legacyAttFuture;
         final yearSnaps = await yearFutures;
 
-        final learners = learnerSnap.docs
+        final learners = learnerSnaps
+            .expand((s) => s.docs)
             .map((d) => LearnerEntity.fromMap(d.id, d.data()))
             .toList();
 
@@ -1597,37 +1972,37 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         final yearAttendance = <AttendanceRecordEntity>[];
         for (var i = 0; i < years.length; i++) {
           final y = years[i];
-          final snaps = yearSnaps[i];
+          final yearBuckets = yearSnaps[i];
           yearDiary.addAll(
-            snaps[0].docs.map((d) {
+            yearBuckets[0].expand((s) => s.docs).map((d) {
               final e = DiaryEntryEntity.fromMap(d.id, d.data());
               return e.academicYear == null ? e.copyWith(academicYear: y) : e;
             }),
           );
           yearAssessments.addAll(
-            snaps[1].docs.map((d) {
+            yearBuckets[1].expand((s) => s.docs).map((d) {
               final a = AssessmentEntryEntity.fromMap(d.id, d.data());
               return a.academicYear == null ? a.copyWith(academicYear: y) : a;
             }),
           );
           yearAttendance.addAll(
-            snaps[2].docs.map((d) {
+            yearBuckets[2].expand((s) => s.docs).map((d) {
               final r = AttendanceRecordEntity.fromMap(d.id, d.data());
               return r.academicYear == null ? r.copyWith(academicYear: y) : r;
             }),
           );
         }
 
-        final legacyDiary = legacySnaps[0]
-            .docs
+        final legacyDiary = legacyDiarySnaps
+            .expand((s) => s.docs)
             .map((d) => DiaryEntryEntity.fromMap(d.id, d.data()))
             .toList();
-        final legacyAssessments = legacySnaps[1]
-            .docs
+        final legacyAssessments = legacyAssessSnaps
+            .expand((s) => s.docs)
             .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
             .toList();
-        final legacyAttendance = legacySnaps[2]
-            .docs
+        final legacyAttendance = legacyAttSnaps
+            .expand((s) => s.docs)
             .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
             .toList();
 
@@ -3275,19 +3650,33 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       gradeLevel: entry.gradeLevel ?? _gradeForClassroom(entry.classroomId),
     );
     state = state.copyWith(diaryEntries: [enriched, ...state.diaryEntries]);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      _touchYearDoc(batch, db, 'diary_by_year', targetYear);
-      batch.set(
-        db
-            .collection('diary_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc(enriched.id),
-        enriched.toMap(),
-      );
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) {
+        final batch = db.batch();
+        _touchYearDoc(batch, db, 'diary_by_year', targetYear);
+        batch.set(
+          db
+              .collection('diary_by_year')
+              .doc(targetYear)
+              .collection('entries')
+              .doc(enriched.id),
+          enriched.toMap(),
+        );
+        return batch.commit();
+      },
+      offlineFallbackOps: () => [
+        OfflineWriteOp(
+          id: 'diary_${targetYear}_${enriched.id}',
+          collectionPath: 'diary_by_year/$targetYear/entries',
+          docId: enriched.id,
+          payload: enriched.toMap(),
+          yearRootCollection: 'diary_by_year',
+          yearId: targetYear,
+          label: 'Diary ${enriched.date}',
+          queuedAt: _nowIso(),
+        ),
+      ],
+    );
     final learner = state.findAnyLearnerById(enriched.learnerId);
     final teacher =
         state.teachers.where((t) => t.id == enriched.teacherId).firstOrNull;
@@ -4656,19 +5045,33 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       gradeLevel: entry.gradeLevel ?? _gradeForClassroom(clsId),
     );
     state = state.copyWith(assessments: [enriched, ...state.assessments]);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      _touchYearDoc(batch, db, 'assessments_by_year', targetYear);
-      batch.set(
-        db
-            .collection('assessments_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc(enriched.id),
-        enriched.toMap(),
-      );
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) {
+        final batch = db.batch();
+        _touchYearDoc(batch, db, 'assessments_by_year', targetYear);
+        batch.set(
+          db
+              .collection('assessments_by_year')
+              .doc(targetYear)
+              .collection('entries')
+              .doc(enriched.id),
+          enriched.toMap(),
+        );
+        return batch.commit();
+      },
+      offlineFallbackOps: () => [
+        OfflineWriteOp(
+          id: 'asm_${targetYear}_${enriched.id}',
+          collectionPath: 'assessments_by_year/$targetYear/entries',
+          docId: enriched.id,
+          payload: enriched.toMap(),
+          yearRootCollection: 'assessments_by_year',
+          yearId: targetYear,
+          label: 'Assessment ${enriched.scorePercent}%',
+          queuedAt: _nowIso(),
+        ),
+      ],
+    );
     final subj =
         state.subjects.where((s) => s.id == enriched.subjectId).firstOrNull;
     final teacher =
@@ -4762,19 +5165,33 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
 
     state = state.copyWith(assessments: nextAssessments);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      _touchYearDoc(batch, db, 'assessments_by_year', resolvedYear);
-      batch.set(
-        db
-            .collection('assessments_by_year')
-            .doc(resolvedYear)
-            .collection('entries')
-            .doc(updatedEntry.id),
-        updatedEntry.toMap(),
-      );
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) {
+        final batch = db.batch();
+        _touchYearDoc(batch, db, 'assessments_by_year', resolvedYear);
+        batch.set(
+          db
+              .collection('assessments_by_year')
+              .doc(resolvedYear)
+              .collection('entries')
+              .doc(updatedEntry.id),
+          updatedEntry.toMap(),
+        );
+        return batch.commit();
+      },
+      offlineFallbackOps: () => [
+        OfflineWriteOp(
+          id: 'asm_${resolvedYear}_${updatedEntry.id}',
+          collectionPath: 'assessments_by_year/$resolvedYear/entries',
+          docId: updatedEntry.id,
+          payload: updatedEntry.toMap(),
+          yearRootCollection: 'assessments_by_year',
+          yearId: resolvedYear,
+          label: 'Quick rating ${updatedEntry.mastery.label}',
+          queuedAt: _nowIso(),
+        ),
+      ],
+    );
 
     await _recordAudit(
       action: existingIdx >= 0 ? 'updated' : 'recorded',
@@ -5270,19 +5687,34 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             .toList()
         : [enriched, ...state.attendanceRecords];
     state = state.copyWith(attendanceRecords: nextList);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      _touchYearDoc(batch, db, 'attendance_by_year', targetYear);
-      batch.set(
-        db
-            .collection('attendance_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc('${enriched.learnerId}_${enriched.date}'),
-        enriched.toMap(),
-      );
-      return batch.commit();
-    });
+    final attDocId = '${enriched.learnerId}_${enriched.date}';
+    await _writeFirestore(
+      (db) {
+        final batch = db.batch();
+        _touchYearDoc(batch, db, 'attendance_by_year', targetYear);
+        batch.set(
+          db
+              .collection('attendance_by_year')
+              .doc(targetYear)
+              .collection('entries')
+              .doc(attDocId),
+          enriched.toMap(),
+        );
+        return batch.commit();
+      },
+      offlineFallbackOps: () => [
+        OfflineWriteOp(
+          id: 'att_${targetYear}_$attDocId',
+          collectionPath: 'attendance_by_year/$targetYear/entries',
+          docId: attDocId,
+          payload: enriched.toMap(),
+          yearRootCollection: 'attendance_by_year',
+          yearId: targetYear,
+          label: 'Attendance ${enriched.date}',
+          queuedAt: _nowIso(),
+        ),
+      ],
+    );
     final learner = state.findAnyLearnerById(enriched.learnerId);
     final teacher =
         state.teachers.where((t) => t.id == enriched.teacherId).firstOrNull;
@@ -5351,21 +5783,36 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
 
     state = state.copyWith(attendanceRecords: records);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      _touchYearDoc(batch, db, 'attendance_by_year', targetYear);
-      for (final rec in updatedRecords) {
-        batch.set(
-          db
-              .collection('attendance_by_year')
-              .doc(targetYear)
-              .collection('entries')
-              .doc('${rec.learnerId}_${rec.date}'),
-          rec.toMap(),
-        );
-      }
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) {
+        final batch = db.batch();
+        _touchYearDoc(batch, db, 'attendance_by_year', targetYear);
+        for (final rec in updatedRecords) {
+          batch.set(
+            db
+                .collection('attendance_by_year')
+                .doc(targetYear)
+                .collection('entries')
+                .doc('${rec.learnerId}_${rec.date}'),
+            rec.toMap(),
+          );
+        }
+        return batch.commit();
+      },
+      offlineFallbackOps: () => [
+        for (final rec in updatedRecords)
+          OfflineWriteOp(
+            id: 'att_${targetYear}_${rec.learnerId}_${rec.date}',
+            collectionPath: 'attendance_by_year/$targetYear/entries',
+            docId: '${rec.learnerId}_${rec.date}',
+            payload: rec.toMap(),
+            yearRootCollection: 'attendance_by_year',
+            yearId: targetYear,
+            label: 'Register $date',
+            queuedAt: _nowIso(),
+          ),
+      ],
+    );
     return updatedRecords.length;
   }
 
@@ -5466,21 +5913,36 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
 
     state = state.copyWith(attendanceRecords: records);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      _touchYearDoc(batch, db, 'attendance_by_year', targetYear);
-      for (final rec in copiedRecords) {
-        batch.set(
-          db
-              .collection('attendance_by_year')
-              .doc(targetYear)
-              .collection('entries')
-              .doc('${rec.learnerId}_${rec.date}'),
-          rec.toMap(),
-        );
-      }
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) {
+        final batch = db.batch();
+        _touchYearDoc(batch, db, 'attendance_by_year', targetYear);
+        for (final rec in copiedRecords) {
+          batch.set(
+            db
+                .collection('attendance_by_year')
+                .doc(targetYear)
+                .collection('entries')
+                .doc('${rec.learnerId}_${rec.date}'),
+            rec.toMap(),
+          );
+        }
+        return batch.commit();
+      },
+      offlineFallbackOps: () => [
+        for (final rec in copiedRecords)
+          OfflineWriteOp(
+            id: 'att_${targetYear}_${rec.learnerId}_${rec.date}',
+            collectionPath: 'attendance_by_year/$targetYear/entries',
+            docId: '${rec.learnerId}_${rec.date}',
+            payload: rec.toMap(),
+            yearRootCollection: 'attendance_by_year',
+            yearId: targetYear,
+            label: 'Register $toDate',
+            queuedAt: _nowIso(),
+          ),
+      ],
+    );
 
     final cls =
         state.classrooms.where((c) => c.id == classroomId).firstOrNull;
@@ -5826,8 +6288,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       return 'Day, time range, and room code are required.';
     }
     final targetYear = _resolveYear(explicitYear: slot.academicYear);
+    final clearSub = slot.substituteTeacherId == null ||
+        slot.substituteTeacherId!.trim().isEmpty ||
+        slot.substituteTeacherId!.trim() == slot.teacherId;
     final enriched = slot.copyWith(
       clearLessonPlan: true,
+      clearSubstitute: clearSub,
       academicYear: targetYear,
       gradeLevel: slot.gradeLevel ?? _gradeForClassroom(slot.classroomId),
     );

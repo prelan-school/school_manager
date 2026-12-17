@@ -56,7 +56,7 @@ List<AttentionItem> computeAttentionItems({
     case PortalRole.teacher:
       if (teacherId != null && teacherId.isNotEmpty) {
         final mySlots = state.activeYearTimetableSlots
-            .where((s) => s.day == dayCode && s.teacherId == teacherId)
+            .where((s) => s.day == dayCode && s.involvesTeacher(teacherId))
             .toList();
         if (mySlots.isNotEmpty) {
           items.add(AttentionItem(

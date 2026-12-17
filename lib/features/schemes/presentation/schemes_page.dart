@@ -51,9 +51,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     final activeStrands = scope != null && scope.isTeacher
         ? ecs.activeYearStrands.where(scope.canViewSchemeStrand)
         : ecs.activeYearStrands;
-    final visibleClassIds = scope != null && scope.isTeacher
-        ? {...scope.homeroomClassroomIds, ...scope.timetableClassroomIds}
-        : null;
+    final visibleClassIds =
+        scope != null && scope.isTeacher ? scope.teachingClassroomIds : null;
     final grades = <String>{
       for (final c in ecs.classrooms)
         if ((visibleClassIds == null || visibleClassIds.contains(c.id)) &&
@@ -1548,7 +1547,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     final visibleGrades = effectiveGradeFilter == 'ALL'
         ? allGrades
         : allGrades.where((g) => g == effectiveGradeFilter).toList();
-    final templateClassSource = scope.visibleClassrooms(ecs);
+    final templateClassSource = scope.visibleTeachingClassrooms(ecs);
     final templateInitialClass = effectiveGradeFilter == 'ALL'
         ? null
         : templateClassSource
