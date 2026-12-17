@@ -5,6 +5,9 @@ import '../../../app/router.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/teacher_scope.dart';
+import '../../../core/platform/web_io.dart';
+import '../../../core/utils/csv.dart';
+import '../../../core/utils/print_report.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/attendance_record.dart';
@@ -18,8 +21,9 @@ class ClassRegisterPage extends ConsumerStatefulWidget {
 
 class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
     with BusyActionMixin {
-  final String _monthDay = '11-25';
+  String _monthDay = '11-25';
   String _classroomId = 'cls_5a';
+  AttendanceStatus? _statusFilter;
 
   @override
   void initState() {
@@ -107,6 +111,22 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
       }
     }
 
+    final activeClassroom = visibleClassrooms
+        .where((c) => c.id == effectiveClassroomId)
+        .firstOrNull;
+    final today = DateTime.now();
+    final todayMonthDay =
+        '${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+
+    final filteredLearners = _statusFilter == null
+        ? learners
+        : learners.where((l) {
+            final rec = yearAttendance
+                .where((r) => r.learnerId == l.id && r.date == activeDate)
+                .firstOrNull;
+            return (rec?.status ?? AttendanceStatus.present) == _statusFilter;
+          }).toList();
+
     return ScholaPageContainer(
       children: [
         if (ecs.hasAnyLoadingScope) ...[
@@ -120,6 +140,46 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
               : 'Roll call for $activeDate (${ecs.activeAcademicYear}). Tap a learner name to open their longitudinal profile.',
           actions: [
             if (role != PortalRole.parent) ...[
+              OutlinedButton.icon(
+                onPressed: isBusy
+                    ? null
+                    : () async {
+                        final initial = DateTime.tryParse(activeDate) ??
+                            DateTime(ecs.activeAcademicYear, 11, 25);
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: initial,
+                          firstDate: DateTime(ecs.activeAcademicYear, 1, 1),
+                          lastDate: DateTime(ecs.activeAcademicYear, 12, 31),
+                        );
+                        if (picked != null && mounted) {
+                          final mm = picked.month.toString().padLeft(2, '0');
+                          final dd = picked.day.toString().padLeft(2, '0');
+                          setState(() => _monthDay = '$mm-$dd');
+                          _loadClassRegisterData(
+                            classroomId: effectiveClassroomId.isEmpty
+                                ? null
+                                : effectiveClassroomId,
+                          );
+                        }
+                      },
+                icon: const Icon(Icons.calendar_today_outlined, size: 15),
+                label: Text(activeDate),
+              ),
+              if (_monthDay != todayMonthDay)
+                OutlinedButton(
+                  onPressed: isBusy
+                      ? null
+                      : () {
+                          setState(() => _monthDay = todayMonthDay);
+                          _loadClassRegisterData(
+                            classroomId: effectiveClassroomId.isEmpty
+                                ? null
+                                : effectiveClassroomId,
+                          );
+                        },
+                  child: const Text('Today'),
+                ),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 210),
                 child: DropdownButtonFormField<String>(
@@ -217,57 +277,179 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                   label: Text(isBusy ? 'Saving...' : 'Mark All Present'),
                 ),
               ],
+              OutlinedButton.icon(
+                onPressed: learners.isEmpty
+                    ? null
+                    : () {
+                        final csv = toCsv<LearnerEntity>(learners, [
+                          CsvColumn('Admission No', (l) => l.admissionNo),
+                          CsvColumn('Learner Name', (l) => l.name),
+                          CsvColumn(
+                            'Classroom',
+                            (_) => activeClassroom?.name ?? effectiveClassroomId,
+                          ),
+                          CsvColumn('Date', (_) => activeDate),
+                          CsvColumn('Status', (l) {
+                            final rec = yearAttendance
+                                .where(
+                                  (r) =>
+                                      r.learnerId == l.id &&
+                                      r.date == activeDate,
+                                )
+                                .firstOrNull;
+                            return (rec?.status ?? AttendanceStatus.present)
+                                .label;
+                          }),
+                          if (showUniform)
+                            CsvColumn('Uniform Compliant', (l) {
+                              final rec = yearAttendance
+                                  .where(
+                                    (r) =>
+                                        r.learnerId == l.id &&
+                                        r.date == activeDate,
+                                  )
+                                  .firstOrNull;
+                              final ok =
+                                  (rec?.customFields['uniform_compliant']
+                                      as bool?) ??
+                                  true;
+                              return ok ? 'Yes' : 'No';
+                            }),
+                          CsvColumn('Remark', (l) {
+                            final rec = yearAttendance
+                                .where(
+                                  (r) =>
+                                      r.learnerId == l.id &&
+                                      r.date == activeDate,
+                                )
+                                .firstOrNull;
+                            return rec?.remark ?? '';
+                          }),
+                        ]);
+                        downloadTextFile(
+                          'class-register-$effectiveClassroomId-$activeDate.csv',
+                          csv,
+                        );
+                      },
+                icon: const Icon(Icons.download_outlined, size: 15),
+                label: const Text('Export CSV'),
+              ),
+              OutlinedButton.icon(
+                onPressed: learners.isEmpty
+                    ? null
+                    : () {
+                        final html = buildClassRegisterReportHtml(
+                          ecs,
+                          activeClassroom,
+                          activeDate,
+                          learners,
+                          yearAttendance,
+                          showUniform: showUniform,
+                        );
+                        printHtml(html);
+                      },
+                icon: const Icon(Icons.print_outlined, size: 15),
+                label: const Text('Print / PDF'),
+              ),
             ],
           ],
         ),
         const SizedBox(height: 16),
         ScholaCard(
           padding: const EdgeInsets.all(14),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 8,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Roll Call Summary · $activeDate (${learners.length} learners)',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: p.textPrimary,
-                ),
-              ),
               Wrap(
-                spacing: 8,
-                runSpacing: 6,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
                 children: [
-                  ScholaBadge(
-                    label: 'Present: $presentCount',
-                    foreground: p.success,
-                    background: p.successSoftBg,
-                    borderColor: p.successBorder,
-                  ),
-                  ScholaBadge(
-                    label: 'Late: $lateCount',
-                    foreground: p.warning,
-                    background: p.warningSoftBg,
-                    borderColor: p.warningBorder,
-                  ),
-                  ScholaBadge(
-                    label: 'Absent: $absentCount',
-                    foreground: p.danger,
-                    background: p.dangerSoftBg,
-                    borderColor: p.dangerBorder,
-                  ),
-                  if (excusedCount > 0)
-                    ScholaBadge(
-                      label: 'Excused: $excusedCount',
-                      foreground: p.primary,
-                      background: p.primarySoftBg,
-                      borderColor: p.primarySoftBorder,
+                  Text(
+                    'Roll Call Summary · $activeDate (${learners.length} ${learners.length == 1 ? 'learner' : 'learners'})',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
                     ),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      ScholaBadge(
+                        label: 'Present: $presentCount',
+                        foreground: p.success,
+                        background: p.successSoftBg,
+                        borderColor: p.successBorder,
+                      ),
+                      ScholaBadge(
+                        label: 'Late: $lateCount',
+                        foreground: p.warning,
+                        background: p.warningSoftBg,
+                        borderColor: p.warningBorder,
+                      ),
+                      ScholaBadge(
+                        label: 'Absent: $absentCount',
+                        foreground: p.danger,
+                        background: p.dangerSoftBg,
+                        borderColor: p.dangerBorder,
+                      ),
+                      if (excusedCount > 0)
+                        ScholaBadge(
+                          label: 'Excused: $excusedCount',
+                          foreground: p.primary,
+                          background: p.primarySoftBg,
+                          borderColor: p.primarySoftBorder,
+                        ),
+                    ],
+                  ),
                 ],
               ),
+              if (learners.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: Text('All (${learners.length})'),
+                      selected: _statusFilter == null,
+                      onSelected: (_) => setState(() => _statusFilter = null),
+                    ),
+                    ChoiceChip(
+                      label: Text('Present ($presentCount)'),
+                      selected: _statusFilter == AttendanceStatus.present,
+                      onSelected: (_) => setState(
+                        () => _statusFilter = AttendanceStatus.present,
+                      ),
+                    ),
+                    ChoiceChip(
+                      label: Text('Late ($lateCount)'),
+                      selected: _statusFilter == AttendanceStatus.late,
+                      onSelected: (_) => setState(
+                        () => _statusFilter = AttendanceStatus.late,
+                      ),
+                    ),
+                    ChoiceChip(
+                      label: Text('Absent ($absentCount)'),
+                      selected: _statusFilter == AttendanceStatus.absent,
+                      onSelected: (_) => setState(
+                        () => _statusFilter = AttendanceStatus.absent,
+                      ),
+                    ),
+                    if (excusedCount > 0)
+                      ChoiceChip(
+                        label: Text('Excused ($excusedCount)'),
+                        selected: _statusFilter == AttendanceStatus.excused,
+                        onSelected: (_) => setState(
+                          () => _statusFilter = AttendanceStatus.excused,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -291,8 +473,18 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                   )
                 : null,
           )
+        else if (filteredLearners.isEmpty)
+          ScholaEmptyState(
+            icon: Icons.filter_list_off_outlined,
+            title: 'No ${_statusFilter?.label.toLowerCase() ?? ''} learners on $activeDate',
+            message: 'Switch back to All to inspect or update every learner in this stream.',
+            action: OutlinedButton(
+              onPressed: () => setState(() => _statusFilter = null),
+              child: const Text('Show All Learners'),
+            ),
+          )
         else
-          ...learners.map((learner) {
+          ...filteredLearners.map((learner) {
             final rec = yearAttendance
                 .where((r) => r.learnerId == learner.id && r.date == activeDate)
                 .firstOrNull;

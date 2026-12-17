@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
@@ -54,7 +56,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
   Future<void> _loadDashboardData({bool forceRefresh = false}) async {
     await ref
         .read(schoolEcsProvider.notifier)
-        .ensureWorkspaceAllLoaded(forceRefresh: forceRefresh);
+        .ensureDashboardOverviewLoaded(forceRefresh: forceRefresh);
   }
 
   @override
@@ -77,12 +79,12 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
 
     final totalLearners = isTeacher
         ? visibleLearners.length
-        : ecsState.activeLearners.length;
+        : ecsState.displayActiveLearnersCount;
     final totalClassrooms = isTeacher
         ? visibleClassrooms.length
         : ecsState.classrooms.length;
     final totalTeachers = ecsState.teachers.length;
-    final totalEvents = visibleEventsForPortal(
+    final visibleEvents = visibleEventsForPortal(
       events: ecsState.activeYearSchoolEvents,
       role: role,
       learners: [
@@ -94,7 +96,8 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
       ],
       user: user,
       allowedClassroomIds: isTeacher ? scope.homeroomClassroomIds : null,
-    ).length;
+    );
+    final totalEvents = visibleEvents.length;
 
     // Live curriculum, attendance & lesson delivery metrics
     final coverageReports = SyllabusCoverageSystem.computeSubstrandCoverage(
@@ -158,12 +161,27 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
               ),
             )
             .length
-        : 0;
+        : (isTeacher
+            ? visibleClassrooms
+                .where(
+                  (c) => !ecsState.activeYearAttendanceRecords.any(
+                    (r) => r.classroomId == c.id && r.date == todayIso,
+                  ),
+                )
+                .length
+            : 0);
+    final attendanceWatch = computeAttendanceWatchSummary(
+      ecsState,
+      restrictClassroomIds: isTeacher ? scope.homeroomClassroomIds : null,
+    );
     final unsignedDiaryCount = ecsState.activeYearDiaryEntries
         .where((d) => !d.parentAcknowledged)
         .length;
     final adminAttentionCount =
-        unsignedDiaryCount + pendingPlanCount + missingRegisterCount;
+        unsignedDiaryCount +
+        pendingPlanCount +
+        missingRegisterCount +
+        (attendanceWatch.hasAlert ? attendanceWatch.flaggedClassroomIds.length : 0);
     final teacherTodayPeriodCount = isTeacher
         ? scope.timetableSlots
               .where(
@@ -217,10 +235,13 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
         ],
         // 1. Dashboard Welcome Header
         Container(
-          padding: EdgeInsets.all(width >= 640 ? 24 : 18),
+          padding: EdgeInsets.symmetric(
+            horizontal: width >= 640 ? 22 : 16,
+            vertical: width >= 640 ? 18 : 14,
+          ),
           decoration: BoxDecoration(
             color: p.surface,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(color: p.border),
             boxShadow: p.isDark
                 ? null
@@ -235,8 +256,8 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           child: Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 16,
-            runSpacing: 14,
+            spacing: 14,
+            runSpacing: 12,
             children: [
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 740),
@@ -245,8 +266,8 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
+                        horizontal: 9,
+                        vertical: 3,
                       ),
                       decoration: BoxDecoration(
                         color: p.isDark
@@ -267,7 +288,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                                       : 'Teacher Workspace'))
                             .toUpperCase(),
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 10,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.6,
                           color: p.isDark
@@ -276,36 +297,150 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                         ),
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Text(
                       isParent
                           ? 'Family Calendar & Child Updates'
                           : 'Today at School',
                       style: TextStyle(
-                        fontSize: 28,
+                        fontSize: width >= 640 ? 25 : 22,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: -0.8,
+                        letterSpacing: -0.7,
                         color: p.textPrimary,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Text(
                       isParent
                           ? 'View upcoming school dates, daily attendance, and homework notes needing your signature.'
                           : (isTeacher
                                 ? 'Your scheduled periods, registers to complete, and lesson plans ready to teach.'
                                 : 'Unresolved school tasks, daily attendance health, upcoming events, and curriculum pacing.'),
-                      style: TextStyle(fontSize: 13.5, color: p.textSecondary),
+                      style: TextStyle(fontSize: 13, color: p.textSecondary),
                     ),
                   ],
                 ),
               ),
               if (isAdmin || isTeacher)
                 Wrap(
-                  spacing: 10,
+                  spacing: 8,
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    PopupMenuButton<String>(
+                      enabled: !isBusy,
+                      tooltip: 'Daily Quick Actions',
+                      color: p.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(color: p.border),
+                      ),
+                      onSelected: (action) {
+                        switch (action) {
+                          case 'take_register':
+                            PortalNavigator.go(context, '/register');
+                            break;
+                          case 'log_absence':
+                            _showQuickLogAbsenceDialog(
+                              context,
+                              ecsState,
+                              scope,
+                              role,
+                              user,
+                            );
+                            break;
+                          case 'enroll_learner':
+                            ref
+                                .read(schoolSetupRequestedTabProvider.notifier)
+                                .state = 4;
+                            PortalNavigator.go(context, '/setup');
+                            break;
+                          case 'data_templates':
+                            showDataEntryTemplatesDialog(
+                              context: context,
+                              ecs: ecsState,
+                              teacherScope: scope,
+                            );
+                            break;
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'take_register',
+                          child: Row(
+                            children: [
+                              Icon(Icons.fact_check_outlined, size: 17),
+                              SizedBox(width: 8),
+                              Text('Take Register'),
+                            ],
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          value: 'log_absence',
+                          child: Row(
+                            children: [
+                              Icon(Icons.person_off_outlined, size: 17),
+                              SizedBox(width: 8),
+                              Text('Log Absence'),
+                            ],
+                          ),
+                        ),
+                        if (isAdmin)
+                          const PopupMenuItem(
+                            value: 'enroll_learner',
+                            child: Row(
+                              children: [
+                                Icon(Icons.person_add_outlined, size: 17),
+                                SizedBox(width: 8),
+                                Text('Enroll Learner'),
+                              ],
+                            ),
+                          ),
+                        const PopupMenuDivider(),
+                        const PopupMenuItem(
+                          value: 'data_templates',
+                          child: Row(
+                            children: [
+                              Icon(Icons.download_outlined, size: 17),
+                              SizedBox(width: 8),
+                              Text('Data Templates'),
+                            ],
+                          ),
+                        ),
+                      ],
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.bolt_outlined, size: 16, color: p.primary),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Quick Actions',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.arrow_drop_down,
+                              size: 18,
+                              color: p.textSecondary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                     OutlinedButton.icon(
                       onPressed: isBusy
                           ? null
@@ -480,26 +615,31 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           ),
         ],
 
-        // 2. KPI Summary Strip (4 columns desktop, 2 columns tablet, 1 column mobile)
-        const SizedBox(height: 18),
+        // 2. KPI Summary Strip (4 columns desktop, 2 columns tablet/mobile)
+        const SizedBox(height: 14),
         _buildKpiStrip(
           context: context,
+          role: role,
+          user: user,
           isParent: isParent,
           isTeacher: isTeacher,
           scope: scope,
           visibleClassrooms: visibleClassrooms,
           visibleSubjects: visibleSubjects,
+          visibleEvents: visibleEvents,
           ecsState: ecsState,
           linkedChildren: linkedChildren,
           totalLearners: totalLearners,
           totalClassrooms: totalClassrooms,
           totalTeachers: totalTeachers,
           totalEvents: totalEvents,
+          missingRegisterCount: missingRegisterCount,
+          attendanceWatch: attendanceWatch,
           p: p,
         ),
 
         // 3. Role-Scoped Workspace Navigation & Content
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
         if (isParent)
           _buildCalendarPrioritySplit(
             calendarCard: SchoolCalendarCard(
@@ -589,7 +729,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
   }) {
     final summaryText = isAdmin
         ? '$adminAttentionCount attention ${adminAttentionCount == 1 ? 'item' : 'items'} · $avgCoverage% coverage · $attendanceRate% attendance'
-        : '$teacherTodayPeriodCount periods ($_teacherDayFilter) · $teacherPendingPlansCount pending ${teacherPendingPlansCount == 1 ? 'lesson' : 'lessons'} · $avgCoverage% coverage';
+        : '$teacherTodayPeriodCount ${teacherTodayPeriodCount == 1 ? 'period' : 'periods'} ($_teacherDayFilter) · $teacherPendingPlansCount pending ${teacherPendingPlansCount == 1 ? 'lesson' : 'lessons'} · $avgCoverage% coverage';
 
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
@@ -602,7 +742,16 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           child: isAdmin
               ? ScholaSegmentedSwitch<AdminDashboardTab>(
                   selected: _adminTab,
-                  onChanged: (tab) => setState(() => _adminTab = tab),
+                  onChanged: (tab) {
+                    setState(() => _adminTab = tab);
+                    if (tab == AdminDashboardTab.insightsHealth) {
+                      unawaited(
+                        ref
+                            .read(schoolEcsProvider.notifier)
+                            .ensureWorkspaceAllLoaded(),
+                      );
+                    }
+                  },
                   options: const [
                     ScholaSegmentOption(
                       value: AdminDashboardTab.overview,
@@ -623,7 +772,14 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                 )
               : ScholaSegmentedSwitch<TeacherDashboardTab>(
                   selected: _teacherTab,
-                  onChanged: (tab) => setState(() => _teacherTab = tab),
+                  onChanged: (tab) {
+                    setState(() => _teacherTab = tab);
+                    if (tab == TeacherDashboardTab.healthTools) {
+                      final notifier = ref.read(schoolEcsProvider.notifier);
+                      unawaited(notifier.ensureSchemesLoaded());
+                      unawaited(notifier.ensureAssessmentsLoaded());
+                    }
+                  },
                   options: const [
                     ScholaSegmentOption(
                       value: TeacherDashboardTab.workspace,
@@ -991,6 +1147,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           ),
         )
         .toList();
+    final attendanceWatch = computeAttendanceWatchSummary(ecsState);
     final unsignedCount = ecsState.activeYearDiaryEntries
         .where((d) => !d.parentAcknowledged)
         .length;
@@ -1019,8 +1176,8 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
       ),
       (
         label: 'Enrolled Learners',
-        desc: '${ecsState.activeLearners.length} learners registered',
-        done: ecsState.activeLearners.isNotEmpty,
+        desc: '${ecsState.displayActiveLearnersCount} learners registered',
+        done: ecsState.displayActiveLearnersCount > 0,
         route: '/learners',
       ),
     ];
@@ -1050,7 +1207,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Prioritized follow-ups across attendance, homework sign-offs, and syllabus pacing.',
+                    'Live exception alerts across daily registers, absenteeism spikes, homework sign-offs, and syllabus pacing.',
                     style: TextStyle(fontSize: 12.5, color: p.textMuted),
                   ),
                 ],
@@ -1157,9 +1314,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, constraints) {
-              final cols = constraints.maxWidth >= 900
-                  ? 3
-                  : (constraints.maxWidth >= 600 ? 2 : 1);
+              final cols = constraints.maxWidth >= 680 ? 2 : 1;
               final tileWidth =
                   (constraints.maxWidth - (cols - 1) * 12) / cols;
               return Wrap(
@@ -1182,9 +1337,23 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   SizedBox(
                     width: tileWidth,
                     child: _AttentionTile(
+                      title: attendanceWatch.hasAlert
+                          ? 'Absenteeism Spike (${attendanceWatch.flaggedClassroomIds.length} ${attendanceWatch.flaggedClassroomIds.length == 1 ? 'Stream' : 'Streams'})'
+                          : 'Attendance Health (${100 - attendanceWatch.absencePercent}%)',
+                      detail: attendanceWatch.hasAlert
+                          ? 'Elevated absences in ${attendanceWatch.flaggedClassroomNames.take(3).join(', ')}${attendanceWatch.flaggedClassroomNames.length > 3 ? '...' : ''}.'
+                          : 'No elevated classroom absenteeism detected.',
+                      actionLabel: 'Check Register',
+                      isWarning: attendanceWatch.hasAlert,
+                      onTap: () => PortalNavigator.go(context, '/register'),
+                    ),
+                  ),
+                  SizedBox(
+                    width: tileWidth,
+                    child: _AttentionTile(
                       title: 'Unsigned Diary Notes ($unsignedCount)',
                       detail: unsignedCount > 0
-                          ? '$unsignedCount homework notes awaiting parent signature.'
+                          ? '$unsignedCount homework ${unsignedCount == 1 ? 'note' : 'notes'} awaiting parent signature.'
                           : 'All homework notes signed off by guardians.',
                       actionLabel: 'Review Diary',
                       isWarning: unsignedCount > 0,
@@ -1196,7 +1365,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                     child: _AttentionTile(
                       title: 'Lesson Plans Pending Delivery ($pendingPlans)',
                       detail: pendingPlans > 0
-                          ? '$pendingPlans planned lessons not yet marked taught.'
+                          ? '$pendingPlans planned ${pendingPlans == 1 ? 'lesson' : 'lessons'} not yet marked taught.'
                           : 'All scheduled lessons delivered.',
                       actionLabel: 'View Plans',
                       isWarning: pendingPlans > 0,
@@ -1815,17 +1984,22 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
 
   Widget _buildKpiStrip({
     required BuildContext context,
+    required PortalRole role,
+    required AuthUser? user,
     required bool isParent,
     required bool isTeacher,
     required TeacherScope scope,
     required List<ClassroomEntity> visibleClassrooms,
     required List<SubjectEntity> visibleSubjects,
+    required List<SchoolEventEntity> visibleEvents,
     required SchoolEcsState ecsState,
     required List<LearnerEntity> linkedChildren,
     required int totalLearners,
     required int totalClassrooms,
     required int totalTeachers,
     required int totalEvents,
+    required int missingRegisterCount,
+    required AttendanceWatchSummary attendanceWatch,
     required ScholaPalette p,
   }) {
     final childIds = linkedChildren.map((c) => c.id).toSet();
@@ -1846,24 +2020,42 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
         ? 100
         : ((childPresent / childAttendanceRecs.length) * 100).round();
 
+    final hasStreamAlert = missingRegisterCount > 0 || attendanceWatch.hasAlert;
+    final streamAlertSubtitle = missingRegisterCount > 0
+        ? '$missingRegisterCount ${missingRegisterCount == 1 ? 'stream' : 'streams'} unmarked today'
+        : (attendanceWatch.hasAlert
+              ? 'High absence in ${attendanceWatch.flaggedClassroomNames.first}'
+              : 'Homerooms & grade levels');
+
     final cards = isParent
         ? [
             ScholaKpiCard(
               label: 'Enrolled Children',
               value:
                   '${linkedChildren.length} ${linkedChildren.length == 1 ? 'Child' : 'Children'}',
-              subtitle: linkedChildren.map((c) => c.name).join(', '),
+              subtitle: linkedChildren.isEmpty
+                  ? 'No linked learners'
+                  : linkedChildren.map((c) => c.name).join(', '),
               icon: Icons.people_outline,
-              cardColor: p.isDark ? null : const Color(0xFF1D4ED8),
-              textColor: p.isDark ? null : Colors.white,
+              accentColor: p.primary,
+              softBgColor: p.primarySoftBg,
+              onTap: () => PortalNavigator.go(context, '/learners'),
             ),
             ScholaKpiCard(
               label: 'School Events',
-              value: '$totalEvents Dates',
-              subtitle: 'School & class calendar',
+              value: '$totalEvents ${totalEvents == 1 ? 'Event' : 'Events'}',
+              subtitle: 'Open calendar drawer',
               icon: Icons.calendar_month_outlined,
-              cardColor: p.isDark ? null : const Color(0xFFFEF08A),
-              textColor: p.isDark ? null : const Color(0xFF0F172A),
+              accentColor: p.indigo,
+              softBgColor: p.indigoSoftBg,
+              onTap: () => _showUpcomingEventsDrawer(
+                context,
+                ecsState,
+                visibleEvents,
+                role,
+                user,
+                visibleClassrooms,
+              ),
             ),
             ScholaKpiCard(
               label: 'Homework Diary',
@@ -1871,15 +2063,16 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   ? '$pendingSignOffs Awaiting'
                   : 'Up to Date',
               subtitle: pendingSignOffs > 0
-                  ? 'Tap Sign Off above'
+                  ? 'Tap to review & sign'
                   : 'All homework signed',
               icon: Icons.menu_book_outlined,
-              onTap: linkedChildren.isNotEmpty
-                  ? () => PortalNavigator.go(
-                      context,
-                      '/learners/${linkedChildren.first.id}',
-                    )
-                  : null,
+              accentColor: pendingSignOffs > 0 ? p.warning : p.success,
+              softBgColor: pendingSignOffs > 0
+                  ? p.warningSoftBg
+                  : p.successSoftBg,
+              cardColor: pendingSignOffs > 0 ? p.warningSoftBg : null,
+              textColor: pendingSignOffs > 0 ? p.textPrimary : null,
+              onTap: () => PortalNavigator.go(context, '/diary'),
             ),
             ScholaKpiCard(
               label: 'Child Attendance',
@@ -1887,6 +2080,14 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
               subtitle:
                   '$childPresent of ${childAttendanceRecs.length} roll calls',
               icon: Icons.fact_check_outlined,
+              accentColor: childAttRate < 85 ? p.danger : p.success,
+              softBgColor: childAttRate < 85 ? p.dangerSoftBg : p.successSoftBg,
+              onTap: linkedChildren.isNotEmpty
+                  ? () => PortalNavigator.go(
+                      context,
+                      '/learners/${linkedChildren.first.id}',
+                    )
+                  : null,
             ),
           ]
         : (isTeacher
@@ -1896,72 +2097,115 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                     value: '$totalLearners Enrolled',
                     subtitle: visibleClassrooms.isEmpty
                         ? 'No homeroom assigned'
-                        : 'In my homeroom streams',
+                        : 'Open filtered learners',
                     icon: Icons.people_outline,
-                    cardColor: p.isDark ? null : const Color(0xFF1D4ED8),
-                    textColor: p.isDark ? null : Colors.white,
-                    onTap: () => PortalNavigator.go(context, '/learners'),
+                    accentColor: p.primary,
+                    softBgColor: p.primarySoftBg,
+                    onTap: () {
+                      ref.read(learnersFilterClassroomProvider.notifier).state =
+                          visibleClassrooms.firstOrNull?.id;
+                      PortalNavigator.go(context, '/learners');
+                    },
                   ),
                   ScholaKpiCard(
                     label: 'My Homerooms',
                     value:
                         '$totalClassrooms ${totalClassrooms == 1 ? 'Stream' : 'Streams'}',
-                    subtitle: visibleClassrooms.isEmpty
-                        ? 'Unassigned'
-                        : visibleClassrooms.map((c) => c.name).join(', '),
+                    subtitle: missingRegisterCount > 0
+                        ? '$missingRegisterCount register unmarked today'
+                        : (visibleClassrooms.isEmpty
+                              ? 'Unassigned'
+                              : visibleClassrooms.map((c) => c.name).join(', ')),
                     icon: Icons.class_outlined,
-                    cardColor: p.isDark ? null : const Color(0xFFFEF08A),
-                    textColor: p.isDark ? null : const Color(0xFF0F172A),
+                    accentColor: hasStreamAlert ? p.warning : p.indigo,
+                    softBgColor: hasStreamAlert ? p.warningSoftBg : p.indigoSoftBg,
+                    cardColor: missingRegisterCount > 0 ? p.warningSoftBg : null,
+                    textColor: missingRegisterCount > 0 ? p.textPrimary : null,
                     onTap: () => PortalNavigator.go(context, '/register'),
                   ),
                   ScholaKpiCard(
                     label: 'Assigned Subjects',
-                    value: '${visibleSubjects.length} Areas',
+                    value:
+                        '${visibleSubjects.length} ${visibleSubjects.length == 1 ? 'Area' : 'Areas'}',
                     subtitle: visibleSubjects.isEmpty
                         ? 'No learning areas assigned'
-                        : 'Schemes & assessment books',
+                        : 'Schemes & assessments',
                     icon: Icons.menu_book_outlined,
+                    accentColor: p.success,
+                    softBgColor: p.successSoftBg,
                     onTap: () => PortalNavigator.go(context, '/schemes'),
                   ),
                   ScholaKpiCard(
                     label: 'My Timetable',
-                    value: '${scope.timetableSlots.length} Periods',
-                    subtitle: '$totalEvents calendar dates',
+                    value:
+                        '${scope.timetableSlots.length} ${scope.timetableSlots.length == 1 ? 'Period' : 'Periods'}',
+                    subtitle:
+                        '$totalEvents ${totalEvents == 1 ? 'Event' : 'Events'} · View calendar',
                     icon: Icons.schedule_outlined,
-                    onTap: () => PortalNavigator.go(context, '/timetable'),
+                    accentColor: p.primary,
+                    softBgColor: p.primarySoftBg,
+                    onTap: () => _showUpcomingEventsDrawer(
+                      context,
+                      ecsState,
+                      visibleEvents,
+                      role,
+                      user,
+                      visibleClassrooms,
+                    ),
                   ),
                 ]
               : [
                   ScholaKpiCard(
                     label: 'Total Learners',
                     value: '$totalLearners Enrolled',
-                    subtitle: 'Active student registry',
+                    subtitle: 'Open learners directory',
                     icon: Icons.people_outline,
-                    cardColor: p.isDark ? null : const Color(0xFF1D4ED8),
-                    textColor: p.isDark ? null : Colors.white,
-                    onTap: () => PortalNavigator.go(context, '/learners'),
+                    accentColor: p.primary,
+                    softBgColor: p.primarySoftBg,
+                    onTap: () {
+                      ref.read(learnersFilterClassroomProvider.notifier).state =
+                          null;
+                      PortalNavigator.go(context, '/learners');
+                    },
                   ),
                   ScholaKpiCard(
                     label: 'Active Classrooms',
-                    value: '$totalClassrooms Streams',
-                    subtitle: 'Homerooms & grade levels',
+                    value:
+                        '$totalClassrooms ${totalClassrooms == 1 ? 'Stream' : 'Streams'}',
+                    subtitle: streamAlertSubtitle,
                     icon: Icons.class_outlined,
-                    cardColor: p.isDark ? null : const Color(0xFFFEF08A),
-                    textColor: p.isDark ? null : const Color(0xFF0F172A),
+                    accentColor: hasStreamAlert ? p.warning : p.indigo,
+                    softBgColor: hasStreamAlert ? p.warningSoftBg : p.indigoSoftBg,
+                    cardColor: attendanceWatch.hasAlert ? p.warningSoftBg : null,
+                    textColor: attendanceWatch.hasAlert ? p.textPrimary : null,
                     onTap: () => PortalNavigator.go(context, '/classrooms'),
                   ),
                   ScholaKpiCard(
                     label: 'Faculty Staff',
-                    value: '$totalTeachers Teachers',
-                    subtitle: 'Educators & department leads',
+                    value:
+                        '$totalTeachers ${totalTeachers == 1 ? 'Teacher' : 'Teachers'}',
+                    subtitle: 'View staff & assignments',
                     icon: Icons.school_outlined,
-                    onTap: () => PortalNavigator.go(context, '/classrooms'),
+                    accentColor: p.success,
+                    softBgColor: p.successSoftBg,
+                    onTap: () => _showFacultyDirectoryModal(context, ecsState),
                   ),
                   ScholaKpiCard(
                     label: 'Calendar Dates',
-                    value: '$totalEvents Events',
-                    subtitle: 'Active term dates & holidays',
+                    value:
+                        '$totalEvents ${totalEvents == 1 ? 'Event' : 'Events'}',
+                    subtitle: 'Open calendar drawer',
                     icon: Icons.event_note_outlined,
+                    accentColor: p.primary,
+                    softBgColor: p.primarySoftBg,
+                    onTap: () => _showUpcomingEventsDrawer(
+                      context,
+                      ecsState,
+                      visibleEvents,
+                      role,
+                      user,
+                      visibleClassrooms,
+                    ),
                   ),
                 ]);
 
@@ -1969,17 +2213,479 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
       builder: (context, constraints) {
         final cols = constraints.maxWidth >= 980
             ? 4
-            : (constraints.maxWidth >= 560 ? 2 : 1);
-        final cardWidth = (constraints.maxWidth - (cols - 1) * 14) / cols;
+            : (constraints.maxWidth >= 340 ? 2 : 1);
+        final cardWidth = (constraints.maxWidth - (cols - 1) * 12) / cols;
         return Wrap(
-          spacing: 14,
-          runSpacing: 14,
+          spacing: 12,
+          runSpacing: 12,
           children: cards
               .map((card) => SizedBox(width: cardWidth, child: card))
               .toList(),
         );
       },
     );
+  }
+
+  void _showFacultyDirectoryModal(
+    BuildContext context,
+    SchoolEcsState ecsState,
+  ) {
+    final p = context.schola;
+    final subjById = {for (final s in ecsState.subjects) s.id: s.name};
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.school_outlined, size: 20, color: p.primary),
+            const SizedBox(width: 8),
+            Text(
+              'Faculty Directory (${ecsState.teachers.length})',
+              style: const TextStyle(fontSize: 16),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: ecsState.teachers.isEmpty
+              ? const Text('No teachers registered yet.')
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 380),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: ecsState.teachers.length,
+                    separatorBuilder: (_, __) =>
+                        Divider(height: 12, color: p.divider),
+                    itemBuilder: (_, idx) {
+                      final t = ecsState.teachers[idx];
+                      final homerooms = ecsState.classrooms
+                          .where((c) => c.classTeacherId == t.id)
+                          .map((c) => c.name)
+                          .toList();
+                      final areas = t.subjectIds
+                          .map((id) => subjById[id] ?? id)
+                          .toList();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            t.name,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            [
+                              if (t.email.isNotEmpty) t.email,
+                              if (homerooms.isNotEmpty)
+                                'Class Teacher: ${homerooms.join(', ')}',
+                              if (areas.isNotEmpty)
+                                'Areas: ${areas.join(', ')}',
+                            ].join(' · '),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Close'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.pop(dialogCtx);
+              ref.read(schoolSetupRequestedTabProvider.notifier).state = 3;
+              PortalNavigator.go(context, '/setup');
+            },
+            icon: const Icon(Icons.manage_accounts_outlined, size: 16),
+            label: const Text('Manage Teachers'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showUpcomingEventsDrawer(
+    BuildContext context,
+    SchoolEcsState ecsState,
+    List<SchoolEventEntity> events,
+    PortalRole role,
+    AuthUser? user,
+    List<ClassroomEntity> visibleClassrooms,
+  ) {
+    final p = context.schola;
+    final classById = {for (final c in ecsState.classrooms) c.id: c.name};
+    final now = DateTime.now();
+    final canManage =
+        role == PortalRole.admin ||
+        (role == PortalRole.teacher && visibleClassrooms.isNotEmpty);
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.event_note_outlined, size: 20, color: p.primary),
+            const SizedBox(width: 8),
+            Text(
+              'Term Calendar (${events.length} ${events.length == 1 ? 'Event' : 'Events'})',
+              style: const TextStyle(fontSize: 16),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: events.isEmpty
+              ? const Text(
+                  'No calendar events scheduled for this academic year yet.',
+                )
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 380),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: events.length,
+                    separatorBuilder: (_, __) =>
+                        Divider(height: 12, color: p.divider),
+                    itemBuilder: (_, idx) {
+                      final evt = events[idx];
+                      final countdown = relativeEventCountdown(evt.date, now);
+                      final scopeLabel = evt.classroomId == null ||
+                              evt.classroomId!.trim().isEmpty
+                          ? 'School-wide'
+                          : (classById[evt.classroomId] ?? evt.classroomId!);
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () {
+                          final parsed = parseCalendarDate(evt.date) ?? now;
+                          Navigator.pop(dialogCtx);
+                          showDayEventsCrudDialog(
+                            context: context,
+                            ref: ref,
+                            date: parsed,
+                            role: role,
+                            user: user,
+                            initialEditingEvent: canManage ? evt : null,
+                          );
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 32,
+                                height: 32,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: p.primarySoftBg,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(
+                                  schoolEventKindIcon(evt.kind),
+                                  size: 16,
+                                  color: p.primary,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      evt.title,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${evt.date} · $countdown · $scopeLabel',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: p.textSecondary,
+                                      ),
+                                    ),
+                                    if (evt.description.trim().isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        evt.description,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Close'),
+          ),
+          if (canManage)
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(dialogCtx);
+                showDayEventsCrudDialog(
+                  context: context,
+                  ref: ref,
+                  date: selectedCalendarDate,
+                  role: role,
+                  user: user,
+                  initialTabIndex: 1,
+                );
+              },
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text('Add Event'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showQuickLogAbsenceDialog(
+    BuildContext context,
+    SchoolEcsState ecsState,
+    TeacherScope scope,
+    PortalRole role,
+    AuthUser? user,
+  ) async {
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    final availableClassrooms = role == PortalRole.teacher
+        ? scope.visibleClassrooms(ecsState)
+        : ecsState.classrooms;
+    if (availableClassrooms.isEmpty) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message: 'No classrooms available for logging absences.',
+      );
+      return;
+    }
+
+    var selectedClassId = availableClassrooms.first.id;
+    await notifier.ensureLearnersLoaded(classroomId: selectedClassId);
+    if (!context.mounted) return;
+
+    var selectedStatus = AttendanceStatus.absent;
+    var selectedDate = isoDate(DateTime.now());
+    if (!selectedDate.startsWith(ecsState.activeAcademicYear)) {
+      selectedDate = '${ecsState.activeAcademicYear}-11-25';
+    }
+    String? selectedLearnerId;
+    final remarkCtrl = TextEditingController();
+    var saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => Consumer(
+        builder: (consumerCtx, modalRef, _) {
+          final live = modalRef.watch(schoolEcsProvider);
+          final classLearners = live.activeLearners
+              .where((l) => l.classroomId == selectedClassId)
+              .toList();
+          if (selectedLearnerId == null ||
+              !classLearners.any((l) => l.id == selectedLearnerId)) {
+            selectedLearnerId = classLearners.firstOrNull?.id;
+          }
+
+          return StatefulBuilder(
+            builder: (ctx, setModalState) => AlertDialog(
+              title: const Text('Quick Log Absence'),
+              content: SizedBox(
+                width: 440,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DropdownButtonFormField<String>(
+                        key: ValueKey(('ql_cls', selectedClassId)),
+                        initialValue: selectedClassId,
+                        decoration: const InputDecoration(
+                          labelText: 'Classroom / Stream',
+                        ),
+                        items: availableClassrooms
+                            .map(
+                              (c) => DropdownMenuItem(
+                                value: c.id,
+                                child: Text(c.name),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: saving
+                            ? null
+                            : (v) async {
+                                if (v == null) return;
+                                setModalState(() {
+                                  selectedClassId = v;
+                                  selectedLearnerId = null;
+                                });
+                                await notifier.ensureLearnersLoaded(
+                                  classroomId: v,
+                                );
+                              },
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        key: ValueKey(
+                          ('ql_lrn', selectedClassId, selectedLearnerId),
+                        ),
+                        initialValue: selectedLearnerId,
+                        decoration: InputDecoration(
+                          labelText: 'Learner',
+                          hintText: classLearners.isEmpty
+                              ? 'No enrolled learners in stream'
+                              : null,
+                        ),
+                        items: classLearners
+                            .map(
+                              (l) => DropdownMenuItem(
+                                value: l.id,
+                                child: Text('${l.name} (${l.admissionNo})'),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: saving || classLearners.isEmpty
+                            ? null
+                            : (v) => setModalState(() => selectedLearnerId = v),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<AttendanceStatus>(
+                              key: ValueKey(('ql_st', selectedStatus)),
+                              initialValue: selectedStatus,
+                              decoration: const InputDecoration(
+                                labelText: 'Status',
+                              ),
+                              items: const [
+                                AttendanceStatus.absent,
+                                AttendanceStatus.late,
+                                AttendanceStatus.excused,
+                              ]
+                                  .map(
+                                    (s) => DropdownMenuItem(
+                                      value: s,
+                                      child: Text(s.label),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: saving
+                                  ? null
+                                  : (v) {
+                                      if (v != null) {
+                                        setModalState(() => selectedStatus = v);
+                                      }
+                                    },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextFormField(
+                              key: ValueKey(('ql_date', selectedDate)),
+                              initialValue: selectedDate,
+                              enabled: !saving,
+                              decoration: const InputDecoration(
+                                labelText: 'Date (YYYY-MM-DD)',
+                              ),
+                              onChanged: (v) => selectedDate = v.trim(),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: remarkCtrl,
+                        enabled: !saving,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Reason / Note (Optional)',
+                          hintText: 'e.g. Reported unwell by guardian',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null : () => Navigator.pop(dialogCtx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: saving || selectedLearnerId == null
+                      ? null
+                      : () async {
+                          final lrn = classLearners
+                              .where((l) => l.id == selectedLearnerId)
+                              .firstOrNull;
+                          if (lrn == null) return;
+                          setModalState(() => saving = true);
+                          final teacherId = role == PortalRole.teacher
+                              ? (scope.resolvedTeacherId ?? '')
+                              : (user?.teacherId ??
+                                    live.teachers.firstOrNull?.id ??
+                                    'tch_default');
+                          await notifier.upsertAttendance(
+                            AttendanceRecordEntity(
+                              id: 'att_${lrn.id}_$selectedDate',
+                              learnerId: lrn.id,
+                              classroomId: lrn.classroomId,
+                              teacherId: teacherId,
+                              date: selectedDate,
+                              academicYear: live.activeAcademicYear,
+                              status: selectedStatus,
+                              remark: remarkCtrl.text.trim().isEmpty
+                                  ? 'Logged via Quick Actions.'
+                                  : remarkCtrl.text.trim(),
+                              customFields: const {'uniform_compliant': true},
+                            ),
+                          );
+                          if (dialogCtx.mounted) {
+                            Navigator.pop(dialogCtx);
+                          }
+                          if (context.mounted) {
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.success,
+                              message:
+                                  '${lrn.name} marked ${selectedStatus.label} for $selectedDate.',
+                            );
+                          }
+                        },
+                  child: Text(saving ? 'Saving...' : 'Save Record'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    ).whenComplete(remarkCtrl.dispose);
   }
 
   Widget _buildQuickModulesGrid(

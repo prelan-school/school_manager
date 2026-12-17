@@ -39,7 +39,14 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   @override
   void initState() {
     super.initState();
+    final requestedTab = ref.read(schoolSetupRequestedTabProvider);
+    if (requestedTab != null && requestedTab >= 0 && requestedTab <= 7) {
+      _activeTab = requestedTab;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (ref.read(schoolSetupRequestedTabProvider) != null) {
+        ref.read(schoolSetupRequestedTabProvider.notifier).state = null;
+      }
       _loadSetupData();
     });
   }
@@ -60,6 +67,18 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     final p = context.schola;
     final ecsState = ref.watch(schoolEcsProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
+    final requestedTab = ref.watch(schoolSetupRequestedTabProvider);
+    if (requestedTab != null &&
+        requestedTab >= 0 &&
+        requestedTab <= 7 &&
+        requestedTab != _activeTab) {
+      _activeTab = requestedTab;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.read(schoolSetupRequestedTabProvider.notifier).state = null;
+        }
+      });
+    }
 
     if (ecsState.isLoading &&
         ecsState.subjects.isEmpty &&

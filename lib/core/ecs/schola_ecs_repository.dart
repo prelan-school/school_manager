@@ -17,7 +17,9 @@ import 'archived_record.dart';
 import 'audit_log.dart';
 import 'ecs_seed_data.dart';
 import 'offline_sync_queue.dart';
+import 'reference_cache.dart';
 import 'school_entity.dart';
+import 'teacher_scope.dart';
 import 'uniqueness_engine.dart';
 
 /// Optional history window for staff sessions: pass
@@ -65,6 +67,27 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     _offlineQueue = OfflineWriteQueueStore(
       userKey: currentUser?.uid ?? 'local',
     );
+    _refCache = ReferenceCatalogCacheStore(
+      userKey: currentUser?.uid ?? 'local',
+    );
+    if (useFirestore && currentUser != null) {
+      final cached = _refCache.load();
+      if (cached != null) {
+        final isParent = currentUser.role == PortalRole.parent;
+        super.state = state.copyWith(
+          activeAcademicYear: cached.activeAcademicYear,
+          academicYears: cached.academicYears,
+          subjects: cached.subjects,
+          classrooms: cached.classrooms,
+          teachers: cached.teachers,
+          locations: cached.locations,
+          scheduleDays: cached.scheduleDays,
+          schoolEvents: cached.schoolEvents,
+          cachedActiveLearnersCount:
+              isParent ? null : cached.cachedActiveLearnersCount,
+        );
+      }
+    }
     if (_offlineQueue.isNotEmpty) {
       state = state.copyWith(
         pendingSyncCount: _offlineQueue.length,
@@ -81,10 +104,34 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   final FirebaseFirestore? _db;
   final AuthUser? _currentUser;
   late final OfflineWriteQueueStore _offlineQueue;
+  late final ReferenceCatalogCacheStore _refCache;
   bool _isFlushingQueue = false;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   final Map<String, String> _streamErrors = {};
   final Map<String, Future<void>> _inFlightLoads = {};
+
+  @override
+  set state(SchoolEcsState value) {
+    final prev = super.state;
+    final resolved = (value.isScopeLoaded('learners:ALL') &&
+            _currentUser?.role != PortalRole.parent)
+        ? value.copyWith(cachedActiveLearnersCount: value.activeLearners.length)
+        : value;
+    super.state = resolved;
+    if (useFirestore &&
+        _currentUser != null &&
+        _currentUser.role != PortalRole.parent &&
+        (resolved.subjects.length != prev.subjects.length ||
+            resolved.classrooms.length != prev.classrooms.length ||
+            resolved.teachers.length != prev.teachers.length ||
+            resolved.locations.length != prev.locations.length ||
+            resolved.schoolEvents.length != prev.schoolEvents.length ||
+            resolved.activeAcademicYear != prev.activeAcademicYear ||
+            resolved.cachedActiveLearnersCount !=
+                prev.cachedActiveLearnersCount)) {
+      _refCache.saveFromState(resolved);
+    }
+  }
 
   String get _actorId => _currentUser?.uid ?? 'system_admin';
   String get _actorName => _currentUser?.displayName ?? 'Administrator';
@@ -2027,6 +2074,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           curriculumTags: mergeCurriculumTagsWithDefaults(storedTags),
           rubricDescriptors: mergeRubricDescriptorsWithDefaults(storedRubrics),
         );
+        _refCache.saveFromState(state);
         if (deniedOptional.isNotEmpty) {
           final projectId = db.app.options.projectId;
           throw FirebaseException(
@@ -2172,11 +2220,15 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         if (cleanClass == null) {
           final snap = await db.collection('learners').get();
           if (!mounted) return;
+          final allLearners = snap.docs
+              .map((d) => LearnerEntity.fromMap(d.id, d.data()))
+              .toList();
+          final activeCount = allLearners.where((l) => !l.isExited).length;
           state = state.copyWith(
-            learners: snap.docs
-                .map((d) => LearnerEntity.fromMap(d.id, d.data()))
-                .toList(),
+            learners: allLearners,
+            cachedActiveLearnersCount: activeCount,
           );
+          _refCache.saveFromState(state, overrideLearnersCount: activeCount);
           return;
         }
         final snap = await db
@@ -3085,6 +3137,96 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             forceRefresh: forceRefresh,
           ),
           ensureAuditLogsLoaded(
+            academicYear: targetYear,
+            forceRefresh: forceRefresh,
+          ),
+        ]);
+      },
+    );
+  }
+
+  /// Lightweight initial loader for the Home Dashboard Overview. Defers heavy
+  /// secondary scopes (assessments, schemes, archives, full audit logs) until
+  /// the user opens Insights & Health or switches modules.
+  Future<void> ensureDashboardOverviewLoaded({bool forceRefresh = false}) {
+    final targetYear = normalizeAcademicYear(state.activeAcademicYear);
+    if (_currentUser?.role == PortalRole.parent) {
+      return Future.wait([
+        ensureCatalogLoaded(forceRefresh: forceRefresh),
+        ensureEventsForYearLoaded(
+          academicYear: targetYear,
+          forceRefresh: forceRefresh,
+        ),
+      ]);
+    }
+    if (_currentUser?.role == PortalRole.teacher) {
+      return _loadScope(
+        scope: 'dashboard_overview:$targetYear:teacher',
+        forceRefresh: forceRefresh,
+        loader: (_) async {
+          await Future.wait([
+            ensureCatalogLoaded(forceRefresh: forceRefresh),
+            ensureEventsForYearLoaded(
+              academicYear: targetYear,
+              forceRefresh: forceRefresh,
+            ),
+            ensureTimetableLoaded(
+              academicYear: targetYear,
+              forceRefresh: forceRefresh,
+            ),
+            ensureAttendanceLoaded(
+              academicYear: targetYear,
+              forceRefresh: forceRefresh,
+            ),
+            ensureLessonPlansLoaded(
+              academicYear: targetYear,
+              forceRefresh: forceRefresh,
+            ),
+            ensureDiaryLoaded(
+              academicYear: targetYear,
+              forceRefresh: forceRefresh,
+            ),
+          ]);
+          final scope = TeacherScope.resolve(
+            state,
+            role: PortalRole.teacher,
+            user: _currentUser,
+          );
+          if (scope.homeroomClassroomIds.isNotEmpty) {
+            await Future.wait([
+              for (final cid in scope.homeroomClassroomIds)
+                ensureLearnersLoaded(
+                  classroomId: cid,
+                  forceRefresh: forceRefresh,
+                ),
+            ]);
+          }
+        },
+      );
+    }
+    return _loadScope(
+      scope: 'dashboard_overview:$targetYear:admin',
+      forceRefresh: forceRefresh,
+      loader: (_) async {
+        await Future.wait([
+          ensureCatalogLoaded(forceRefresh: forceRefresh),
+          if (forceRefresh ||
+              (state.cachedActiveLearnersCount == null &&
+                  state.learners.isEmpty))
+            ensureLearnersLoaded(forceRefresh: forceRefresh),
+          ensureEventsForYearLoaded(
+            academicYear: targetYear,
+            forceRefresh: forceRefresh,
+          ),
+          ensureAttendanceLoaded(
+            academicYear: targetYear,
+            forceRefresh: forceRefresh,
+          ),
+          ensureDiaryLoaded(
+            academicYear: targetYear,
+            forceRefresh: forceRefresh,
+          ),
+          ensureLessonPlansLoaded(
             academicYear: targetYear,
             forceRefresh: forceRefresh,
           ),

@@ -52,6 +52,7 @@ class SchoolEcsState {
     this.loadedScopes = const {},
     this.loadingScopes = const {},
     this.lastSyncByScope = const {},
+    this.cachedActiveLearnersCount,
   });
 
   final List<SubjectEntity> subjects;
@@ -92,10 +93,18 @@ class SchoolEcsState {
   final Set<String> loadedScopes;
   final Set<String> loadingScopes;
   final Map<String, DateTime> lastSyncByScope;
+  final int? cachedActiveLearnersCount;
 
   /// Currently school-enrolled learners across all years (independent of activeAcademicYear).
   List<LearnerEntity> get activeLearners =>
       learners.where((l) => !l.isExited).toList();
+
+  /// Returns live enrolled count once learners are loaded, or the pre-aggregated
+  /// cached summary counter while the full learner directory is deferred.
+  int get displayActiveLearnersCount =>
+      (isScopeLoaded('learners:ALL') || learners.isNotEmpty)
+          ? activeLearners.length
+          : (cachedActiveLearnersCount ?? 0);
 
   List<ExitedLearnerRecord> graduatedLearnersForYear(String? year) {
     final clean = year?.trim();
@@ -558,6 +567,7 @@ class SchoolEcsState {
     Set<String>? loadedScopes,
     Set<String>? loadingScopes,
     Map<String, DateTime>? lastSyncByScope,
+    int? cachedActiveLearnersCount,
   }) {
     return SchoolEcsState(
       subjects: subjects ?? this.subjects,
@@ -598,6 +608,8 @@ class SchoolEcsState {
       loadedScopes: loadedScopes ?? this.loadedScopes,
       loadingScopes: loadingScopes ?? this.loadingScopes,
       lastSyncByScope: lastSyncByScope ?? this.lastSyncByScope,
+      cachedActiveLearnersCount:
+          cachedActiveLearnersCount ?? this.cachedActiveLearnersCount,
     );
   }
 }

@@ -1,6 +1,7 @@
 import '../../features/assessment_books/domain/assessment_entry.dart';
 import '../../features/assessment_books/domain/cbe_assessment_book_system.dart';
 import '../../features/class_register/domain/attendance_record.dart';
+import '../../features/learners/domain/learner.dart';
 import '../../features/learners/domain/learner_longitudinal_system.dart';
 import '../ecs/ecs_seed_data.dart';
 import '../ecs/school_entity.dart';
@@ -577,4 +578,335 @@ String buildCbeTermReportHtml(
 </body>
 </html>''';
 }
+
+/// Builds a print-ready HTML roster for active, graduated, or transferred
+/// learners suitable for browser print / Save-as-PDF export.
+String buildLearnersRosterHtml(
+  SchoolEcsState ecs,
+  List<LearnerEntity> learners, {
+  String? classroomLabel,
+  String cohort = 'enrolled',
+  List<ExitedLearnerRecord> exitedRecords = const [],
+  String schoolName = 'Schola ECS School',
+}) {
+  final printedDate = DateTime.now().toIso8601String().substring(0, 10);
+  final classNameById = {for (final c in ecs.classrooms) c.id: c.name};
+  final exitedById = {for (final r in exitedRecords) r.id: r};
+
+  final cohortTitle = switch (cohort) {
+    'graduated' => 'Graduated Learners Roster',
+    'transferred' => 'Transferred Learners Roster',
+    _ => 'Enrolled Learners Roster',
+  };
+  final scopeLine = (classroomLabel != null && classroomLabel.trim().isNotEmpty)
+      ? classroomLabel.trim()
+      : 'All Visible Streams';
+
+  final rows = StringBuffer();
+  for (var i = 0; i < learners.length; i++) {
+    final l = learners[i];
+    final ex = exitedById[l.id] ?? ecs.findExitedLearnerById(l.id);
+    final streamName =
+        ex?.previousClassroomName ?? classNameById[l.classroomId] ?? l.classroomId;
+    final statusText = ex != null
+        ? '${ex.exitType} (${ex.exitYear})'
+        : l.enrollmentStatus;
+    final contactParts = <String>[
+      if (l.parentName.trim().isNotEmpty) l.parentName.trim(),
+      if (l.guardianPhone.trim().isNotEmpty) l.guardianPhone.trim(),
+    ];
+    rows.writeln('''
+      <tr>
+        <td class="num">${i + 1}</td>
+        <td class="num"><strong>${_escHtml(l.admissionNo)}</strong></td>
+        <td>${_escHtml(l.name)}</td>
+        <td>${_escHtml(streamName)}</td>
+        <td>${_escHtml(statusText)}</td>
+        <td>${_escHtml(contactParts.isEmpty ? '-' : contactParts.join(' / '))}</td>
+        <td class="num">${_escHtml(ex != null ? ex.exitDate : l.registeredAt)}</td>
+      </tr>''');
+  }
+
+  return '''<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>${_escHtml(cohortTitle)} - ${_escHtml(schoolName)}</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: #0f172a;
+    margin: 22px;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    border-bottom: 2px solid #0f172a;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+  .school { font-size: 18px; font-weight: 800; }
+  .subtitle {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #1d4ed8;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-top: 2px;
+  }
+  .meta { text-align: right; color: #475569; font-size: 10.5px; }
+  table { width: 100%; border-collapse: collapse; border: 1px solid #cbd5e1; }
+  th {
+    background: #f8fafc;
+    color: #334155;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    text-align: left;
+    padding: 7px 8px;
+    border-bottom: 1px solid #cbd5e1;
+    border-right: 1px solid #e2e8f0;
+  }
+  td {
+    padding: 6px 8px;
+    border-bottom: 1px solid #e2e8f0;
+    border-right: 1px solid #e2e8f0;
+    vertical-align: top;
+  }
+  tr:nth-child(even) td { background: #fcfcfd; }
+  td:last-child, th:last-child { border-right: none; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  @media print {
+    body { margin: 10mm; }
+    th, tr:nth-child(even) td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+  <header class="header">
+    <div>
+      <div class="school">${_escHtml(schoolName)}</div>
+      <div class="subtitle">${_escHtml(cohortTitle)}</div>
+    </div>
+    <div class="meta">
+      <div><strong>Academic Year ${ecs.activeAcademicYear}</strong></div>
+      <div>Scope: ${_escHtml(scopeLine)}</div>
+      <div>Total: ${learners.length} &middot; Printed ${_escHtml(printedDate)}</div>
+    </div>
+  </header>
+  ${learners.isEmpty ? '<p>No learners match the selected filters.</p>' : '''
+  <table>
+    <thead>
+      <tr>
+        <th style="width:5%">#</th>
+        <th style="width:13%">Adm No.</th>
+        <th style="width:23%">Learner Name</th>
+        <th style="width:17%">Grade / Stream</th>
+        <th style="width:13%">Status</th>
+        <th style="width:19%">Guardian Contact</th>
+        <th style="width:10%">Date</th>
+      </tr>
+    </thead>
+    <tbody>
+      $rows
+    </tbody>
+  </table>'''}
+</body>
+</html>''';
+}
+
+/// Builds a print-ready HTML Class Register attendance summary and learner roll
+/// sheet suitable for browser print / Save-as-PDF export.
+String buildClassRegisterReportHtml(
+  SchoolEcsState ecs,
+  ClassroomEntity? classroom,
+  String date,
+  List<LearnerEntity> learners,
+  List<AttendanceRecordEntity> records, {
+  bool showUniform = true,
+  String schoolName = 'Schola ECS School',
+}) {
+  final printedDate = DateTime.now().toIso8601String().substring(0, 10);
+  final classTeacher = classroom?.classTeacherId == null
+      ? null
+      : ecs.teachers.where((t) => t.id == classroom!.classTeacherId).firstOrNull;
+  final recByLearner = {
+    for (final r in records)
+      if (r.date == date) r.learnerId: r,
+  };
+
+  var present = 0;
+  var late = 0;
+  var absent = 0;
+  var excused = 0;
+  final rows = StringBuffer();
+
+  for (var i = 0; i < learners.length; i++) {
+    final l = learners[i];
+    final rec = recByLearner[l.id];
+    final status = rec?.status ?? AttendanceStatus.present;
+    switch (status) {
+      case AttendanceStatus.present:
+        present++;
+      case AttendanceStatus.late:
+        late++;
+      case AttendanceStatus.absent:
+        absent++;
+      case AttendanceStatus.excused:
+        excused++;
+    }
+    final statusCls = switch (status) {
+      AttendanceStatus.present => 'present',
+      AttendanceStatus.late => 'late',
+      AttendanceStatus.absent => 'absent',
+      AttendanceStatus.excused => 'excused',
+    };
+    final uniformOk = (rec?.customFields['uniform_compliant'] as bool?) ?? true;
+    final remark = rec?.remark.trim().isNotEmpty == true ? rec!.remark.trim() : '-';
+
+    rows.writeln('''
+      <tr>
+        <td class="num">${i + 1}</td>
+        <td class="num">${_escHtml(l.admissionNo)}</td>
+        <td><strong>${_escHtml(l.name)}</strong></td>
+        <td><span class="badge $statusCls">${_escHtml(status.label)}</span></td>
+        ${showUniform ? '<td>${uniformOk ? 'Compliant' : 'Needs Follow-up'}</td>' : ''}
+        <td>${_escHtml(remark)}</td>
+      </tr>''');
+  }
+
+  final attendancePct = learners.isEmpty
+      ? 0
+      : (((present + late) / learners.length) * 100).round();
+
+  return '''<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Class Register - ${_escHtml(classroom?.name ?? 'Stream')} - ${_escHtml(date)}</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: #0f172a;
+    margin: 22px;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    border-bottom: 2px solid #0f172a;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+  }
+  .school { font-size: 18px; font-weight: 800; }
+  .subtitle {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #1d4ed8;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-top: 2px;
+  }
+  .meta { text-align: right; color: #475569; font-size: 10.5px; }
+  .summary-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .stat {
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    padding: 7px 10px;
+    background: #f8fafc;
+  }
+  .stat-label { font-size: 9.5px; text-transform: uppercase; color: #64748b; font-weight: 700; }
+  .stat-val { font-size: 15px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; border: 1px solid #cbd5e1; }
+  th {
+    background: #f8fafc;
+    color: #334155;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    text-align: left;
+    padding: 7px 8px;
+    border-bottom: 1px solid #cbd5e1;
+    border-right: 1px solid #e2e8f0;
+  }
+  td {
+    padding: 6px 8px;
+    border-bottom: 1px solid #e2e8f0;
+    border-right: 1px solid #e2e8f0;
+    vertical-align: top;
+  }
+  td:last-child, th:last-child { border-right: none; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    border: 1px solid transparent;
+  }
+  .badge.present { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+  .badge.late { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+  .badge.absent { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+  .badge.excused { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+  @media print {
+    body { margin: 10mm; }
+    .stat, .badge, th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+  <header class="header">
+    <div>
+      <div class="school">${_escHtml(schoolName)}</div>
+      <div class="subtitle">Daily Class Attendance Register &middot; ${_escHtml(classroom?.name ?? 'All Streams')}</div>
+    </div>
+    <div class="meta">
+      <div><strong>Roll Call Date: ${_escHtml(date)}</strong></div>
+      <div>Class Teacher: ${_escHtml(classTeacher?.name ?? 'Assigned Staff')}</div>
+      <div>Printed: ${_escHtml(printedDate)}</div>
+    </div>
+  </header>
+
+  <section class="summary-grid">
+    <div class="stat"><div class="stat-label">Enrolled</div><div class="stat-val">${learners.length}</div></div>
+    <div class="stat"><div class="stat-label">Present</div><div class="stat-val">$present ($attendancePct%)</div></div>
+    <div class="stat"><div class="stat-label">Late</div><div class="stat-val">$late</div></div>
+    <div class="stat"><div class="stat-label">Absent</div><div class="stat-val">$absent</div></div>
+    <div class="stat"><div class="stat-label">Excused</div><div class="stat-val">$excused</div></div>
+  </section>
+
+  ${learners.isEmpty ? '<p>No learners assigned to this classroom.</p>' : '''
+  <table>
+    <thead>
+      <tr>
+        <th style="width:6%">#</th>
+        <th style="width:14%">Adm No.</th>
+        <th style="width:26%">Learner Name</th>
+        <th style="width:14%">Status</th>
+        ${showUniform ? '<th style="width:16%">Uniform</th>' : ''}
+        <th>Remark</th>
+      </tr>
+    </thead>
+    <tbody>
+      $rows
+    </tbody>
+  </table>'''}
+</body>
+</html>''';
+}
+
 
