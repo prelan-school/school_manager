@@ -138,43 +138,6 @@ class UniqueKeyLockSpec {
   final String displayValue;
   final String ownerLabel;
   final bool archived;
-
-  UniqueKeyLockSpec copyWith({bool? archived}) {
-    return UniqueKeyLockSpec(
-      keyId: keyId,
-      entityType: entityType,
-      entityId: entityId,
-      scopeKey: scopeKey,
-      normalizedValue: normalizedValue,
-      displayValue: displayValue,
-      ownerLabel: ownerLabel,
-      archived: archived ?? this.archived,
-    );
-  }
-
-  Map<String, dynamic> toFirestoreMap({
-    required String updatedAt,
-    required String updatedBy,
-  }) =>
-      {
-        'entityType': entityType,
-        'entityId': entityId,
-        'scopeKey': scopeKey,
-        'normalizedValue': normalizedValue,
-        'displayValue': displayValue,
-        'ownerLabel': ownerLabel,
-        'archived': archived,
-        'updatedAt': updatedAt,
-        'updatedBy': updatedBy,
-      };
-}
-
-class DuplicateRecordException implements Exception {
-  DuplicateRecordException(this.conflict);
-  final UniqueConflict conflict;
-
-  @override
-  String toString() => conflict.message;
 }
 
 class IntegrityDuplicateGroup {
@@ -195,12 +158,10 @@ class IntegrityDuplicateGroup {
 
 class SchoolIntegrityReport {
   const SchoolIntegrityReport({
-    required this.expectedLocks,
     required this.duplicateGroups,
     required this.checkedRecordsCount,
   });
 
-  final List<UniqueKeyLockSpec> expectedLocks;
   final List<IntegrityDuplicateGroup> duplicateGroups;
   final int checkedRecordsCount;
 
@@ -1071,8 +1032,7 @@ abstract final class UniquenessRegistry {
     return null;
   }
 
-  /// Audits the entire loaded workspace and generates expected lock specs +
-  /// any legacy duplicate groups for Admin cleanup.
+  /// Audits the entire loaded workspace locally for duplicate identifiers.
   static SchoolIntegrityReport auditWorkspace(SchoolEcsState state) {
     final specsByKey = <String, List<UniqueKeyLockSpec>>{};
     var checked = 0;
@@ -1166,12 +1126,9 @@ abstract final class UniquenessRegistry {
       collect(dynamicFieldSpec(df));
     }
 
-    final expected = <UniqueKeyLockSpec>[];
     final duplicates = <IntegrityDuplicateGroup>[];
     specsByKey.forEach((keyId, items) {
-      // Keep the first non-archived (or first overall) as canonical lock owner.
       items.sort((a, b) => (a.archived ? 1 : 0).compareTo(b.archived ? 1 : 0));
-      expected.add(items.first);
       if (items.length > 1) {
         duplicates.add(
           IntegrityDuplicateGroup(
@@ -1192,7 +1149,6 @@ abstract final class UniquenessRegistry {
     });
 
     return SchoolIntegrityReport(
-      expectedLocks: expected,
       duplicateGroups: duplicates,
       checkedRecordsCount: checked,
     );

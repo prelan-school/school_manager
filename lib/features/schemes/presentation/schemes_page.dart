@@ -227,27 +227,23 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         if (plan.substrands.isEmpty) {
           return CsvImportOutcome(0, plan.errors);
         }
-        try {
-          final saved = await ref
-              .read(schoolEcsProvider.notifier)
-              .importSchemeBundle(
-                plan.strands,
-                plan.substrands,
-                academicYear: ecs.activeAcademicYear,
-              );
-          if (mounted) {
-            showActionSnackBar(
-              context,
-              kind: ActionFeedbackKind.success,
-              message: plan.skippedConflictsCount > 0
-                  ? 'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands (${plan.skippedConflictsCount} existing item(s) skipped).'
-                  : 'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands into ${ecs.activeAcademicYear}.',
+        final saved = await ref
+            .read(schoolEcsProvider.notifier)
+            .importSchemeBundle(
+              plan.strands,
+              plan.substrands,
+              academicYear: ecs.activeAcademicYear,
             );
-          }
-          return CsvImportOutcome(saved.substrandsSaved, plan.errors);
-        } on DuplicateRecordException catch (dup) {
-          return CsvImportOutcome(0, [dup.conflict.message, ...plan.errors]);
+        if (mounted) {
+          showActionSnackBar(
+            context,
+            kind: ActionFeedbackKind.success,
+            message: plan.skippedConflictsCount > 0
+                ? 'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands (${plan.skippedConflictsCount} existing item(s) skipped).'
+                : 'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands into ${ecs.activeAcademicYear}.',
+          );
         }
+        return CsvImportOutcome(saved.substrandsSaved, plan.errors);
       },
     );
   }

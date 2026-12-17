@@ -332,7 +332,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 children: [
                   ScholaBadge(
                     label: report.isClean
-                        ? 'Clean · ${report.expectedLocks.length} Locks'
+                        ? 'Clean · ${report.checkedRecordsCount} Checked'
                         : '${report.duplicateGroups.length} Duplicate Group(s)',
                     foreground: report.isClean ? p.success : p.warning,
                     background: report.isClean
@@ -359,27 +359,25 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                 forceRefresh: true,
                               ),
                             ]);
-                            final syncedReport = await notifier
-                                .syncWorkspaceUniquenessLocks(
-                                  writeLocksToFirestore: true,
-                                );
+                            final auditReport =
+                                await notifier.auditWorkspaceIntegrity();
                             if (!mounted) return;
                             setState(() {
-                              _lastIntegrityReport = syncedReport;
+                              _lastIntegrityReport = auditReport;
                             });
                             if (!context.mounted) return;
                             showActionSnackBar(
                               context,
-                              kind: syncedReport.isClean
+                              kind: auditReport.isClean
                                   ? ActionFeedbackKind.success
                                   : ActionFeedbackKind.warning,
-                              message: syncedReport.isClean
-                                  ? 'Synced ${syncedReport.expectedLocks.length} unique key locks across ${syncedReport.checkedRecordsCount} records with zero duplicates.'
-                                  : 'Synced ${syncedReport.expectedLocks.length} locks and flagged ${syncedReport.duplicateGroups.length} duplicate group(s) for review.',
+                              message: auditReport.isClean
+                                  ? 'Audited ${auditReport.checkedRecordsCount} records with zero duplicate identifiers.'
+                                  : 'Audited ${auditReport.checkedRecordsCount} records and flagged ${auditReport.duplicateGroups.length} duplicate group(s) for review.',
                             );
                           }),
-                    icon: const Icon(Icons.sync_lock_outlined, size: 16),
-                    label: const Text('Scan & Sync Locks'),
+                    icon: const Icon(Icons.fact_check_outlined, size: 16),
+                    label: const Text('Scan & Audit'),
                   ),
                 ],
               ),
@@ -387,7 +385,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           ),
           const SizedBox(height: 8),
           Text(
-            'Verifies canonical uniqueness locks for learner admission numbers, subject codes, catalog codes, staff emails, classrooms, catchment zones, schedule days, schemes, lesson plans, and custom schema keys.',
+            'Checks loaded records across learners, staff, classes, subjects, schedules, schemes, lesson plans, and catalogs for duplicate identifiers.',
             style: TextStyle(fontSize: 12.5, color: p.textSecondary),
           ),
           const SizedBox(height: 12),
@@ -399,11 +397,6 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 context,
                 label: 'Records Audited',
                 value: '${report.checkedRecordsCount}',
-              ),
-              _auditMetricTile(
-                context,
-                label: 'Unique Locks Expected',
-                value: '${report.expectedLocks.length}',
               ),
               _auditMetricTile(
                 context,
@@ -3601,21 +3594,17 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
         if (plan.learners.isEmpty) {
           return CsvImportOutcome(0, plan.errors);
         }
-        try {
-          final saved = await notifier.upsertLearners(plan.learners);
-          if (mounted) {
-            showActionSnackBar(
-              context,
-              kind: ActionFeedbackKind.success,
-              message: plan.skippedConflictsCount > 0
-                  ? 'Imported $saved learners (${plan.skippedConflictsCount} conflict(s) skipped).'
-                  : 'Imported $saved learners via spreadsheet.',
-            );
-          }
-          return CsvImportOutcome(saved, plan.errors);
-        } on DuplicateRecordException catch (dup) {
-          return CsvImportOutcome(0, [dup.conflict.message, ...plan.errors]);
+        final saved = await notifier.upsertLearners(plan.learners);
+        if (mounted) {
+          showActionSnackBar(
+            context,
+            kind: ActionFeedbackKind.success,
+            message: plan.skippedConflictsCount > 0
+                ? 'Imported $saved learners (${plan.skippedConflictsCount} conflict(s) skipped).'
+                : 'Imported $saved learners via spreadsheet.',
+          );
         }
+        return CsvImportOutcome(saved, plan.errors);
       },
     );
   }

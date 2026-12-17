@@ -179,23 +179,19 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
         if (plan.plans.isEmpty) {
           return CsvImportOutcome(0, plan.errors);
         }
-        try {
-          final saved = await ref
-              .read(schoolEcsProvider.notifier)
-              .importLessonPlansBatch(plan.plans);
-          if (mounted) {
-            showActionSnackBar(
-              context,
-              kind: ActionFeedbackKind.success,
-              message: plan.skippedConflictsCount > 0
-                  ? 'Imported $saved lesson plans (${plan.skippedConflictsCount} existing plan(s) skipped).'
-                  : 'Imported $saved lesson plans (${plan.inheritedFieldsCount} fields inherited from Schemes).',
-            );
-          }
-          return CsvImportOutcome(saved, plan.errors);
-        } on DuplicateRecordException catch (dup) {
-          return CsvImportOutcome(0, [dup.conflict.message, ...plan.errors]);
+        final saved = await ref
+            .read(schoolEcsProvider.notifier)
+            .importLessonPlansBatch(plan.plans);
+        if (mounted) {
+          showActionSnackBar(
+            context,
+            kind: ActionFeedbackKind.success,
+            message: plan.skippedConflictsCount > 0
+                ? 'Imported $saved lesson plans (${plan.skippedConflictsCount} existing plan(s) skipped).'
+                : 'Imported $saved lesson plans (${plan.inheritedFieldsCount} fields inherited from Schemes).',
+          );
         }
+        return CsvImportOutcome(saved, plan.errors);
       },
     );
   }
