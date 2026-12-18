@@ -9,6 +9,7 @@ import '../../../../core/widgets/action_feedback.dart';
 import '../../../../core/widgets/deferred_route_view.dart';
 import '../../../auth/domain/auth_user.dart';
 import '../../../class_register/domain/attendance_record.dart';
+import '../../domain/attention_items.dart';
 import '../../domain/school_event.dart';
 import 'day_events_dialog.dart' deferred as day_events_dialog;
 import 'school_event_style.dart';

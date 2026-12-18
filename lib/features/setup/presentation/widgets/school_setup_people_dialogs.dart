@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../../app/app_theme.dart';
+import '../../../../core/ecs/academic_year.dart';
 import '../../../../core/ecs/csv_imports.dart';
 import '../../../../core/ecs/ecs_providers.dart';
 import '../../../../core/ecs/school_entity.dart';
 import '../../../../core/ecs/uniqueness_engine.dart';
 import '../../../../core/widgets/action_feedback.dart';
+import '../../../../core/widgets/collision_confirm_dialogs.dart';
 import '../../../../core/widgets/csv_import_dialog.dart';
 import '../../../../core/widgets/unique_conflict_banner.dart';
 import '../../../learners/domain/learner.dart';
@@ -186,8 +188,9 @@ void showTeacherFormDialog(
 
   showDialog<void>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (modalCtx, setModalState) {
+    builder: (ctx) => Consumer(
+      builder: (_, ref, __) => StatefulBuilder(
+        builder: (modalCtx, setModalState) {
         final p = modalCtx.schola;
         final liveConflict = UniquenessRegistry.checkTeacherEmail(
           ref.read(schoolEcsProvider),
@@ -478,7 +481,8 @@ void showTeacherFormDialog(
             ),
           ],
         );
-      },
+        },
+      ),
     ),
   );
 }
@@ -522,8 +526,9 @@ void showLearnerFormDialog(
 
   showDialog<void>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (modalCtx, setModalState) {
+    builder: (ctx) => Consumer(
+      builder: (_, ref, __) => StatefulBuilder(
+        builder: (modalCtx, setModalState) {
         final dp = modalCtx.schola;
         final liveConflict = UniquenessRegistry.checkLearnerAdm(
           ref.read(schoolEcsProvider),
@@ -768,7 +773,8 @@ void showLearnerFormDialog(
             ),
           ],
         );
-      },
+        },
+      ),
     ),
   );
 }

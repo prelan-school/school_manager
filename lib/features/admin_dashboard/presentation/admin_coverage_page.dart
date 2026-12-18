@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
+import '../../../core/ecs/academic_year.dart';
 import '../../../core/ecs/audit_log.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
@@ -858,20 +859,20 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                             setState(() => _isMigrating = true);
                             final res = await notifier
                                 .consolidateLegacyCollections();
-                            if (mounted) {
-                              setState(() => _isMigrating = false);
-                              final totalMoved =
-                                  res.consolidatedCount + res.schemesMerged;
-                              showActionSnackBar(
-                                context,
-                                kind: totalMoved > 0
-                                    ? ActionFeedbackKind.success
-                                    : ActionFeedbackKind.info,
-                                message: totalMoved > 0
-                                    ? 'Consolidated ${res.consolidatedCount} legacy records and ${res.schemesMerged} scheme strands.'
-                                    : 'Collections and categorized audits are already consolidated.',
-                              );
-                            }
+                            if (!mounted) return;
+                            setState(() => _isMigrating = false);
+                            if (!context.mounted) return;
+                            final totalMoved =
+                                res.consolidatedCount + res.schemesMerged;
+                            showActionSnackBar(
+                              context,
+                              kind: totalMoved > 0
+                                  ? ActionFeedbackKind.success
+                                  : ActionFeedbackKind.info,
+                              message: totalMoved > 0
+                                  ? 'Consolidated ${res.consolidatedCount} legacy records and ${res.schemesMerged} scheme strands.'
+                                  : 'Collections and categorized audits are already consolidated.',
+                            );
                           },
                     icon: Icon(
                       _isMigrating ? Icons.sync : Icons.sync_alt_outlined,

@@ -6,6 +6,7 @@ import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/i18n/i18n.dart';
+import '../../../core/platform/web_io.dart';
 import '../../../core/utils/print_report.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/blocking_lottie_overlay.dart';
@@ -599,6 +600,8 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
               timelineFilter: _timelineFilter,
               onTimelineFilterChanged: (cat) =>
                   setState(() => _timelineFilter = cat),
+              isBusy: isBusy,
+              onRunLocked: runLockedAction,
               tr: tr,
             ),
           ),

@@ -6,7 +6,9 @@ import '../../../../core/ecs/ecs_providers.dart';
 import '../../../../core/ecs/school_entity.dart';
 import '../../../../core/ecs/teacher_scope.dart';
 import '../../../auth/domain/auth_user.dart';
+import '../../../class_register/domain/attendance_record.dart';
 import '../../../learners/domain/learner.dart';
+import '../../../lesson_plans/domain/lesson_plan.dart';
 import '../../domain/attention_items.dart';
 import '../../domain/school_event.dart';
 
