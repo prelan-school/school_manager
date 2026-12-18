@@ -57,11 +57,11 @@
       ]
     },
     {
-      "collectionGroup": "scheme_substrands",
+      "collectionGroup": "schemes_of_work",
       "queryScope": "COLLECTION",
       "fields": [
         {
-          "fieldPath": "strandId",
+          "fieldPath": "subjectId",
           "order": "ASCENDING"
         },
         {
@@ -71,44 +71,16 @@
       ]
     },
     {
-      "collectionGroup": "entries",
-      "queryScope": "COLLECTION_GROUP",
+      "collectionGroup": "exited_learners",
+      "queryScope": "COLLECTION",
       "fields": [
         {
-          "fieldPath": "learnerId",
+          "fieldPath": "exitType",
           "order": "ASCENDING"
         },
         {
-          "fieldPath": "date",
+          "fieldPath": "exitYear",
           "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "entries",
-      "queryScope": "COLLECTION_GROUP",
-      "fields": [
-        {
-          "fieldPath": "substrandId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "status",
-          "order": "ASCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "substrands",
-      "queryScope": "COLLECTION_GROUP",
-      "fields": [
-        {
-          "fieldPath": "strandId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "code",
-          "order": "ASCENDING"
         }
       ]
     }

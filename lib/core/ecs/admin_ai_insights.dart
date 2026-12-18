@@ -185,8 +185,8 @@ Map<String, dynamic> buildAdminInsightSnapshot(
   final assessmentList = state.activeYearAssessments;
   final attendanceList = state.activeYearAttendanceRecords;
   final lessonList = state.activeYearLessonPlans;
-  final strandList = state.activeYearStrands;
-  final substrandList = state.activeYearSubstrands;
+  final strandList = state.strands;
+  final substrandList = state.substrands;
   final eventList = state.activeYearSchoolEvents;
 
   final earlyWarnings = detectEarlyWarnings(

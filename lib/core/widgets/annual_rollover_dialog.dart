@@ -122,7 +122,7 @@ Future<void> showAnnualRolloverDialog({
                           border: Border.all(color: p.warningBorder),
                         ),
                         child: Text(
-                          'This school-wide operation automatically advances every active learner to the next grade (for example Grade 1 to Grade 2, Grade 2 to Grade 3), moves Grade 12 cohorts into the year-partitioned Graduated directory (graduated/{year}/students), and transitions the active academic year. You can inspect graduates anytime or reverse the rollover via Roll Back Annual Proceedings.',
+                          'This school-wide operation automatically advances every active learner to the next grade (for example Grade 1 to Grade 2, Grade 2 to Grade 3), moves Grade 12 cohorts into the Exited Learners directory (exited_learners), and transitions the active academic year. You can inspect graduates anytime or reverse the rollover via Roll Back Annual Proceedings.',
                           style: TextStyle(
                             fontSize: 12.5,
                             color: p.textPrimary,

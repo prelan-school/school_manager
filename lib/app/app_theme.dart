@@ -786,12 +786,18 @@ class ScholaKpiCard extends StatelessWidget {
     final subtitleFg = isCustomCard
         ? effectiveTextColor.withValues(alpha: 0.8)
         : p.textSecondary;
+    final iconBg = isCustomCard
+        ? badgeBg
+        : (softBgColor ?? badgeBg);
+    final iconFg = isCustomCard
+        ? effectiveTextColor
+        : (accentColor ?? effectiveTextColor);
 
     return ScholaCard(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-      radius: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      radius: 16,
       color: effectiveCardColor,
-      borderColor: isCustomCard ? Colors.transparent : p.border,
+      borderColor: isCustomCard ? (accentColor ?? Colors.transparent) : p.border,
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -801,62 +807,66 @@ class ScholaKpiCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: badgeBg,
-                  borderRadius: BorderRadius.circular(9999),
-                  border: Border.all(color: badgeBorder),
-                ),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.2,
-                    color: badgeFg,
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(9999),
+                    border: Border.all(color: badgeBorder),
+                  ),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.2,
+                      color: badgeFg,
+                    ),
                   ),
                 ),
               ),
-              if (icon != null)
+              if (icon != null) ...[
+                const SizedBox(width: 6),
                 Container(
-                  width: 32,
-                  height: 32,
+                  width: 30,
+                  height: 30,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: badgeBg,
+                    color: iconBg,
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Icon(icon, size: 16, color: effectiveTextColor),
+                  child: Icon(icon, size: 15, color: iconFg),
                 ),
+              ],
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           Text(
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 28,
+              fontSize: 23,
               fontWeight: FontWeight.w800,
-              letterSpacing: -0.7,
+              letterSpacing: -0.6,
               color: effectiveTextColor,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
           if (subtitle != null && subtitle!.isNotEmpty) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               subtitle!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w500,
                 color: subtitleFg,
               ),

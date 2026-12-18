@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,8 +8,10 @@ import '../core/ecs/academic_year.dart';
 import '../core/ecs/ecs_providers.dart';
 import '../core/i18n/i18n.dart';
 import '../core/ecs/school_entity.dart';
+import '../core/ecs/teacher_scope.dart';
 import '../core/widgets/action_feedback.dart';
 import '../core/widgets/blocking_lottie_overlay.dart';
+import '../core/widgets/user_guide_dialog.dart';
 import '../features/auth/data/firebase_auth_repository.dart';
 import '../features/auth/domain/auth_user.dart';
 import 'app_theme.dart';
@@ -122,7 +126,7 @@ const _navItems = [
   _NavItem(
     path: '/lessons',
     label: 'Lesson Plans',
-    subtitle: 'Lesson registry and slot links',
+    subtitle: 'Curriculum lesson registry and delivery',
     icon: Icons.edit_calendar_outlined,
     group: _NavGroup.planning,
     roles: [PortalRole.admin, PortalRole.teacher],
@@ -618,6 +622,44 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 ),
               ),
 
+              Tooltip(
+                message: 'Curriculum & User Guide (Web & PDF)',
+                child: isSm
+                    ? OutlinedButton.icon(
+                        onPressed: () => showScholaUserGuideDialog(context),
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                        ),
+                        icon: Icon(
+                          Icons.menu_book_outlined,
+                          size: 16,
+                          color: p.primary,
+                        ),
+                        label: Text(
+                          'Guide',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                      )
+                    : IconButton(
+                        tooltip: 'Curriculum & User Guide (Web & PDF)',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => showScholaUserGuideDialog(context),
+                        icon: Icon(
+                          Icons.menu_book_outlined,
+                          size: 19,
+                          color: p.primary,
+                        ),
+                      ),
+              ),
+
               PopupMenuButton<_MenuItem>(
                 tooltip: 'Settings and Account',
                 color: p.surface,
@@ -636,6 +678,32 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 },
                 itemBuilder: (context) {
                   return <PopupMenuEntry<_MenuItem>>[
+                    PopupMenuItem<_MenuItem>(
+                      value: _MenuItem(
+                        'User Guide (Web & PDF)',
+                        () => showScholaUserGuideDialog(context),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.max,
+                        spacing: 8,
+                        children: [
+                          Icon(
+                            Icons.menu_book_outlined,
+                            size: 16,
+                            color: p.textSecondary,
+                          ),
+                          Text(
+                            'User Guide (Web & PDF)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    PopupMenuDivider(),
                     PopupMenuItem(
                       value: _MenuItem(
                         isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
@@ -2153,273 +2221,329 @@ class _PortalShellState extends ConsumerState<PortalShell> {
   }
 
   void _showQuickJumpDialog(BuildContext context) {
-    final ecsState = ref.read(schoolEcsProvider);
     final user = ref.read(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final searchCtrl = TextEditingController();
     final items = _navItems.where((i) => i.roles.contains(role)).toList();
+    Timer? debounce;
+    var query = '';
+    var dialogOpen = true;
+
+    if (role != PortalRole.parent &&
+        !ref.read(schoolEcsProvider).isScopeLoaded('learners:ALL')) {
+      unawaited(ref.read(schoolEcsProvider.notifier).ensureLearnersLoaded());
+    }
 
     showDialog<void>(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final p = ctx.schola;
-          final query = searchCtrl.text.trim().toLowerCase();
-          final matchingPages = items
-              .where(
-                (i) =>
-                    query.isEmpty ||
-                    i.labelFor(role).toLowerCase().contains(query) ||
-                    (i.subtitle?.toLowerCase().contains(query) ?? false) ||
-                    i.group.label.toLowerCase().contains(query),
-              )
-              .take(6)
-              .toList();
+      builder: (dialogCtx) => Consumer(
+        builder: (consumerCtx, modalRef, _) {
+          final ecsState = modalRef.watch(schoolEcsProvider);
+          return StatefulBuilder(
+            builder: (ctx, setDialogState) {
+              final p = ctx.schola;
+              final classNameById = {
+                for (final c in ecsState.classrooms) c.id: c.name,
+              };
+              final matchingPages = items
+                  .where(
+                    (i) =>
+                        query.isEmpty ||
+                        i.labelFor(role).toLowerCase().contains(query) ||
+                        (i.subtitle?.toLowerCase().contains(query) ?? false) ||
+                        i.group.label.toLowerCase().contains(query),
+                  )
+                  .take(6)
+                  .toList();
 
-          final searchableLearners = [
-            ...ecsState.activeLearners,
-            ...ecsState.graduatedLearners.map((g) => g.learner),
-            ...ecsState.transferredLearners.map((t) => t.learner),
-          ];
-          final matchingLearners = searchableLearners
-              .where(
-                (l) =>
-                    role != PortalRole.parent ||
-                    (user?.linkedLearnerIds.contains(l.id) ?? false),
-              )
-              .where(
-                (l) =>
-                    query.isEmpty ||
-                    l.name.toLowerCase().contains(query) ||
-                    l.admissionNo.toLowerCase().contains(query),
-              )
-              .take(6)
-              .toList();
+              final scope = TeacherScope.resolve(ecsState, role: role, user: user);
+              final searchableLearners = [
+                ...ecsState.activeLearners,
+                ...ecsState.graduatedLearners.map((g) => g.learner),
+                ...ecsState.transferredLearners.map((t) => t.learner),
+              ];
+              final matchingLearners = searchableLearners
+                  .where((l) {
+                    if (role == PortalRole.parent) {
+                      return user?.linkedLearnerIds.contains(l.id) ?? false;
+                    }
+                    if (role == PortalRole.teacher) {
+                      return scope.canViewLearner(l);
+                    }
+                    return true;
+                  })
+                  .where((l) {
+                    if (query.isEmpty) return true;
+                    final streamName =
+                        (classNameById[l.classroomId] ?? '').toLowerCase();
+                    return l.name.toLowerCase().contains(query) ||
+                        l.admissionNo.toLowerCase().contains(query) ||
+                        streamName.contains(query);
+                  })
+                  .take(6)
+                  .toList();
 
-          final matchingClassrooms = (role == PortalRole.admin)
-              ? ecsState.classrooms
-                    .where(
-                      (c) =>
-                          query.isEmpty || c.name.toLowerCase().contains(query),
-                    )
-                    .take(4)
-                    .toList()
-              : <ClassroomEntity>[];
+              final matchingClassrooms = (role == PortalRole.admin)
+                  ? ecsState.classrooms
+                        .where(
+                          (c) =>
+                              query.isEmpty ||
+                              c.name.toLowerCase().contains(query) ||
+                              c.roomCode.toLowerCase().contains(query),
+                        )
+                        .take(4)
+                        .toList()
+                  : <ClassroomEntity>[];
 
-          return AlertDialog(
-            title: Row(
-              children: [
-                Icon(Icons.bolt, color: p.primary, size: 20),
-                SizedBox(width: 8),
-                Text('Quick Jump', style: TextStyle(fontSize: 16)),
-              ],
-            ),
-            content: SizedBox(
-              width: 460,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    controller: searchCtrl,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      hintText: 'Search pages, learners, or classrooms...',
-                      prefixIcon: Icon(Icons.search, size: 18),
-                    ),
-                    onChanged: (_) => setDialogState(() {}),
-                  ),
-                  SizedBox(height: 12),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: 340),
-                    child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (matchingPages.isNotEmpty) ...[
-                            Text(
-                              'SECTIONS',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.6,
-                                color: p.textMuted,
-                              ),
-                            ),
-                            SizedBox(height: 4),
-                            ...matchingPages.map(
-                              (item) => ListTile(
-                                dense: true,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                leading: Icon(
-                                  item.icon,
-                                  size: 18,
-                                  color: p.primary,
-                                ),
-                                title: Text(
-                                  item.labelFor(role),
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: p.textPrimary,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  item.subtitle != null
-                                      ? '${item.group.label} · ${item.subtitle}'
-                                      : item.group.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: p.textMuted,
-                                  ),
-                                ),
-                                onTap: () {
-                                  Navigator.pop(ctx);
-                                  PortalNavigator.go(context, item.path);
-                                },
-                              ),
-                            ),
-                            Divider(height: 16, color: p.divider),
-                          ],
-                          if (matchingLearners.isNotEmpty) ...[
-                            Text(
-                              'LEARNERS',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.6,
-                                color: p.textMuted,
-                              ),
-                            ),
-                            SizedBox(height: 4),
-                            ...matchingLearners.map(
-                              (l) => ListTile(
-                                dense: true,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                leading: Icon(
-                                  Icons.person_outline,
-                                  size: 18,
-                                  color: p.textSecondary,
-                                ),
-                                title: Text(
-                                  l.name,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: p.textPrimary,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  l.isExited
-                                      ? '${l.admissionNo} · ${l.enrollmentStatus}'
-                                      : l.admissionNo,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: p.textMuted,
-                                  ),
-                                ),
-                                onTap: () {
-                                  Navigator.pop(ctx);
-                                  PortalNavigator.go(
-                                    context,
-                                    '/learners/${l.id}',
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                          if (matchingClassrooms.isNotEmpty) ...[
-                            Divider(height: 16, color: p.divider),
-                            Text(
-                              'CLASSROOMS',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.6,
-                                color: p.textMuted,
-                              ),
-                            ),
-                            SizedBox(height: 4),
-                            ...matchingClassrooms.map(
-                              (c) => ListTile(
-                                dense: true,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                leading: Icon(
-                                  Icons.class_outlined,
-                                  size: 18,
-                                  color: p.textSecondary,
-                                ),
-                                title: Text(
-                                  c.name,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: p.textPrimary,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  'Room ${c.roomCode}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: p.textMuted,
-                                  ),
-                                ),
-                                onTap: () {
-                                  Navigator.pop(ctx);
-                                  PortalNavigator.go(
-                                    context,
-                                    '/classrooms/${c.id}',
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                          if (matchingPages.isEmpty &&
-                              matchingLearners.isEmpty &&
-                              matchingClassrooms.isEmpty)
-                            Padding(
-                              padding: EdgeInsets.symmetric(vertical: 16),
-                              child: Text(
-                                'No modules, learners, or classrooms match "$query".',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: p.textMuted,
-                                ),
-                              ),
-                            ),
-                        ],
+              return AlertDialog(
+                title: Row(
+                  children: [
+                    Icon(Icons.bolt, color: p.primary, size: 20),
+                    SizedBox(width: 8),
+                    Text('Quick Jump', style: TextStyle(fontSize: 16)),
+                  ],
+                ),
+                content: SizedBox(
+                  width: 460,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: searchCtrl,
+                        autofocus: true,
+                        decoration: InputDecoration(
+                          hintText: 'Search pages, learner ID/name, or stream...',
+                          prefixIcon: Icon(Icons.search, size: 18),
+                          suffixIcon: searchCtrl.text.isNotEmpty
+                              ? IconButton(
+                                  tooltip: 'Clear search',
+                                  icon: Icon(Icons.close, size: 16),
+                                  onPressed: () {
+                                    debounce?.cancel();
+                                    searchCtrl.clear();
+                                    setDialogState(() => query = '');
+                                  },
+                                )
+                              : null,
+                        ),
+                        onChanged: (value) {
+                          debounce?.cancel();
+                          final trimmed = value.trim().toLowerCase();
+                          if (trimmed.isEmpty) {
+                            setDialogState(() => query = '');
+                            return;
+                          }
+                          debounce = Timer(
+                            const Duration(milliseconds: 280),
+                            () {
+                              if (!dialogOpen) return;
+                              setDialogState(() => query = trimmed);
+                            },
+                          );
+                        },
                       ),
-                    ),
+                      SizedBox(height: 12),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: 340),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (matchingPages.isNotEmpty) ...[
+                                Text(
+                                  'SECTIONS',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.6,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                                SizedBox(height: 4),
+                                ...matchingPages.map(
+                                  (item) => ListTile(
+                                    dense: true,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    contentPadding: EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    leading: Icon(
+                                      item.icon,
+                                      size: 18,
+                                      color: p.primary,
+                                    ),
+                                    title: Text(
+                                      item.labelFor(role),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      item.subtitle != null
+                                          ? '${item.group.label} · ${item.subtitle}'
+                                          : item.group.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: p.textMuted,
+                                      ),
+                                    ),
+                                    onTap: () {
+                                      Navigator.pop(ctx);
+                                      PortalNavigator.go(context, item.path);
+                                    },
+                                  ),
+                                ),
+                                Divider(height: 16, color: p.divider),
+                              ],
+                              if (matchingLearners.isNotEmpty) ...[
+                                Text(
+                                  'LEARNERS',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.6,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                                SizedBox(height: 4),
+                                ...matchingLearners.map((l) {
+                                  final stream =
+                                      classNameById[l.classroomId] ?? '';
+                                  return ListTile(
+                                    dense: true,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    contentPadding: EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    leading: Icon(
+                                      Icons.person_outline,
+                                      size: 18,
+                                      color: p.textSecondary,
+                                    ),
+                                    title: Text(
+                                      l.name,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      l.isExited
+                                          ? '${l.admissionNo} · ${l.enrollmentStatus}'
+                                          : (stream.isNotEmpty
+                                                ? '${l.admissionNo} · $stream'
+                                                : l.admissionNo),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: p.textMuted,
+                                      ),
+                                    ),
+                                    onTap: () {
+                                      Navigator.pop(ctx);
+                                      PortalNavigator.go(
+                                        context,
+                                        '/learners/${l.id}',
+                                      );
+                                    },
+                                  );
+                                }),
+                              ],
+                              if (matchingClassrooms.isNotEmpty) ...[
+                                Divider(height: 16, color: p.divider),
+                                Text(
+                                  'CLASSROOMS',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.6,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                                SizedBox(height: 4),
+                                ...matchingClassrooms.map(
+                                  (c) => ListTile(
+                                    dense: true,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    contentPadding: EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    leading: Icon(
+                                      Icons.class_outlined,
+                                      size: 18,
+                                      color: p.textSecondary,
+                                    ),
+                                    title: Text(
+                                      c.name,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      'Room ${c.roomCode}',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: p.textMuted,
+                                      ),
+                                    ),
+                                    onTap: () {
+                                      Navigator.pop(ctx);
+                                      PortalNavigator.go(
+                                        context,
+                                        '/classrooms/${c.id}',
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
+                              if (matchingPages.isEmpty &&
+                                  matchingLearners.isEmpty &&
+                                  matchingClassrooms.isEmpty)
+                                Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 16),
+                                  child: Text(
+                                    'No modules, learners, or classrooms match "$query".',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: p.textMuted,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: Text('Close'),
                   ),
                 ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text('Close'),
-              ),
-            ],
+              );
+            },
           );
         },
       ),
-    );
+    ).whenComplete(() {
+      dialogOpen = false;
+      debounce?.cancel();
+      searchCtrl.dispose();
+    });
   }
 }

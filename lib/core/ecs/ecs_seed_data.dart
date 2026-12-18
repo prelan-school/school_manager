@@ -35,6 +35,8 @@ class SchoolEcsState {
     this.locations = const [],
     this.learningResources = const [],
     this.assessmentMethods = const [],
+    this.curriculumTags = const [],
+    this.rubricDescriptors = const [],
     this.auditLogs = const [],
     this.archivedSubjects = const [],
     this.archivedClassrooms = const [],
@@ -46,9 +48,11 @@ class SchoolEcsState {
     this.isLiveSynced = false,
     this.isLoading = false,
     this.syncError,
+    this.pendingSyncCount = 0,
     this.loadedScopes = const {},
     this.loadingScopes = const {},
     this.lastSyncByScope = const {},
+    this.cachedActiveLearnersCount,
   });
 
   final List<SubjectEntity> subjects;
@@ -72,6 +76,8 @@ class SchoolEcsState {
   final List<LocationEntity> locations;
   final List<LearningResourceEntity> learningResources;
   final List<AssessmentMethodEntity> assessmentMethods;
+  final List<CurriculumTagEntity> curriculumTags;
+  final List<RubricDescriptorEntity> rubricDescriptors;
   final List<AuditLogEntry> auditLogs;
   final List<ArchivedRecord<SubjectEntity>> archivedSubjects;
   final List<ArchivedRecord<ClassroomEntity>> archivedClassrooms;
@@ -83,13 +89,22 @@ class SchoolEcsState {
   final bool isLiveSynced;
   final bool isLoading;
   final String? syncError;
+  final int pendingSyncCount;
   final Set<String> loadedScopes;
   final Set<String> loadingScopes;
   final Map<String, DateTime> lastSyncByScope;
+  final int? cachedActiveLearnersCount;
 
   /// Currently school-enrolled learners across all years (independent of activeAcademicYear).
   List<LearnerEntity> get activeLearners =>
       learners.where((l) => !l.isExited).toList();
+
+  /// Returns live enrolled count once learners are loaded, or the pre-aggregated
+  /// cached summary counter while the full learner directory is deferred.
+  int get displayActiveLearnersCount =>
+      (isScopeLoaded('learners:ALL') || learners.isNotEmpty)
+          ? activeLearners.length
+          : (cachedActiveLearnersCount ?? 0);
 
   List<ExitedLearnerRecord> graduatedLearnersForYear(String? year) {
     final clean = year?.trim();
@@ -157,44 +172,48 @@ class SchoolEcsState {
     );
   }
 
-  List<SchemeStrandEntity> strandsForYear(
-    String year, {
+  List<SchemeStrandEntity> strandsForGrade({
     String? gradeLevel,
     String? classroomId,
   }) {
-    final targetYear = normalizeAcademicYear(year);
     final normGrade =
         gradeLevel != null && gradeLevel.trim().isNotEmpty && gradeLevel != 'ALL'
             ? normalizeGradeLevel(gradeLevel)
             : null;
-    final classGradeById = {
-      for (final c in classrooms) c.id: normalizeGradeLevel(c.gradeLevel),
-    };
+    final cleanClassId =
+        classroomId != null && classroomId.trim().isNotEmpty && classroomId != 'ALL'
+            ? classroomId.trim()
+            : null;
+    final classGrade = cleanClassId == null
+        ? null
+        : classrooms
+            .where((c) => c.id == cleanClassId)
+            .firstOrNull
+            ?.gradeLevel;
+    final normClassGrade = (classGrade != null && classGrade.trim().isNotEmpty)
+        ? normalizeGradeLevel(classGrade)
+        : null;
     return strands.where((s) {
-      if (s.effectiveAcademicYear != targetYear) return false;
-      if (classroomId != null &&
-          classroomId != 'ALL' &&
-          s.classroomId != classroomId) {
+      final sGrade = s.resolvedGradeLevel(classrooms);
+      if (normGrade != null && sGrade != normGrade) {
         return false;
       }
-      if (normGrade != null) {
-        final sGrade = s.gradeLevel != null && s.gradeLevel!.trim().isNotEmpty
-            ? normalizeGradeLevel(s.gradeLevel!)
-            : (classGradeById[s.classroomId] ?? '');
-        if (sGrade != normGrade) return false;
+      if (cleanClassId != null) {
+        if (sGrade.isNotEmpty && normClassGrade != null) {
+          if (sGrade != normClassGrade) return false;
+        } else if (s.classroomId != cleanClassId) {
+          return false;
+        }
       }
       return true;
     }).toList();
   }
 
-  List<SchemeSubstrandEntity> substrandsForYear(
-    String year, {
+  List<SchemeSubstrandEntity> substrandsForGrade({
     String? gradeLevel,
     String? classroomId,
   }) {
-    final targetYear = normalizeAcademicYear(year);
-    final validStrandIds = strandsForYear(
-      targetYear,
+    final validStrandIds = strandsForGrade(
       gradeLevel: gradeLevel,
       classroomId: classroomId,
     ).map((s) => s.id).toSet();
@@ -202,8 +221,7 @@ class SchoolEcsState {
         (classroomId != null && classroomId != 'ALL');
     return substrands.where((sub) {
       if (validStrandIds.contains(sub.strandId)) return true;
-      if (hasSegFilter) return false;
-      return sub.effectiveAcademicYear == targetYear;
+      return !hasSegFilter;
     }).toList();
   }
 
@@ -395,6 +413,7 @@ class SchoolEcsState {
     String year, {
     String? gradeLevel,
     String? classroomId,
+    AuditCategory? category,
   }) {
     final targetYear = normalizeAcademicYear(year);
     final normGrade =
@@ -406,6 +425,7 @@ class SchoolEcsState {
     };
     return auditLogs.where((log) {
       if (log.effectiveAcademicYear != targetYear) return false;
+      if (category != null && log.resolvedCategory != category) return false;
       if (classroomId != null &&
           classroomId != 'ALL' &&
           log.classroomId != classroomId) {
@@ -424,10 +444,6 @@ class SchoolEcsState {
     }).toList();
   }
 
-  List<SchemeStrandEntity> get activeYearStrands =>
-      strandsForYear(activeAcademicYear);
-  List<SchemeSubstrandEntity> get activeYearSubstrands =>
-      substrandsForYear(activeAcademicYear);
   List<DiaryEntryEntity> get activeYearDiaryEntries =>
       diaryEntriesForYear(activeAcademicYear);
   List<AssessmentEntryEntity> get activeYearAssessments =>
@@ -454,6 +470,54 @@ class SchoolEcsState {
   bool isScopeLoading(String scope) => loadingScopes.contains(scope);
   bool get hasAnyLoadingScope => loadingScopes.isNotEmpty;
 
+  /// Number of scheme substrands and diary entries that reference [tag]
+  /// (by code, id or legacy name).
+  int curriculumTagUsageCount(CurriculumTagEntity tag) {
+    bool matches(String? raw) {
+      if (raw == null || raw.trim().isEmpty) return false;
+      return findCurriculumTagByToken(curriculumTags, tag.kind, raw)?.id ==
+          tag.id;
+    }
+
+    var count = 0;
+    for (final s in substrands) {
+      final list = switch (tag.kind) {
+        CurriculumTagKind.competency => s.coreCompetencies,
+        CurriculumTagKind.coreValue => s.coreValues,
+        CurriculumTagKind.pci => s.pciFocus,
+      };
+      if (list.any(matches)) count++;
+    }
+    for (final d in diaryEntries) {
+      final raw = switch (tag.kind) {
+        CurriculumTagKind.competency => d.coreCompetency,
+        CurriculumTagKind.coreValue => d.coreValue,
+        CurriculumTagKind.pci => d.pciFocus,
+      };
+      if (matches(raw)) count++;
+    }
+    return count;
+  }
+
+  /// Number of scheme substrands that reference [rubric] (by code, id, title,
+  /// or identical wording at that level).
+  int rubricDescriptorUsageCount(RubricDescriptorEntity rubric) {
+    var count = 0;
+    for (final s in substrands) {
+      final raw = s.rubricFor(rubric.level.shortCode);
+      if (raw == null) continue;
+      if (findRubricDescriptorByToken(
+            rubricDescriptors,
+            rubric.level,
+            raw,
+          )?.id ==
+          rubric.id) {
+        count++;
+      }
+    }
+    return count;
+  }
+
   SchoolEcsState copyWith({
     List<SubjectEntity>? subjects,
     List<ClassroomEntity>? classrooms,
@@ -476,6 +540,8 @@ class SchoolEcsState {
     List<LocationEntity>? locations,
     List<LearningResourceEntity>? learningResources,
     List<AssessmentMethodEntity>? assessmentMethods,
+    List<CurriculumTagEntity>? curriculumTags,
+    List<RubricDescriptorEntity>? rubricDescriptors,
     List<AuditLogEntry>? auditLogs,
     List<ArchivedRecord<SubjectEntity>>? archivedSubjects,
     List<ArchivedRecord<ClassroomEntity>>? archivedClassrooms,
@@ -488,9 +554,11 @@ class SchoolEcsState {
     bool? isLoading,
     String? syncError,
     bool clearSyncError = false,
+    int? pendingSyncCount,
     Set<String>? loadedScopes,
     Set<String>? loadingScopes,
     Map<String, DateTime>? lastSyncByScope,
+    int? cachedActiveLearnersCount,
   }) {
     return SchoolEcsState(
       subjects: subjects ?? this.subjects,
@@ -514,6 +582,8 @@ class SchoolEcsState {
       locations: locations ?? this.locations,
       learningResources: learningResources ?? this.learningResources,
       assessmentMethods: assessmentMethods ?? this.assessmentMethods,
+      curriculumTags: curriculumTags ?? this.curriculumTags,
+      rubricDescriptors: rubricDescriptors ?? this.rubricDescriptors,
       auditLogs: auditLogs ?? this.auditLogs,
       archivedSubjects: archivedSubjects ?? this.archivedSubjects,
       archivedClassrooms: archivedClassrooms ?? this.archivedClassrooms,
@@ -525,9 +595,12 @@ class SchoolEcsState {
       isLiveSynced: isLiveSynced ?? this.isLiveSynced,
       isLoading: isLoading ?? this.isLoading,
       syncError: clearSyncError ? null : (syncError ?? this.syncError),
+      pendingSyncCount: pendingSyncCount ?? this.pendingSyncCount,
       loadedScopes: loadedScopes ?? this.loadedScopes,
       loadingScopes: loadingScopes ?? this.loadingScopes,
       lastSyncByScope: lastSyncByScope ?? this.lastSyncByScope,
+      cachedActiveLearnersCount:
+          cachedActiveLearnersCount ?? this.cachedActiveLearnersCount,
     );
   }
 }
@@ -553,6 +626,8 @@ const emptySchoolEcsState = SchoolEcsState(
   locations: [],
   learningResources: [],
   assessmentMethods: [],
+  curriculumTags: [],
+  rubricDescriptors: [],
   auditLogs: [],
   isLiveSynced: false,
   isLoading: false,
@@ -566,6 +641,8 @@ final initialSchoolEcsState = SchoolEcsState(
   activeAcademicYear: '2026',
   learningResources: defaultLearningResources,
   assessmentMethods: defaultAssessmentMethods,
+  curriculumTags: defaultCurriculumTags,
+  rubricDescriptors: defaultRubricDescriptors,
   subjects: const [
     SubjectEntity(id: 'sub_math', code: 'MATH', name: 'Mathematics'),
     SubjectEntity(id: 'sub_sci', code: 'SCI', name: 'Integrated Science'),
@@ -813,69 +890,233 @@ final initialSchoolEcsState = SchoolEcsState(
   strands: const [
     SchemeStrandEntity(
       id: 'str_m1',
-      classroomId: 'cls_5a',
       subjectId: 'sub_math',
       code: 'STR-M1',
       title: 'Fractions, Decimals & Proportional Reasoning',
       term: 'Term 1',
       createdByTeacherId: 'tch_amara',
-      academicYear: '2026',
       gradeLevel: 'Grade 5',
+      substrands: [
+        SchemeSubstrandEntity(
+          id: 'sub_m1_1',
+          strandId: 'str_m1',
+          subjectId: 'sub_math',
+          code: '1.1',
+          title: 'Equivalent Fractions & Decimals',
+          learningOutcome:
+              'Convert between fractions, decimals, and visual area models accurately.',
+          targetLessons: 6,
+          gradeLevel: 'Grade 5',
+          weekLabel: 'Weeks 1-2',
+          keyInquiryQuestions: [
+            'How do fractions and decimals show the same part of a whole?',
+          ],
+          learningExperiences:
+              'Learners fold paper strips into equal parts and record matching decimal values on number lines.',
+          learningResources: ['LR-FRC', 'LR-PVG', 'LR-WKB'],
+          assessmentMethods: ['OBS', 'ORL', 'WRT'],
+          suggestedEvidence: 'Completed fraction-to-decimal equivalence chart',
+          rubrics: {
+            'EE': 'RUB-EE-NUM',
+            'ME': 'RUB-ME-NUM',
+            'AE': 'RUB-AE-NUM',
+            'BE': 'RUB-BE-NUM',
+          },
+        ),
+        SchemeSubstrandEntity(
+          id: 'sub_m1_2',
+          strandId: 'str_m1',
+          subjectId: 'sub_math',
+          code: '1.2',
+          title: 'Comparing Ratios in Word Problems',
+          learningOutcome: 'Solve two-step ratio word problems using bar models.',
+          targetLessons: 4,
+          gradeLevel: 'Grade 5',
+          weekLabel: 'Weeks 3-4',
+          keyInquiryQuestions: [
+            'How do visual bar models help compare two quantities fairly?',
+          ],
+          learningExperiences:
+              'Learners work in pairs to model classroom sharing ratios using rectangular strip diagrams.',
+          learningResources: ['LR-CRD', 'LR-WKB', 'LR-RTO'],
+          assessmentMethods: ['OBS', 'WRT', 'PER'],
+          suggestedEvidence: 'Two solved two-step ratio problems in workbook',
+          rubrics: {
+            'EE': 'RUB-EE-NUM',
+            'ME': 'RUB-ME-NUM',
+            'AE': 'RUB-AE-NUM',
+            'BE': 'RUB-BE-NUM',
+          },
+        ),
+      ],
     ),
     SchemeStrandEntity(
       id: 'str_s1',
-      classroomId: 'cls_5a',
       subjectId: 'sub_sci',
       code: 'STR-S1',
       title: 'Living Systems & Plant Nutrition',
       term: 'Term 1',
       createdByTeacherId: 'tch_amara',
-      academicYear: '2026',
       gradeLevel: 'Grade 5',
+      substrands: [
+        SchemeSubstrandEntity(
+          id: 'sub_s1_1',
+          strandId: 'str_s1',
+          subjectId: 'sub_sci',
+          code: '2.1',
+          title: 'Photosynthesis & Leaf Structures',
+          learningOutcome:
+              'Explain chlorophyll role and starch test evidence in green leaves.',
+          targetLessons: 5,
+          gradeLevel: 'Grade 5',
+          weekLabel: 'Weeks 1-2',
+          keyInquiryQuestions: [
+            'Why do green leaves turn blue-black when tested with iodine?',
+          ],
+          learningExperiences:
+              'Learners examine leaf specimens and conduct guided starch indicator tests in small lab groups.',
+          learningResources: ['LR-LAB', 'LR-CHM', 'LR-TXT'],
+          assessmentMethods: ['PRJ', 'CHK', 'ORL'],
+          suggestedEvidence: 'Lab observation checklist and labeled leaf sketch',
+          rubrics: {
+            'EE': 'RUB-EE-PRJ',
+            'ME': 'RUB-ME-PRJ',
+            'AE': 'RUB-AE-PRJ',
+            'BE': 'RUB-BE-PRJ',
+          },
+        ),
+      ],
     ),
     SchemeStrandEntity(
       id: 'str_e1',
-      classroomId: 'cls_5a',
       subjectId: 'sub_eng',
       code: 'STR-E1',
       title: 'Comprehension & Structured Argument',
       term: 'Term 1',
       createdByTeacherId: 'tch_david',
-      academicYear: '2026',
       gradeLevel: 'Grade 5',
+      substrands: [
+        SchemeSubstrandEntity(
+          id: 'sub_e1_1',
+          strandId: 'str_e1',
+          subjectId: 'sub_eng',
+          code: '3.1',
+          title: 'Evidence-Based Claim Writing',
+          learningOutcome:
+              'Construct topic paragraphs supported by two textual citations.',
+          targetLessons: 4,
+          gradeLevel: 'Grade 5',
+          weekLabel: 'Weeks 1-2',
+          keyInquiryQuestions: [
+            'How do direct citations strengthen an argument paragraph?',
+          ],
+          learningExperiences:
+              'Learners highlight key sentences in passage cards and draft evidence-supported paragraphs.',
+          learningResources: ['LR-TXT', 'LR-CRD', 'LR-WKB'],
+          assessmentMethods: ['WRT', 'RUB', 'PER'],
+          suggestedEvidence: 'Annotated claim paragraph with two cited excerpts',
+          rubrics: {
+            'EE': 'RUB-EE-LIT',
+            'ME': 'RUB-ME-LIT',
+            'AE': 'RUB-AE-LIT',
+            'BE': 'RUB-BE-LIT',
+          },
+        ),
+      ],
     ),
     SchemeStrandEntity(
       id: 'str_m2',
-      classroomId: 'cls_6b',
       subjectId: 'sub_math',
       code: 'STR-6M1',
       title: 'Scale Factors, Ratios & Geometric Measure',
       term: 'Term 1',
       createdByTeacherId: 'tch_david',
-      academicYear: '2026',
       gradeLevel: 'Grade 6',
+      substrands: [
+        SchemeSubstrandEntity(
+          id: 'sub_m2_1',
+          strandId: 'str_m2',
+          subjectId: 'sub_math',
+          code: '6.1',
+          title: 'Scale Drawings & Ratio Modeling',
+          learningOutcome:
+              'Apply multi-step ratio bar models and architectural scale factors.',
+          targetLessons: 4,
+          gradeLevel: 'Grade 6',
+          weekLabel: 'Weeks 1-2',
+          keyInquiryQuestions: [
+            'How do scale factors preserve proportions on floorplans?',
+          ],
+          learningExperiences:
+              'Learners measure classroom objects and draw scaled representations on squared grids.',
+          learningResources: ['LR-WKB', 'LR-MAN', 'LR-RTO'],
+          assessmentMethods: ['PRJ', 'WRT', 'RUB'],
+          suggestedEvidence: 'Scaled classroom diagram with key and ratio table',
+        ),
+      ],
     ),
     SchemeStrandEntity(
       id: 'str_e2',
-      classroomId: 'cls_6b',
       subjectId: 'sub_eng',
       code: 'STR-6E1',
       title: 'Comparative Expository & Analytical Writing',
       term: 'Term 1',
       createdByTeacherId: 'tch_david',
-      academicYear: '2026',
       gradeLevel: 'Grade 6',
+      substrands: [
+        SchemeSubstrandEntity(
+          id: 'sub_e2_1',
+          strandId: 'str_e2',
+          subjectId: 'sub_eng',
+          code: '6.2',
+          title: 'Comparative Textual Analysis',
+          learningOutcome:
+              'Synthesize primary source quotes across two nonfiction texts.',
+          targetLessons: 4,
+          gradeLevel: 'Grade 6',
+          weekLabel: 'Weeks 2-3',
+          keyInquiryQuestions: [
+            'What patterns emerge when comparing two authors on the same civic theme?',
+          ],
+          learningExperiences:
+              'Learners compare two community essays using Venn organizers and present oral syntheses.',
+          learningResources: ['LR-TXT', 'LR-CRD'],
+          assessmentMethods: ['ORL', 'PRT', 'RUB'],
+          suggestedEvidence:
+              'Comparative organizer and two-source analytical brief',
+        ),
+      ],
     ),
     SchemeStrandEntity(
-      id: 'str_2027_m1',
-      classroomId: 'cls_5a',
+      id: 'str_m2_g5',
       subjectId: 'sub_math',
-      code: 'STR-2027-M1',
+      code: 'STR-M2',
       title: 'Whole Numbers, Place Value & Fraction Bridge',
       term: 'Term 1',
       createdByTeacherId: 'tch_amara',
-      academicYear: '2027',
       gradeLevel: 'Grade 5',
+      substrands: [
+        SchemeSubstrandEntity(
+          id: 'sub_m2_g5_1',
+          strandId: 'str_m2_g5',
+          subjectId: 'sub_math',
+          code: '1.3',
+          title: 'Place Value & Estimation Fluency',
+          learningOutcome:
+              'Round and decompose numbers up to 1,000,000 in multi-step tasks.',
+          targetLessons: 5,
+          gradeLevel: 'Grade 5',
+          weekLabel: 'Weeks 5-6',
+          keyInquiryQuestions: [
+            'When is rounding most reliable for quick mental checks?',
+          ],
+          learningExperiences:
+              'Learners build 6-digit numbers on place value grids and estimate sums in team challenges.',
+          learningResources: ['LR-PVG', 'LR-MAN', 'LR-TXT'],
+          assessmentMethods: ['OBS', 'ORL', 'WRT'],
+          suggestedEvidence: 'Place value decomposition sheet',
+        ),
+      ],
     ),
   ],
   substrands: const [
@@ -887,7 +1128,6 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Equivalent Fractions & Decimals',
       learningOutcome: 'Convert between fractions, decimals, and visual area models accurately.',
       targetLessons: 6,
-      academicYear: '2026',
       gradeLevel: 'Grade 5',
       weekLabel: 'Weeks 1-2',
       keyInquiryQuestions: ['How do fractions and decimals show the same part of a whole?'],
@@ -895,6 +1135,12 @@ final initialSchoolEcsState = SchoolEcsState(
       learningResources: ['LR-FRC', 'LR-PVG', 'LR-WKB'],
       assessmentMethods: ['OBS', 'ORL', 'WRT'],
       suggestedEvidence: 'Completed fraction-to-decimal equivalence chart',
+      rubrics: {
+        'EE': 'RUB-EE-NUM',
+        'ME': 'RUB-ME-NUM',
+        'AE': 'RUB-AE-NUM',
+        'BE': 'RUB-BE-NUM',
+      },
     ),
     SchemeSubstrandEntity(
       id: 'sub_m1_2',
@@ -904,7 +1150,6 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Comparing Ratios in Word Problems',
       learningOutcome: 'Solve two-step ratio word problems using bar models.',
       targetLessons: 4,
-      academicYear: '2026',
       gradeLevel: 'Grade 5',
       weekLabel: 'Weeks 3-4',
       keyInquiryQuestions: ['How do visual bar models help compare two quantities fairly?'],
@@ -912,6 +1157,12 @@ final initialSchoolEcsState = SchoolEcsState(
       learningResources: ['LR-CRD', 'LR-WKB', 'LR-RTO'],
       assessmentMethods: ['OBS', 'WRT', 'PER'],
       suggestedEvidence: 'Two solved two-step ratio problems in workbook',
+      rubrics: {
+        'EE': 'RUB-EE-NUM',
+        'ME': 'RUB-ME-NUM',
+        'AE': 'RUB-AE-NUM',
+        'BE': 'RUB-BE-NUM',
+      },
     ),
     SchemeSubstrandEntity(
       id: 'sub_s1_1',
@@ -921,7 +1172,6 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Photosynthesis & Leaf Structures',
       learningOutcome: 'Explain chlorophyll role and starch test evidence in green leaves.',
       targetLessons: 5,
-      academicYear: '2026',
       gradeLevel: 'Grade 5',
       weekLabel: 'Weeks 1-2',
       keyInquiryQuestions: ['Why do green leaves turn blue-black when tested with iodine?'],
@@ -929,6 +1179,12 @@ final initialSchoolEcsState = SchoolEcsState(
       learningResources: ['LR-LAB', 'LR-CHM', 'LR-TXT'],
       assessmentMethods: ['PRJ', 'CHK', 'ORL'],
       suggestedEvidence: 'Lab observation checklist and labeled leaf sketch',
+      rubrics: {
+        'EE': 'RUB-EE-PRJ',
+        'ME': 'RUB-ME-PRJ',
+        'AE': 'RUB-AE-PRJ',
+        'BE': 'RUB-BE-PRJ',
+      },
     ),
     SchemeSubstrandEntity(
       id: 'sub_e1_1',
@@ -938,7 +1194,6 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Evidence-Based Claim Writing',
       learningOutcome: 'Construct topic paragraphs supported by two textual citations.',
       targetLessons: 4,
-      academicYear: '2026',
       gradeLevel: 'Grade 5',
       weekLabel: 'Weeks 1-2',
       keyInquiryQuestions: ['How do direct citations strengthen an argument paragraph?'],
@@ -946,6 +1201,12 @@ final initialSchoolEcsState = SchoolEcsState(
       learningResources: ['LR-TXT', 'LR-CRD', 'LR-WKB'],
       assessmentMethods: ['WRT', 'RUB', 'PER'],
       suggestedEvidence: 'Annotated claim paragraph with two cited excerpts',
+      rubrics: {
+        'EE': 'RUB-EE-LIT',
+        'ME': 'RUB-ME-LIT',
+        'AE': 'RUB-AE-LIT',
+        'BE': 'RUB-BE-LIT',
+      },
     ),
     SchemeSubstrandEntity(
       id: 'sub_m2_1',
@@ -955,7 +1216,6 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Scale Drawings & Ratio Modeling',
       learningOutcome: 'Apply multi-step ratio bar models and architectural scale factors.',
       targetLessons: 4,
-      academicYear: '2026',
       gradeLevel: 'Grade 6',
       weekLabel: 'Weeks 1-2',
       keyInquiryQuestions: ['How do scale factors preserve proportions on floorplans?'],
@@ -972,7 +1232,6 @@ final initialSchoolEcsState = SchoolEcsState(
       title: 'Comparative Textual Analysis',
       learningOutcome: 'Synthesize primary source quotes across two nonfiction texts.',
       targetLessons: 4,
-      academicYear: '2026',
       gradeLevel: 'Grade 6',
       weekLabel: 'Weeks 2-3',
       keyInquiryQuestions: ['What patterns emerge when comparing two authors on the same civic theme?'],
@@ -982,16 +1241,15 @@ final initialSchoolEcsState = SchoolEcsState(
       suggestedEvidence: 'Comparative organizer and two-source analytical brief',
     ),
     SchemeSubstrandEntity(
-      id: 'sub_2027_m1_1',
-      strandId: 'str_2027_m1',
+      id: 'sub_m2_g5_1',
+      strandId: 'str_m2_g5',
       subjectId: 'sub_math',
-      code: '1.1',
+      code: '1.3',
       title: 'Place Value & Estimation Fluency',
       learningOutcome: 'Round and decompose numbers up to 1,000,000 in multi-step tasks.',
       targetLessons: 5,
-      academicYear: '2027',
       gradeLevel: 'Grade 5',
-      weekLabel: 'Weeks 1-2',
+      weekLabel: 'Weeks 5-6',
       keyInquiryQuestions: ['When is rounding most reliable for quick mental checks?'],
       learningExperiences: 'Learners build 6-digit numbers on place value grids and estimate sums in team challenges.',
       learningResources: ['LR-PVG', 'LR-MAN', 'LR-TXT'],
@@ -1011,9 +1269,9 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_math',
       strandId: 'str_m1',
       substrandId: 'sub_m1_1',
-      coreCompetency: 'Communication & Collaboration',
-      coreValue: 'Responsibility',
-      pciFocus: 'Financial Literacy',
+      coreCompetency: 'CC-COM',
+      coreValue: 'CV-RSP',
+      pciFocus: 'PCI-FIN',
       homeworkSummary: 'Complete Fraction Equivalence worksheet Q1-Q8 in workbook.',
       cslActivity: 'Compare two household shopping receipts into tenths and whole units with guardian.',
       teacherNote: 'Zuri led her table group during the decimal number-line activity.',
@@ -1036,9 +1294,9 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_eng',
       strandId: 'str_e1',
       substrandId: 'sub_e1_1',
-      coreCompetency: 'Critical Thinking & Problem Solving',
-      coreValue: 'Integrity',
-      pciFocus: 'Life Skills & Values Education',
+      coreCompetency: 'CC-CTP',
+      coreValue: 'CV-INT',
+      pciFocus: 'PCI-LSV',
       homeworkSummary: 'Draft two evidence sentences from Chapter 4.',
       cslActivity: 'Read aloud one civic story and discuss honest choices with a family member.',
       teacherNote: 'Needs reminder to underline supporting quotes before writing.',
@@ -1059,9 +1317,9 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_sci',
       strandId: 'str_s1',
       substrandId: 'sub_s1_1',
-      coreCompetency: 'Imagination & Creativity',
-      coreValue: 'Care',
-      pciFocus: 'Environmental Conservation',
+      coreCompetency: 'CC-IMC',
+      coreValue: 'CV-CAR',
+      pciFocus: 'PCI-ENV',
       homeworkSummary: 'Sketch three green leaves from the compound and label the midrib and veins.',
       cslActivity: 'Help water or tidy one home garden plant and observe sunlight direction.',
       teacherNote: 'Nadia carefully observed leaf starch test color changes in Lab 1.',
@@ -1082,9 +1340,9 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_eng',
       strandId: 'str_e2',
       substrandId: 'sub_e2_1',
-      coreCompetency: 'Citizenship',
-      coreValue: 'Patriotism',
-      pciFocus: 'Health, Hygiene & Nutrition',
+      coreCompetency: 'CC-CIT',
+      coreValue: 'CV-PAT',
+      pciFocus: 'PCI-HHN',
       homeworkSummary: 'Synthesize two primary source quotes comparing clean-water community projects.',
       cslActivity: 'Lead a 5-minute family check on clean drinking water storage and handwashing.',
       teacherNote: 'Maya delivered a persuasive peer summary citing two textual sources.',
@@ -1107,9 +1365,9 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_math',
       strandId: 'str_m1',
       substrandId: 'sub_m1_1',
-      coreCompetency: 'Learning to Learn',
-      coreValue: 'Excellence',
-      pciFocus: 'Financial Literacy',
+      coreCompetency: 'CC-L2L',
+      coreValue: 'CV-EXC',
+      pciFocus: 'PCI-FIN',
       homeworkSummary: 'Complete Term 1 diagnostic fraction puzzle.',
       cslActivity: 'Practice measuring 1/2 and 1/4 cups during evening kitchen preparation.',
       teacherNote: 'Settled quickly into Grade 5A numeracy routines.',
@@ -1244,7 +1502,6 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_math',
       strandId: 'str_m1',
       substrandId: 'sub_m1_1',
-      timetableSlotId: 'slot_mon_1',
       title: 'Fraction Walls & Tenths Number Lines',
       scheduledDate: '2026-11-24',
       lessonsDelivered: 4,
@@ -1269,7 +1526,6 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_math',
       strandId: 'str_m1',
       substrandId: 'sub_m1_2',
-      timetableSlotId: 'slot_wed_1',
       title: 'Bar Models for Two-Quantity Ratios',
       scheduledDate: '2026-11-26',
       lessonsDelivered: 1,
@@ -1294,7 +1550,6 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_sci',
       strandId: 'str_s1',
       substrandId: 'sub_s1_1',
-      timetableSlotId: 'slot_mon_2',
       title: 'Starch Test Lab Investigation',
       scheduledDate: '2026-11-24',
       lessonsDelivered: 3,
@@ -1319,7 +1574,6 @@ final initialSchoolEcsState = SchoolEcsState(
       subjectId: 'sub_eng',
       strandId: 'str_e1',
       substrandId: 'sub_e1_1',
-      timetableSlotId: 'slot_tue_1',
       title: 'Selecting Strong Textual Evidence',
       scheduledDate: '2026-11-27',
       lessonsDelivered: 0,
@@ -1368,7 +1622,6 @@ final initialSchoolEcsState = SchoolEcsState(
       period: 1,
       timeRange: '08:00 - 08:45',
       room: 'B2-04',
-      lessonPlanId: 'lp_01',
       academicYear: '2026',
       gradeLevel: 'Grade 5',
     ),
@@ -1381,7 +1634,6 @@ final initialSchoolEcsState = SchoolEcsState(
       period: 2,
       timeRange: '08:50 - 09:35',
       room: 'Lab 1',
-      lessonPlanId: 'lp_03',
       academicYear: '2026',
       gradeLevel: 'Grade 5',
     ),
@@ -1394,7 +1646,6 @@ final initialSchoolEcsState = SchoolEcsState(
       period: 1,
       timeRange: '08:00 - 08:45',
       room: 'B2-04',
-      lessonPlanId: 'lp_04',
       academicYear: '2026',
       gradeLevel: 'Grade 5',
     ),
@@ -1407,7 +1658,6 @@ final initialSchoolEcsState = SchoolEcsState(
       period: 1,
       timeRange: '08:00 - 08:45',
       room: 'B2-04',
-      lessonPlanId: 'lp_02',
       academicYear: '2026',
       gradeLevel: 'Grade 5',
     ),
@@ -1570,9 +1820,9 @@ final initialSchoolEcsState = SchoolEcsState(
       actorRole: 'teacher',
       action: 'created',
       entityType: 'scheme_strand',
-      entityId: 'str_2027_m1',
-      targetLabel: 'STR-2027-M1: Whole Numbers, Place Value & Fraction Bridge',
-      detail: 'Prepared 2027 Term 1 Mathematics starter strand for Grade 5A — Acacia',
+      entityId: 'str_m2_g5',
+      targetLabel: 'STR-M2: Whole Numbers, Place Value & Fraction Bridge',
+      detail: 'Registered Grade 5 Mathematics strand in Schemes of Work',
       academicYear: '2027',
       gradeLevel: 'Grade 5',
       classroomId: 'cls_5a',

@@ -4,6 +4,7 @@ import '../../../app/app_theme.dart';
 import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/utils/csv_parse.dart';
 import '../../../core/widgets/action_feedback.dart';
@@ -22,7 +23,7 @@ class SchemesPage extends ConsumerStatefulWidget {
 }
 
 class _SchemesPageState extends ConsumerState<SchemesPage> {
-  String _selectedClassroomId = 'ALL';
+  String _selectedGradeLevel = 'ALL';
   String _selectedSubjectId = 'ALL';
 
   @override
@@ -33,45 +34,74 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     });
   }
 
-  Future<void> _loadSchemesData({
-    String? classroomId,
-    bool forceRefresh = false,
-  }) async {
-    final cleanClass =
-        (classroomId == null || classroomId == 'ALL') ? null : classroomId;
+  Future<void> _loadSchemesData({bool forceRefresh = false}) async {
     final notifier = ref.read(schoolEcsProvider.notifier);
     await Future.wait([
       notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
-      notifier.ensureSchemesLoaded(
-        classroomId: cleanClass,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureLessonPlansLoaded(
-        classroomId: cleanClass,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureAssessmentsLoaded(
-        classroomId: cleanClass,
-        forceRefresh: forceRefresh,
-      ),
+      notifier.ensureSchemesLoaded(forceRefresh: forceRefresh),
+      notifier.ensureLessonPlansLoaded(forceRefresh: forceRefresh),
+      notifier.ensureAssessmentsLoaded(forceRefresh: forceRefresh),
     ]);
   }
 
-  Future<void> _openSchemeImportDialog(String teacherId) async {
+  List<String> _gradeChoices(
+    SchoolEcsState ecs, {
+    TeacherScope? scope,
+  }) {
+    final activeStrands = scope != null && scope.isTeacher
+        ? ecs.strands.where(scope.canViewSchemeStrand)
+        : ecs.strands;
+    final visibleClassIds =
+        scope != null && scope.isTeacher ? scope.teachingClassroomIds : null;
+    final grades = <String>{
+      for (final c in ecs.classrooms)
+        if ((visibleClassIds == null || visibleClassIds.contains(c.id)) &&
+            normalizeGradeLevel(c.gradeLevel).isNotEmpty)
+          normalizeGradeLevel(c.gradeLevel),
+      for (final st in activeStrands)
+        if (st.resolvedGradeLevel(ecs.classrooms).isNotEmpty)
+          st.resolvedGradeLevel(ecs.classrooms),
+    }.toList();
+    grades.sort((a, b) => getGradeLevelOrder(a).compareTo(getGradeLevelOrder(b)));
+    return grades;
+  }
+
+  SchoolEcsState _scopedSchemeEcs(SchoolEcsState rawEcs, TeacherScope scope) {
+    if (!scope.isTeacher) return rawEcs;
+    return rawEcs.copyWith(
+      subjects: scope.visibleSubjects(rawEcs),
+      teachers: scope.visibleTeachers(rawEcs),
+      strands: rawEcs.strands.where(scope.canViewSchemeStrand).toList(),
+      substrands: rawEcs.substrands.where(scope.canViewSchemeSubstrand).toList(),
+    );
+  }
+
+  Future<void> _openSchemeImportDialog(
+    String teacherId,
+    TeacherScope scope,
+  ) async {
     final initialEcs = ref.read(schoolEcsProvider);
+    final scopedInitial = _scopedSchemeEcs(initialEcs, scope);
+    if (scope.isTeacher && scopedInitial.subjects.isEmpty) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message: 'No learning areas are assigned to your teacher profile.',
+      );
+      return;
+    }
     final prefilled = buildSchemeEntryTemplateCsv(
-      initialEcs,
-      classroomId: _selectedClassroomId,
+      scopedInitial,
+      gradeLevel: _selectedGradeLevel,
       subjectId: _selectedSubjectId,
     );
     await showSpreadsheetImportDialog(
       context: context,
-      title:
-          'Import Schemes of Work (${initialEcs.activeAcademicYear})',
+      title: 'Import Schemes of Work',
       subtitle:
-          'Upload a CSV/TSV file or paste columns from Excel or Google Sheets into Academic Year ${initialEcs.activeAcademicYear}. Grade-only entries (such as 1, grade_1, or Grade 1) expand cleanly across every stream in that grade.',
+          'Upload a CSV/TSV file or paste columns from Excel or Google Sheets. Schemes belong to a whole grade and are shared across every stream in that grade.',
       requiredColumns: const [
-        'classroom',
+        'grade',
         'subject',
         'strand_code',
         'strand_title',
@@ -80,7 +110,6 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         'learning_outcome',
       ],
       optionalColumns: const [
-        'grade',
         'term',
         'week',
         'target_lessons',
@@ -100,19 +129,20 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       ],
       noun: 'scheme record',
       templateCsv: schemeCsvTemplate,
-      templateFileName:
-          'schemes-${initialEcs.activeAcademicYear}-template.csv',
+      templateFileName: 'schemes-template.csv',
       prefilledTemplateCsv:
           prefilled != schemeCsvTemplate ? prefilled : null,
-      prefilledTemplateFileName:
-          'schemes-${initialEcs.activeAcademicYear}-school-template.csv',
+      prefilledTemplateFileName: 'schemes-school-template.csv',
       normalizationNote:
-          'Normalization rules: Grades accept 1, 01, grade_1, G1, or Grade 1 (expanding across grade streams). Terms accept 1, t1, or Term 1; weeks accept 1, w1, or Weeks 1-2. learning_resources and assessment_methods accept comma-separated reusable codes (e.g. "LR-FRC, LR-PVG" and "OBS, ORL, WRT").',
-      referenceState: initialEcs,
+          'Normalization rules: Grades accept 1, 01, grade_1, G1, or Grade 1 and apply to all streams of that grade. Terms accept 1, t1, or Term 1; weeks accept 1, w1, or Weeks 1-2. learning_resources, assessment_methods, core_competencies, core_values, pci_focus, and rubric_ee..rubric_be accept registered Content Codes (custom rubric text is also supported).',
+      referenceState: scopedInitial.copyWith(
+        classrooms: scope.isTeacher ? scope.homeroomClassrooms : null,
+        learners: scope.isTeacher ? const [] : null,
+      ),
       referenceFocusTemplateId: 'schemes',
       supportsConflictResolution: true,
       onPreviewWithMode: (rawText, mode) {
-        final ecs = ref.read(schoolEcsProvider);
+        final ecs = _scopedSchemeEcs(ref.read(schoolEcsProvider), scope);
         final plan = planSchemeImport(
           ecs,
           rawText,
@@ -121,9 +151,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         );
         final strandById = {for (final st in plan.strands) st.id: st};
         final activeStrandById = {
-          for (final st in ecs.strandsForYear(plan.targetAcademicYear)) st.id: st,
+          for (final st in ecs.strands) st.id: st,
         };
-        final classById = {for (final c in ecs.classrooms) c.id: c};
         return SpreadsheetPreviewSummary(
           validCount: plan.substrands.length,
           errors: plan.errors,
@@ -131,21 +160,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           conflicts: plan.conflicts,
           metrics: [
             SpreadsheetMetric(
-              label: 'Year',
-              value: plan.targetAcademicYear,
-              tone: SpreadsheetMetricTone.primary,
-            ),
-            SpreadsheetMetric(
-              label: 'Streams',
+              label: 'Grades',
               value: '${plan.resolvedTargets.length}',
               tone: SpreadsheetMetricTone.neutral,
             ),
-            if (plan.expandedRowsCount > 0)
-              SpreadsheetMetric(
-                label: 'Grade Expansions',
-                value: '${plan.expandedRowsCount}',
-                tone: SpreadsheetMetricTone.warning,
-              ),
             SpreadsheetMetric(
               label: 'New Strands',
               value: '${plan.newStrandsCount}',
@@ -178,18 +196,20 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               () {
                 final st =
                     strandById[sub.strandId] ?? activeStrandById[sub.strandId];
-                final clsName =
-                    st != null ? (classById[st.classroomId]?.name ?? '') : '';
+                final gradeLabel = (st?.resolvedGradeLevel(ecs.classrooms) ?? '')
+                        .isNotEmpty
+                    ? st!.resolvedGradeLevel(ecs.classrooms)
+                    : normalizeGradeLevel(sub.gradeLevel ?? '');
                 final termPart = st != null ? ' · ${st.term}' : '';
                 final weekPart =
                     sub.weekLabel.isNotEmpty ? ' · ${sub.weekLabel}' : '';
-                return '$clsName$termPart$weekPart · ${sub.code}: ${sub.title} (${sub.targetLessons} lessons)';
+                return '$gradeLabel$termPart$weekPart · ${sub.code}: ${sub.title} (${sub.targetLessons} lessons)';
               }(),
           ],
         );
       },
       onImportWithMode: (rawText, mode) async {
-        final ecs = ref.read(schoolEcsProvider);
+        final ecs = _scopedSchemeEcs(ref.read(schoolEcsProvider), scope);
         final plan = planSchemeImport(
           ecs,
           rawText,
@@ -199,27 +219,22 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         if (plan.substrands.isEmpty) {
           return CsvImportOutcome(0, plan.errors);
         }
-        try {
-          final saved = await ref
-              .read(schoolEcsProvider.notifier)
-              .importSchemeBundle(
-                plan.strands,
-                plan.substrands,
-                academicYear: ecs.activeAcademicYear,
-              );
-          if (mounted) {
-            showActionSnackBar(
-              context,
-              kind: ActionFeedbackKind.success,
-              message: plan.skippedConflictsCount > 0
-                  ? 'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands (${plan.skippedConflictsCount} existing item(s) skipped).'
-                  : 'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands into ${ecs.activeAcademicYear}.',
+        final saved = await ref
+            .read(schoolEcsProvider.notifier)
+            .importSchemeBundle(
+              plan.strands,
+              plan.substrands,
             );
-          }
-          return CsvImportOutcome(saved.substrandsSaved, plan.errors);
-        } on DuplicateRecordException catch (dup) {
-          return CsvImportOutcome(0, [dup.conflict.message, ...plan.errors]);
+        if (mounted) {
+          showActionSnackBar(
+            context,
+            kind: ActionFeedbackKind.success,
+            message: plan.skippedConflictsCount > 0
+                ? 'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands (${plan.skippedConflictsCount} existing item(s) skipped).'
+                : 'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands.',
+          );
         }
+        return CsvImportOutcome(saved.substrandsSaved, plan.errors);
       },
     );
   }
@@ -227,24 +242,55 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
   Future<void> _showStrandDialog(
     BuildContext context,
     String teacherId, {
-    String? initialClassroomId,
+    required TeacherScope scope,
+    String? initialGradeLevel,
     SchemeStrandEntity? existing,
   }) async {
     final state = ref.read(schoolEcsProvider);
-    if (state.classrooms.isEmpty || state.subjects.isEmpty) {
+    final allowedSubjects = scope.visibleSubjects(state);
+    if (allowedSubjects.isEmpty) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.warning,
+        message: 'No learning areas are assigned to your teacher profile.',
+      );
       return;
     }
 
-    var classroomId = existing?.classroomId ??
-        (initialClassroomId != null &&
-                state.classrooms.any((c) => c.id == initialClassroomId)
-            ? initialClassroomId
-            : (_selectedClassroomId != 'ALL' &&
-                    state.classrooms.any((c) => c.id == _selectedClassroomId)
-                ? _selectedClassroomId
-                : state.classrooms.first.id));
-    var subjectId = existing?.subjectId ?? state.subjects.first.id;
-    var term = existing?.term ?? state.activeYearEntity.activeTerm;
+    final gradeOptions = <String>[
+      for (final g in staticGradeLevels) g.label,
+    ];
+    final existingGrade = existing?.resolvedGradeLevel(state.classrooms) ?? '';
+    final defaultClassSource = scope.isTeacher && scope.homeroomClassrooms.isNotEmpty
+        ? scope.homeroomClassrooms
+        : state.classrooms;
+    final defaultClassGrade = defaultClassSource.isNotEmpty
+        ? normalizeGradeLevel(
+            sortClassroomsByGrade(defaultClassSource).first.gradeLevel,
+          )
+        : 'Grade 5';
+    var selectedGrade = existingGrade.isNotEmpty
+        ? existingGrade
+        : (initialGradeLevel != null &&
+                normalizeGradeLevel(initialGradeLevel).isNotEmpty
+            ? normalizeGradeLevel(initialGradeLevel)
+            : (_selectedGradeLevel != 'ALL'
+                ? _selectedGradeLevel
+                : (gradeOptions.contains(defaultClassGrade)
+                    ? defaultClassGrade
+                    : 'Grade 5')));
+    if (!gradeOptions.contains(selectedGrade)) {
+      gradeOptions.add(selectedGrade);
+    }
+
+    var subjectId = existing != null &&
+            allowedSubjects.any((s) => s.id == existing.subjectId)
+        ? existing.subjectId
+        : (_selectedSubjectId != 'ALL' &&
+                allowedSubjects.any((s) => s.id == _selectedSubjectId)
+            ? _selectedSubjectId
+            : allowedSubjects.first.id);
+    var term = existing?.term ?? 'Term 1';
     final codeCtrl = TextEditingController(text: existing?.code ?? '');
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     String? error;
@@ -257,22 +303,19 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         builder: (ctx, setDialogState) {
           final dp = ctx.schola;
           final liveEcs = ref.read(schoolEcsProvider);
-          final targetYear =
-              existing?.effectiveAcademicYear ?? liveEcs.activeAcademicYear;
           final liveConflict = UniquenessRegistry.checkSchemeStrand(
             liveEcs,
-            academicYear: targetYear,
-            classroomId: classroomId,
             subjectId: subjectId,
             code: codeCtrl.text,
+            gradeLevel: selectedGrade,
             ignoreStrandId: existing?.id,
           );
           final activeConflict = serverConflict ?? liveConflict;
           return AlertDialog(
             title: Text(
               existing == null
-                  ? 'Register Class-Connected Strand (${state.activeAcademicYear})'
-                  : 'Edit Strand (${existing.effectiveAcademicYear})',
+                  ? 'Register Grade-Shared Strand'
+                  : 'Edit Strand (${existing.code})',
             ),
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
@@ -282,27 +325,34 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     DropdownButtonFormField<String>(
-                      key: ValueKey(('dd_43', classroomId)),
-                      initialValue: classroomId,
+                      key: ValueKey(('dd_43', selectedGrade)),
+                      initialValue: selectedGrade,
                       isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Classroom *'),
-                      items: state.classrooms
-                          .map(
-                            (c) => DropdownMenuItem(
-                              value: c.id,
-                              child: Text(
-                                '${c.name} (${c.gradeLevel})',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
+                      decoration: const InputDecoration(
+                        labelText: 'Grade * (Shared across all streams)',
+                      ),
+                      items: gradeOptions.map((gLabel) {
+                        final streamCount = liveEcs.classrooms
+                            .where((c) => normalizeGradeLevel(c.gradeLevel) == gLabel)
+                            .length;
+                        final spec = staticGradeLevelFor(gLabel);
+                        final suffix = streamCount > 0
+                            ? ' ($streamCount stream${streamCount == 1 ? '' : 's'})'
+                            : (spec != null ? ' · ${spec.band}' : '');
+                        return DropdownMenuItem(
+                          value: gLabel,
+                          child: Text(
+                            '$gLabel$suffix',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }).toList(),
                       onChanged: isSubmitting
                           ? null
                           : (v) {
                               if (v != null) {
                                 setDialogState(() {
-                                  classroomId = v;
+                                  selectedGrade = v;
                                   serverConflict = null;
                                   error = null;
                                 });
@@ -315,7 +365,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                       initialValue: subjectId,
                       isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Subject *'),
-                      items: state.subjects
+                      items: allowedSubjects
                           .map(
                             (s) => DropdownMenuItem(
                               value: s.id,
@@ -431,22 +481,23 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                             ? await notifier.addSchemeStrand(
                                 SchemeStrandEntity(
                                   id: 'str_${DateTime.now().millisecondsSinceEpoch}',
-                                  classroomId: classroomId,
+                                  classroomId: '',
                                   subjectId: subjectId,
                                   code: code,
                                   title: title,
                                   term: term,
                                   createdByTeacherId: teacherId,
-                                  academicYear: state.activeAcademicYear,
+                                  gradeLevel: selectedGrade,
                                 ),
                               )
                             : await notifier.updateSchemeStrand(
                                 existing.copyWith(
-                                  classroomId: classroomId,
+                                  classroomId: '',
                                   subjectId: subjectId,
                                   code: code,
                                   title: title,
                                   term: term,
+                                  gradeLevel: selectedGrade,
                                 ),
                               );
                         if (conflict != null) {
@@ -466,8 +517,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                             context,
                             kind: ActionFeedbackKind.success,
                             message: existing == null
-                                ? 'Registered strand "$code: $title".'
-                                : 'Updated strand "$code: $title".',
+                                ? 'Registered strand "$code: $title" for $selectedGrade.'
+                                : 'Updated strand "$code: $title" ($selectedGrade).',
                           );
                         }
                       },
@@ -486,31 +537,50 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
 
   Future<void> _showSubstrandDialog(
     BuildContext context, {
+    required TeacherScope scope,
     String? initialStrandId,
-    String? initialClassroomId,
+    String? initialGradeLevel,
     SchemeSubstrandEntity? existing,
   }) async {
     final state = ref.read(schoolEcsProvider);
-    final yearStrands = state.activeYearStrands;
-    if (yearStrands.isEmpty) {
+    final visibleStrands = scope.isTeacher
+        ? state.strands.where(scope.canViewSchemeStrand).toList()
+        : state.strands;
+    if (visibleStrands.isEmpty) {
       return;
     }
 
+    final gradeOptions = _gradeChoices(state, scope: scope);
     final seedStrandId = existing?.strandId ?? initialStrandId;
     final seedStrand = seedStrandId != null
-        ? yearStrands.where((s) => s.id == seedStrandId).firstOrNull
+        ? visibleStrands.where((s) => s.id == seedStrandId).firstOrNull
         : null;
-    var classroomFilterId = seedStrand?.classroomId ??
-        initialClassroomId ??
-        (_selectedClassroomId != 'ALL'
-            ? _selectedClassroomId
-            : state.classrooms.first.id);
+    final seedGrade = seedStrand?.resolvedGradeLevel(state.classrooms) ?? '';
+    var gradeFilterLevel = seedGrade.isNotEmpty
+        ? seedGrade
+        : (initialGradeLevel != null &&
+                normalizeGradeLevel(initialGradeLevel).isNotEmpty
+            ? normalizeGradeLevel(initialGradeLevel)
+            : (_selectedGradeLevel != 'ALL' ? _selectedGradeLevel : 'ALL'));
+    if (gradeFilterLevel != 'ALL' && !gradeOptions.contains(gradeFilterLevel)) {
+      gradeOptions.add(gradeFilterLevel);
+      gradeOptions.sort(
+        (a, b) => getGradeLevelOrder(a).compareTo(getGradeLevelOrder(b)),
+      );
+    }
     var strandId = seedStrand?.id ??
-        yearStrands
-            .where((s) => s.classroomId == classroomFilterId)
+        visibleStrands
+            .where(
+              (s) =>
+                  gradeFilterLevel == 'ALL' ||
+                  s.appliesToGrade(
+                    gradeFilterLevel,
+                    classrooms: state.classrooms,
+                  ),
+            )
             .firstOrNull
             ?.id ??
-        yearStrands.first.id;
+        visibleStrands.first.id;
     final codeCtrl = TextEditingController(text: existing?.code ?? '');
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     final outcomeCtrl =
@@ -533,12 +603,43 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       state.assessmentMethods,
       existing?.assessmentMethods ?? const [],
     ).canonical;
+    var selectedCompetencies = canonicalizeCurriculumTagTokens(
+      state.curriculumTags,
+      CurriculumTagKind.competency,
+      existing?.coreCompetencies ?? const [],
+    ).canonical;
+    var selectedValues = canonicalizeCurriculumTagTokens(
+      state.curriculumTags,
+      CurriculumTagKind.coreValue,
+      existing?.coreValues ?? const [],
+    ).canonical;
+    var selectedPcis = canonicalizeCurriculumTagTokens(
+      state.curriculumTags,
+      CurriculumTagKind.pci,
+      existing?.pciFocus ?? const [],
+    ).canonical;
     final evidenceCtrl =
         TextEditingController(text: existing?.suggestedEvidence ?? '');
-    final eeCtrl = TextEditingController(text: existing?.rubricFor('EE') ?? '');
-    final meCtrl = TextEditingController(text: existing?.rubricFor('ME') ?? '');
-    final aeCtrl = TextEditingController(text: existing?.rubricFor('AE') ?? '');
-    final beCtrl = TextEditingController(text: existing?.rubricFor('BE') ?? '');
+    var eeValue = canonicalizeRubricToken(
+      state.rubricDescriptors,
+      RubricLevel.ee,
+      existing?.rubricFor('EE') ?? '',
+    ).canonical;
+    var meValue = canonicalizeRubricToken(
+      state.rubricDescriptors,
+      RubricLevel.me,
+      existing?.rubricFor('ME') ?? '',
+    ).canonical;
+    var aeValue = canonicalizeRubricToken(
+      state.rubricDescriptors,
+      RubricLevel.ae,
+      existing?.rubricFor('AE') ?? '',
+    ).canonical;
+    var beValue = canonicalizeRubricToken(
+      state.rubricDescriptors,
+      RubricLevel.be,
+      existing?.rubricFor('BE') ?? '',
+    ).canonical;
     String? error;
     UniqueConflict? serverConflict;
     var isSubmitting = false;
@@ -561,23 +662,32 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           return StatefulBuilder(
             builder: (ctx, setDialogState) {
               final dp = ctx.schola;
-              final matchingStrands = yearStrands
-                  .where((s) => s.classroomId == classroomFilterId)
+              final matchingStrands = visibleStrands
+                  .where(
+                    (s) =>
+                        gradeFilterLevel == 'ALL' ||
+                        s.appliesToGrade(
+                          gradeFilterLevel,
+                          classrooms: liveEcs.classrooms,
+                        ),
+                  )
                   .toList();
               if (!matchingStrands.any((s) => s.id == strandId)) {
                 strandId = matchingStrands.firstOrNull?.id ?? '';
               }
-              final selectedStrand = yearStrands
+              final selectedStrand = visibleStrands
                   .where((s) => s.id == strandId)
                   .firstOrNull;
+              final selectedStrandGrade =
+                  selectedStrand?.resolvedGradeLevel(liveEcs.classrooms);
               final liveConflict = selectedStrand == null
                   ? null
                   : UniquenessRegistry.checkSchemeSubstrand(
                       liveEcs,
-                      academicYear: selectedStrand.effectiveAcademicYear,
                       strandId: selectedStrand.id,
                       subjectId: selectedStrand.subjectId,
                       code: codeCtrl.text,
+                      gradeLevel: selectedStrandGrade,
                       ignoreSubstrandId: existing?.id,
                     );
               final activeConflict = serverConflict ?? liveConflict;
@@ -585,7 +695,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               return AlertDialog(
                 title: Text(
                   existing == null
-                      ? 'Add Substrand Under Class Strand'
+                      ? 'Add Substrand Under Grade Strand'
                       : 'Edit Substrand (${existing.code})',
                 ),
                 content: ConstrainedBox(
@@ -596,30 +706,42 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         DropdownButtonFormField<String>(
-                          key: ValueKey(('dd_46', classroomFilterId)),
-                          initialValue: classroomFilterId,
+                          key: ValueKey(('dd_46', gradeFilterLevel)),
+                          initialValue: gradeFilterLevel,
                           isExpanded: true,
                           decoration:
-                              const InputDecoration(labelText: 'Classroom'),
-                          items: state.classrooms
-                              .map(
-                                (c) => DropdownMenuItem(
-                                  value: c.id,
-                                  child: Text(
-                                    c.name,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                              const InputDecoration(labelText: 'Grade Filter'),
+                          items: [
+                            const DropdownMenuItem(
+                              value: 'ALL',
+                              child: Text('All Grades'),
+                            ),
+                            ...gradeOptions.map(
+                              (gLabel) => DropdownMenuItem(
+                                value: gLabel,
+                                child: Text(
+                                  gLabel,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                              )
-                              .toList(),
+                              ),
+                            ),
+                          ],
                           onChanged: isSubmitting
                               ? null
                               : (v) {
                                   if (v != null) {
                                     setDialogState(() {
-                                      classroomFilterId = v;
-                                      strandId = yearStrands
-                                              .where((s) => s.classroomId == v)
+                                      gradeFilterLevel = v;
+                                      strandId = visibleStrands
+                                              .where(
+                                                (s) =>
+                                                    v == 'ALL' ||
+                                                    s.appliesToGrade(
+                                                      v,
+                                                      classrooms:
+                                                          liveEcs.classrooms,
+                                                    ),
+                                              )
                                               .firstOrNull
                                               ?.id ??
                                           '';
@@ -637,14 +759,14 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                           initialValue: strandId.isEmpty ? null : strandId,
                           isExpanded: true,
                           decoration: const InputDecoration(
-                            labelText: 'Parent Strand (Class-Scoped)',
+                            labelText: 'Parent Strand (Grade-Shared)',
                           ),
                           items: matchingStrands
                               .map(
                                 (st) => DropdownMenuItem(
                                   value: st.id,
                                   child: Text(
-                                    '${st.code} — ${st.title}',
+                                    '${st.code} — ${st.title} (${st.resolvedGradeLevel(liveEcs.classrooms)})',
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -665,7 +787,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                         if (matchingStrands.isEmpty) ...[
                           const SizedBox(height: 8),
                           Text(
-                            'Register a strand for this classroom first.',
+                            'Register a strand for this grade first.',
                             style: TextStyle(fontSize: 12, color: dp.warning),
                           ),
                         ],
@@ -834,6 +956,126 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                             () => selectedMethods = next,
                           ),
                         ),
+                        const SizedBox(height: 12),
+                        ReusableCatalogMultiSelect(
+                          label: 'Core Competencies (Reusable Catalog)',
+                          hint: 'Select core competencies',
+                          selectedTokens: selectedCompetencies,
+                          enabled: !isSubmitting,
+                          options: [
+                            for (final t in effectiveCurriculumTags(
+                              liveEcs.curriculumTags,
+                              CurriculumTagKind.competency,
+                            ))
+                              CatalogPickerOption(
+                                code: t.code,
+                                name: t.name,
+                                subtitle: t.description,
+                              ),
+                          ],
+                          resolveDisplayLabel: (token) =>
+                              formatCurriculumTagLabel(
+                            token,
+                            liveEcs.curriculumTags,
+                            CurriculumTagKind.competency,
+                          ),
+                          onOpenPicker: () =>
+                              showCurriculumTagMultiSelectDialog(
+                            ctx,
+                            ref,
+                            CurriculumTagKind.competency,
+                            initialSelected: selectedCompetencies,
+                            title: 'Select Substrand Core Competencies',
+                          ),
+                          onQuickRegister: () => showCurriculumTagFormDialog(
+                            ctx,
+                            ref,
+                            CurriculumTagKind.competency,
+                          ),
+                          onChanged: (next) => setDialogState(
+                            () => selectedCompetencies = next,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        ReusableCatalogMultiSelect(
+                          label: 'Core Values (Reusable Catalog)',
+                          hint: 'Select core values',
+                          selectedTokens: selectedValues,
+                          enabled: !isSubmitting,
+                          options: [
+                            for (final t in effectiveCurriculumTags(
+                              liveEcs.curriculumTags,
+                              CurriculumTagKind.coreValue,
+                            ))
+                              CatalogPickerOption(
+                                code: t.code,
+                                name: t.name,
+                                subtitle: t.description,
+                              ),
+                          ],
+                          resolveDisplayLabel: (token) =>
+                              formatCurriculumTagLabel(
+                            token,
+                            liveEcs.curriculumTags,
+                            CurriculumTagKind.coreValue,
+                          ),
+                          onOpenPicker: () =>
+                              showCurriculumTagMultiSelectDialog(
+                            ctx,
+                            ref,
+                            CurriculumTagKind.coreValue,
+                            initialSelected: selectedValues,
+                            title: 'Select Substrand Core Values',
+                          ),
+                          onQuickRegister: () => showCurriculumTagFormDialog(
+                            ctx,
+                            ref,
+                            CurriculumTagKind.coreValue,
+                          ),
+                          onChanged: (next) => setDialogState(
+                            () => selectedValues = next,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        ReusableCatalogMultiSelect(
+                          label: 'PCI Focus (Reusable Catalog)',
+                          hint: 'Select pertinent & contemporary issues',
+                          selectedTokens: selectedPcis,
+                          enabled: !isSubmitting,
+                          options: [
+                            for (final t in effectiveCurriculumTags(
+                              liveEcs.curriculumTags,
+                              CurriculumTagKind.pci,
+                            ))
+                              CatalogPickerOption(
+                                code: t.code,
+                                name: t.name,
+                                subtitle: t.description,
+                              ),
+                          ],
+                          resolveDisplayLabel: (token) =>
+                              formatCurriculumTagLabel(
+                            token,
+                            liveEcs.curriculumTags,
+                            CurriculumTagKind.pci,
+                          ),
+                          onOpenPicker: () =>
+                              showCurriculumTagMultiSelectDialog(
+                            ctx,
+                            ref,
+                            CurriculumTagKind.pci,
+                            initialSelected: selectedPcis,
+                            title: 'Select Substrand PCIs',
+                          ),
+                          onQuickRegister: () => showCurriculumTagFormDialog(
+                            ctx,
+                            ref,
+                            CurriculumTagKind.pci,
+                          ),
+                          onChanged: (next) => setDialogState(
+                            () => selectedPcis = next,
+                          ),
+                        ),
                         const SizedBox(height: 10),
                         ExpansionTile(
                           tilePadding: EdgeInsets.zero,
@@ -869,36 +1111,69 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                 labelText: 'Suggested Evidence',
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: eeCtrl,
-                              decoration: const InputDecoration(
-                                labelText:
-                                    'EE Descriptor (Exceeding Expectations)',
+                            const SizedBox(height: 12),
+                            ReusableRubricDescriptorField(
+                              level: RubricLevel.ee,
+                              value: eeValue,
+                              catalog: liveEcs.rubricDescriptors,
+                              enabled: !isSubmitting,
+                              onChanged: (v) =>
+                                  setDialogState(() => eeValue = v),
+                              onQuickRegister: () =>
+                                  showRubricDescriptorFormDialog(
+                                ctx,
+                                dialogRef,
+                                RubricLevel.ee,
+                              ),
+                              onOpenRegistry: () => showCatalogRegistryDialog(
+                                ctx,
+                                dialogRef,
+                                initialTab: 5,
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: meCtrl,
-                              decoration: const InputDecoration(
-                                labelText:
-                                    'ME Descriptor (Meeting Expectations)',
+                            const SizedBox(height: 12),
+                            ReusableRubricDescriptorField(
+                              level: RubricLevel.me,
+                              value: meValue,
+                              catalog: liveEcs.rubricDescriptors,
+                              enabled: !isSubmitting,
+                              onChanged: (v) =>
+                                  setDialogState(() => meValue = v),
+                              onQuickRegister: () =>
+                                  showRubricDescriptorFormDialog(
+                                ctx,
+                                dialogRef,
+                                RubricLevel.me,
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: aeCtrl,
-                              decoration: const InputDecoration(
-                                labelText:
-                                    'AE Descriptor (Approaching Expectations)',
+                            const SizedBox(height: 12),
+                            ReusableRubricDescriptorField(
+                              level: RubricLevel.ae,
+                              value: aeValue,
+                              catalog: liveEcs.rubricDescriptors,
+                              enabled: !isSubmitting,
+                              onChanged: (v) =>
+                                  setDialogState(() => aeValue = v),
+                              onQuickRegister: () =>
+                                  showRubricDescriptorFormDialog(
+                                ctx,
+                                dialogRef,
+                                RubricLevel.ae,
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: beCtrl,
-                              decoration: const InputDecoration(
-                                labelText:
-                                    'BE Descriptor (Below Expectations)',
+                            const SizedBox(height: 12),
+                            ReusableRubricDescriptorField(
+                              level: RubricLevel.be,
+                              value: beValue,
+                              catalog: liveEcs.rubricDescriptors,
+                              enabled: !isSubmitting,
+                              onChanged: (v) =>
+                                  setDialogState(() => beValue = v),
+                              onQuickRegister: () =>
+                                  showRubricDescriptorFormDialog(
+                                ctx,
+                                dialogRef,
+                                RubricLevel.be,
                               ),
                             ),
                             const SizedBox(height: 8),
@@ -958,21 +1233,39 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                               error = null;
                               serverConflict = null;
                             });
-                            final strand = yearStrands.firstWhere(
+                            final strand = visibleStrands.firstWhere(
                               (s) => s.id == strandId,
                             );
+                            final eeCanon = canonicalizeRubricToken(
+                              liveEcs.rubricDescriptors,
+                              RubricLevel.ee,
+                              eeValue,
+                            ).canonical;
+                            final meCanon = canonicalizeRubricToken(
+                              liveEcs.rubricDescriptors,
+                              RubricLevel.me,
+                              meValue,
+                            ).canonical;
+                            final aeCanon = canonicalizeRubricToken(
+                              liveEcs.rubricDescriptors,
+                              RubricLevel.ae,
+                              aeValue,
+                            ).canonical;
+                            final beCanon = canonicalizeRubricToken(
+                              liveEcs.rubricDescriptors,
+                              RubricLevel.be,
+                              beValue,
+                            ).canonical;
                             final rubrics = <String, String>{
-                              if (eeCtrl.text.trim().isNotEmpty)
-                                'EE': eeCtrl.text.trim(),
-                              if (meCtrl.text.trim().isNotEmpty)
-                                'ME': meCtrl.text.trim(),
-                              if (aeCtrl.text.trim().isNotEmpty)
-                                'AE': aeCtrl.text.trim(),
-                              if (beCtrl.text.trim().isNotEmpty)
-                                'BE': beCtrl.text.trim(),
+                              if (eeCanon.isNotEmpty) 'EE': eeCanon,
+                              if (meCanon.isNotEmpty) 'ME': meCanon,
+                              if (aeCanon.isNotEmpty) 'AE': aeCanon,
+                              if (beCanon.isNotEmpty) 'BE': beCanon,
                             };
                             final notifier =
                                 ref.read(schoolEcsProvider.notifier);
+                            final strandGrade =
+                                strand.resolvedGradeLevel(liveEcs.classrooms);
                             final conflict = existing == null
                                 ? await notifier.addSchemeSubstrand(
                                     SchemeSubstrandEntity(
@@ -989,11 +1282,15 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                           splitMultiValueCell(kiqCtrl.text),
                                       learningResources: selectedResources,
                                       assessmentMethods: selectedMethods,
+                                      coreCompetencies: selectedCompetencies,
+                                      coreValues: selectedValues,
+                                      pciFocus: selectedPcis,
                                       suggestedEvidence:
                                           evidenceCtrl.text.trim(),
                                       rubrics: rubrics,
-                                      academicYear:
-                                          strand.effectiveAcademicYear,
+                                      gradeLevel: strandGrade.isNotEmpty
+                                          ? strandGrade
+                                          : null,
                                     ),
                                   )
                                 : await notifier.updateSchemeSubstrand(
@@ -1010,11 +1307,15 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                           splitMultiValueCell(kiqCtrl.text),
                                       learningResources: selectedResources,
                                       assessmentMethods: selectedMethods,
+                                      coreCompetencies: selectedCompetencies,
+                                      coreValues: selectedValues,
+                                      pciFocus: selectedPcis,
                                       suggestedEvidence:
                                           evidenceCtrl.text.trim(),
                                       rubrics: rubrics,
-                                      academicYear:
-                                          strand.effectiveAcademicYear,
+                                      gradeLevel: strandGrade.isNotEmpty
+                                          ? strandGrade
+                                          : existing.gradeLevel,
                                     ),
                                   );
                             if (conflict != null) {
@@ -1110,7 +1411,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       builder: (dialogCtx) => AlertDialog(
         title: const Text('Delete Strand?'),
         content: Text(
-          'Remove strand "${strand.code}: ${strand.title}" and all its substrands from ${strand.effectiveAcademicYear}?',
+          'Remove strand "${strand.code}: ${strand.title}" and all its substrands?',
         ),
         actions: [
           TextButton(
@@ -1126,10 +1427,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       ),
     );
     if (confirmed == true) {
-      await ref.read(schoolEcsProvider.notifier).deleteSchemeStrand(
-            strand.id,
-            academicYear: strand.effectiveAcademicYear,
-          );
+      await ref.read(schoolEcsProvider.notifier).deleteSchemeStrand(strand.id);
       if (mounted) {
         showActionSnackBar(
           context,
@@ -1150,7 +1448,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       builder: (dialogCtx) => AlertDialog(
         title: const Text('Delete Substrand?'),
         content: Text(
-          'Remove substrand "${sub.code}: ${sub.title}" from ${sub.effectiveAcademicYear}?',
+          'Remove substrand "${sub.code}: ${sub.title}"?',
         ),
         actions: [
           TextButton(
@@ -1166,10 +1464,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       ),
     );
     if (confirmed == true) {
-      await ref.read(schoolEcsProvider.notifier).deleteSchemeSubstrand(
-            sub.id,
-            academicYear: sub.effectiveAcademicYear,
-          );
+      await ref.read(schoolEcsProvider.notifier).deleteSchemeSubstrand(sub.id);
       if (mounted) {
         showActionSnackBar(
           context,
@@ -1186,16 +1481,51 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final ecs = ref.watch(schoolEcsProvider);
-    final canEdit = role == PortalRole.admin || role == PortalRole.teacher;
-    final teacherId = user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara';
+    final scope = TeacherScope.resolve(ecs, role: role, user: user);
+    final isAdmin = role == PortalRole.admin;
+    final canEdit = isAdmin ||
+        (role == PortalRole.teacher &&
+            scope.hasTeacherProfile &&
+            scope.assignedSubjects.isNotEmpty);
+    final teacherId = role == PortalRole.teacher
+        ? (scope.resolvedTeacherId ?? '')
+        : (user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara');
 
-    final yearStrands = ecs.activeYearStrands;
-    final yearSubstrands = ecs.activeYearSubstrands;
-    final yearPlans = ecs.activeYearLessonPlans;
-    final yearAssessments = ecs.activeYearAssessments;
-    final visibleClassrooms = _selectedClassroomId == 'ALL'
-        ? ecs.classrooms
-        : ecs.classrooms.where((c) => c.id == _selectedClassroomId).toList();
+    final visibleSubjects = scope.visibleSubjects(ecs);
+    final effectiveSubjectId = (_selectedSubjectId == 'ALL' ||
+            visibleSubjects.any((s) => s.id == _selectedSubjectId))
+        ? _selectedSubjectId
+        : 'ALL';
+
+    final visibleStrands = role == PortalRole.teacher
+        ? ecs.strands.where(scope.canViewSchemeStrand).toList()
+        : ecs.strands;
+    final visibleSubstrands = role == PortalRole.teacher
+        ? ecs.substrands.where(scope.canViewSchemeSubstrand).toList()
+        : ecs.substrands;
+    final yearPlans = role == PortalRole.teacher
+        ? ecs.activeYearLessonPlans.where(scope.canViewLessonPlan).toList()
+        : ecs.activeYearLessonPlans;
+    final yearAssessments = role == PortalRole.teacher
+        ? ecs.activeYearAssessments
+            .where((a) => scope.canViewAssessment(a, ecs))
+            .toList()
+        : ecs.activeYearAssessments;
+    final allGrades = _gradeChoices(ecs, scope: scope);
+    final effectiveGradeFilter =
+        (_selectedGradeLevel == 'ALL' || allGrades.contains(_selectedGradeLevel))
+            ? _selectedGradeLevel
+            : 'ALL';
+    final visibleGrades = effectiveGradeFilter == 'ALL'
+        ? allGrades
+        : allGrades.where((g) => g == effectiveGradeFilter).toList();
+    final templateClassSource = scope.visibleTeachingClassrooms(ecs);
+    final templateInitialClass = effectiveGradeFilter == 'ALL'
+        ? null
+        : templateClassSource
+            .where((c) => normalizeGradeLevel(c.gradeLevel) == effectiveGradeFilter)
+            .firstOrNull
+            ?.id;
 
     return ScholaPageContainer(
       children: [
@@ -1204,15 +1534,13 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Schemes of Work (${ecs.activeAcademicYear})',
-          subtitle:
-              'Organize ${ecs.activeAcademicYear} strands and substrands by classroom; lesson plans and assessment books inherit directly from these schemes.',
+          title: 'Schemes of Work',
+          subtitle: role == PortalRole.teacher
+              ? 'View and manage grade-shared strands and substrands strictly for your assigned learning areas.'
+              : 'Organize strands and substrands by grade so every stream shares the same scheme; lesson plans and assessment books inherit directly from these schemes.',
           actions: [
             OutlinedButton.icon(
-              onPressed: () => _loadSchemesData(
-                classroomId: _selectedClassroomId,
-                forceRefresh: true,
-              ),
+              onPressed: () => _loadSchemesData(forceRefresh: true),
               icon: const Icon(Icons.refresh, size: 16),
               label: const Text('Refresh'),
             ),
@@ -1221,39 +1549,48 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 onPressed: () => showCatalogRegistryDialog(
                   context,
                   ref,
-                  allowDelete: role == PortalRole.admin,
+                  allowDelete: isAdmin,
                 ),
                 icon: const Icon(Icons.inventory_2_outlined, size: 16),
-                label: const Text('Resources & Methods'),
+                label: const Text('Content Codes'),
               ),
               OutlinedButton.icon(
                 onPressed: () => showDataEntryTemplatesDialog(
                   context: context,
                   ecs: ecs,
-                  initialClassroomId: _selectedClassroomId,
-                  initialSubjectId: _selectedSubjectId,
+                  initialClassroomId: templateInitialClass,
+                  initialSubjectId: effectiveSubjectId,
+                  teacherScope: scope,
                 ),
                 icon: const Icon(Icons.download_outlined, size: 16),
                 label: const Text('Templates'),
               ),
               OutlinedButton.icon(
-                onPressed: () => _openSchemeImportDialog(teacherId),
+                onPressed: () => _openSchemeImportDialog(teacherId, scope),
                 icon: const Icon(Icons.upload_file_outlined, size: 16),
                 label: const Text('Import Excel / CSV'),
               ),
               OutlinedButton.icon(
-                onPressed: () => _showStrandDialog(context, teacherId),
+                onPressed: () => _showStrandDialog(
+                  context,
+                  teacherId,
+                  scope: scope,
+                  initialGradeLevel: effectiveGradeFilter == 'ALL'
+                      ? null
+                      : effectiveGradeFilter,
+                ),
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('Register Strand'),
               ),
               FilledButton.icon(
-                onPressed: yearStrands.isEmpty
+                onPressed: visibleStrands.isEmpty
                     ? null
                     : () => _showSubstrandDialog(
                           context,
-                          initialClassroomId: _selectedClassroomId == 'ALL'
+                          scope: scope,
+                          initialGradeLevel: effectiveGradeFilter == 'ALL'
                               ? null
-                              : _selectedClassroomId,
+                              : effectiveGradeFilter,
                         ),
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('Add Substrand'),
@@ -1270,22 +1607,27 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               ScholaSegmentedSwitch<String>(
-                selected: _selectedClassroomId,
+                selected: effectiveGradeFilter,
                 onChanged: (v) {
-                  setState(() => _selectedClassroomId = v);
-                  _loadSchemesData(classroomId: v);
+                  setState(() => _selectedGradeLevel = v);
                 },
                 options: [
                   ScholaSegmentOption(
                     value: 'ALL',
-                    label: 'All Classes (${yearStrands.length})',
+                    label: 'All Grades (${visibleStrands.length})',
                   ),
-                  ...ecs.classrooms.map((cls) {
-                    final count =
-                        yearStrands.where((st) => st.classroomId == cls.id).length;
+                  ...allGrades.map((grade) {
+                    final count = visibleStrands
+                        .where(
+                          (st) => st.appliesToGrade(
+                            grade,
+                            classrooms: ecs.classrooms,
+                          ),
+                        )
+                        .length;
                     return ScholaSegmentOption(
-                      value: cls.id,
-                      label: '${cls.name} ($count)',
+                      value: grade,
+                      label: '$grade ($count)',
                     );
                   }),
                 ],
@@ -1293,16 +1635,21 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 210),
                 child: DropdownButtonFormField<String>(
-                  key: ValueKey(('dd_48', _selectedSubjectId)),
-                  initialValue: _selectedSubjectId,
+                  key: ValueKey(('dd_48', effectiveSubjectId)),
+                  initialValue: effectiveSubjectId,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Subject Filter'),
                   items: [
-                    const DropdownMenuItem(
+                    DropdownMenuItem(
                       value: 'ALL',
-                      child: Text('All Subjects', overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        role == PortalRole.teacher
+                            ? 'All Assigned Subjects'
+                            : 'All Subjects',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    ...ecs.subjects.map(
+                    ...visibleSubjects.map(
                       (s) => DropdownMenuItem(
                         value: s.id,
                         child: Text(s.name, overflow: TextOverflow.ellipsis),
@@ -1322,62 +1669,83 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           ),
         ),
         const SizedBox(height: 16),
-        if (visibleClassrooms.isEmpty)
+        if (role == PortalRole.teacher &&
+            (!scope.hasTeacherProfile || scope.assignedSubjects.isEmpty))
+          const ScholaEmptyState(
+            icon: Icons.menu_book_outlined,
+            title: 'No Assigned Learning Areas',
+            message:
+                'No subjects are assigned to your teacher profile yet. Ask a school administrator to map your subjects to view Schemes of Work.',
+          )
+        else if (visibleGrades.isEmpty)
           const ScholaEmptyState(
             icon: Icons.school_outlined,
-            title: 'No classrooms configured',
+            title: 'No grades or schemes configured',
             message:
-                'Add a classroom in School Setup before organizing schemes of work.',
+                'Register a grade scheme above or add a classroom in School Setup.',
           )
         else
-          ...visibleClassrooms.asMap().entries.map((entry) {
+          ...visibleGrades.asMap().entries.map((entry) {
             final index = entry.key;
-            final classroom = entry.value;
-            final classTeacher = ecs.teachers
-                .where((t) => t.id == classroom.classTeacherId)
-                .firstOrNull;
-            final classStrands = yearStrands.where((st) {
-              final matchesClass = st.classroomId == classroom.id;
-              final matchesSubj =
-                  _selectedSubjectId == 'ALL' || st.subjectId == _selectedSubjectId;
-              return matchesClass && matchesSubj;
+            final gradeLabel = entry.value;
+            final gradeBand =
+                staticGradeLevelFor(gradeLabel)?.band ?? 'School Grade';
+            final gradeStreams = sortClassroomsByGrade(
+              ecs.classrooms
+                  .where((c) => normalizeGradeLevel(c.gradeLevel) == gradeLabel)
+                  .toList(),
+            );
+            final gradeClassIds = gradeStreams.map((c) => c.id).toSet();
+            final gradeStrands = visibleStrands.where((st) {
+              final matchesGrade = st.appliesToGrade(
+                gradeLabel,
+                classrooms: ecs.classrooms,
+              );
+              final matchesSubj = effectiveSubjectId == 'ALL' ||
+                  st.subjectId == effectiveSubjectId;
+              return matchesGrade && matchesSubj;
             }).toList();
+
+            final subtitleText = role == PortalRole.teacher
+                ? 'Grade-shared scheme · Assigned subjects'
+                : (gradeStreams.isEmpty
+                    ? 'Shared grade scheme · No streams assigned yet'
+                    : 'Shared across streams: ${gradeStreams.map((c) => c.name).join(', ')}');
 
             return Padding(
               padding: const EdgeInsets.only(bottom: 14),
               child: ScholaCollapsibleSection(
-                key: ValueKey(('scheme_cls', classroom.id, _selectedClassroomId)),
+                key: ValueKey(('scheme_grade', gradeLabel, effectiveGradeFilter)),
                 icon: Icons.menu_book_outlined,
-                title:
-                    '${classroom.name} (${classroom.gradeLevel} · Room ${classroom.roomCode})',
-                subtitle:
-                    'Class Teacher: ${classTeacher?.name ?? 'Unassigned'}',
-                badgeText: '${classStrands.length} Strands',
-                initiallyExpanded: _selectedClassroomId != 'ALL' || index == 0,
+                title: '$gradeLabel ($gradeBand)',
+                subtitle: subtitleText,
+                badgeText: '${gradeStrands.length} Strands',
+                initiallyExpanded: effectiveGradeFilter != 'ALL' || index == 0,
                 trailing: canEdit
                     ? OutlinedButton.icon(
                         onPressed: () => _showStrandDialog(
                           context,
                           teacherId,
-                          initialClassroomId: classroom.id,
+                          scope: scope,
+                          initialGradeLevel: gradeLabel,
                         ),
                         icon: const Icon(Icons.add, size: 15),
-                        label: Text('Add Strand'),
+                        label: const Text('Add Strand'),
                       )
                     : null,
-                child: classStrands.isEmpty
+                child: gradeStrands.isEmpty
                     ? ScholaEmptyState(
                         icon: Icons.library_books_outlined,
-                        title: 'No strands in ${classroom.name}',
-                        message: _selectedSubjectId == 'ALL'
-                            ? 'No curriculum strands are registered for this classroom yet.'
-                            : 'No strands match the selected subject filter in this classroom.',
+                        title: 'No strands in $gradeLabel',
+                        message: effectiveSubjectId == 'ALL'
+                            ? 'No curriculum strands are registered for $gradeLabel yet.'
+                            : 'No strands match the selected subject filter in $gradeLabel.',
                         action: Wrap(
                           spacing: 8,
                           runSpacing: 8,
                           alignment: WrapAlignment.center,
                           children: [
-                            if (_selectedSubjectId != 'ALL')
+                            if (effectiveSubjectId != 'ALL')
                               OutlinedButton(
                                 onPressed: () =>
                                     setState(() => _selectedSubjectId = 'ALL'),
@@ -1388,7 +1756,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                 onPressed: () => _showStrandDialog(
                                   context,
                                   teacherId,
-                                  initialClassroomId: classroom.id,
+                                  scope: scope,
+                                  initialGradeLevel: gradeLabel,
                                 ),
                                 icon: const Icon(Icons.add, size: 16),
                                 label: const Text('Register Strand'),
@@ -1398,13 +1767,17 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                       )
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: classStrands.map((strand) {
+                        children: gradeStrands.map((strand) {
                           final subj = ecs.subjects
                               .where((s) => s.id == strand.subjectId)
                               .firstOrNull;
-                          final children = yearSubstrands
+                          final children = visibleSubstrands
                               .where((sub) => sub.strandId == strand.id)
                               .toList();
+                          final strandGrade =
+                              strand.resolvedGradeLevel(ecs.classrooms);
+                          final displayGrade =
+                              strandGrade.isNotEmpty ? strandGrade : gradeLabel;
                           return ScholaCard(
                             margin: const EdgeInsets.only(bottom: 12),
                             padding: const EdgeInsets.all(14),
@@ -1431,7 +1804,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                               const SizedBox(width: 8),
                                               Flexible(
                                                 child: Text(
-                                                  '${classroom.gradeLevel} · ${subj?.name ?? ''}',
+                                                  '$displayGrade (Shared) · ${subj?.name ?? ''}',
                                                   overflow: TextOverflow.ellipsis,
                                                   style: TextStyle(
                                                     fontSize: 12,
@@ -1458,8 +1831,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                       TextButton(
                                         onPressed: () => _showSubstrandDialog(
                                           context,
+                                          scope: scope,
                                           initialStrandId: strand.id,
-                                          initialClassroomId: classroom.id,
+                                          initialGradeLevel: displayGrade,
                                         ),
                                         child: const Text('+ Add Substrand'),
                                       ),
@@ -1474,20 +1848,22 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                         onPressed: () => _showStrandDialog(
                                           context,
                                           teacherId,
+                                          scope: scope,
                                           existing: strand,
                                         ),
                                       ),
-                                      IconButton(
-                                        tooltip: 'Delete Strand',
-                                        visualDensity: VisualDensity.compact,
-                                        icon: Icon(
-                                          Icons.delete_outline,
-                                          size: 17,
-                                          color: p.danger,
+                                      if (isAdmin)
+                                        IconButton(
+                                          tooltip: 'Delete Strand',
+                                          visualDensity: VisualDensity.compact,
+                                          icon: Icon(
+                                            Icons.delete_outline,
+                                            size: 17,
+                                            color: p.danger,
+                                          ),
+                                          onPressed: () =>
+                                              _confirmDeleteStrand(context, strand),
                                         ),
-                                        onPressed: () =>
-                                            _confirmDeleteStrand(context, strand),
-                                      ),
                                     ],
                                   ],
                                 ),
@@ -1503,10 +1879,15 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                     final planCount = yearPlans
                                         .where((lp) =>
                                             lp.substrandId == sub.id &&
-                                            lp.classroomId == classroom.id)
+                                            (gradeClassIds.isEmpty ||
+                                                gradeClassIds.contains(lp.classroomId)))
                                         .length;
                                     final assessCount = yearAssessments
-                                        .where((a) => a.substrandId == sub.id)
+                                        .where((a) =>
+                                            a.substrandId == sub.id &&
+                                            (gradeClassIds.isEmpty ||
+                                                a.classroomId == null ||
+                                                gradeClassIds.contains(a.classroomId)))
                                         .length;
                                     return Container(
                                       margin: const EdgeInsets.only(bottom: 10),
@@ -1594,30 +1975,35 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                                       onPressed: () =>
                                                           _showSubstrandDialog(
                                                         context,
+                                                        scope: scope,
                                                         existing: sub,
                                                       ),
                                                     ),
-                                                    IconButton(
-                                                      tooltip: 'Delete Substrand',
-                                                      visualDensity:
-                                                          VisualDensity.compact,
-                                                      icon: Icon(
-                                                        Icons.delete_outline,
-                                                        size: 16,
-                                                        color: p.danger,
+                                                    if (isAdmin)
+                                                      IconButton(
+                                                        tooltip:
+                                                            'Delete Substrand',
+                                                        visualDensity:
+                                                            VisualDensity.compact,
+                                                        icon: Icon(
+                                                          Icons.delete_outline,
+                                                          size: 16,
+                                                          color: p.danger,
+                                                        ),
+                                                        onPressed: () =>
+                                                            _confirmDeleteSubstrand(
+                                                          context,
+                                                          sub,
+                                                        ),
                                                       ),
-                                                      onPressed: () =>
-                                                          _confirmDeleteSubstrand(
-                                                        context,
-                                                        sub,
-                                                      ),
-                                                    ),
                                                   ],
                                                 ],
                                               ),
                                             ],
                                           ),
                                           if (sub.coreCompetencies.isNotEmpty ||
+                                              sub.coreValues.isNotEmpty ||
+                                              sub.pciFocus.isNotEmpty ||
                                               sub.learningResources
                                                   .isNotEmpty ||
                                               sub.assessmentMethods
@@ -1634,11 +2020,46 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                                     in sub.coreCompetencies
                                                         .take(3))
                                                   ScholaBadge(
-                                                    label: comp,
+                                                    label:
+                                                        formatCurriculumTagName(
+                                                      comp,
+                                                      ecs.curriculumTags,
+                                                      CurriculumTagKind
+                                                          .competency,
+                                                    ),
                                                     foreground: p.primary,
                                                     background: p.primarySoftBg,
                                                     borderColor:
                                                         p.primarySoftBorder,
+                                                  ),
+                                                for (final val
+                                                    in sub.coreValues.take(3))
+                                                  ScholaBadge(
+                                                    label:
+                                                        formatCurriculumTagName(
+                                                      val,
+                                                      ecs.curriculumTags,
+                                                      CurriculumTagKind
+                                                          .coreValue,
+                                                    ),
+                                                    foreground: p.success,
+                                                    background: p.successSoftBg,
+                                                    borderColor:
+                                                        p.successBorder,
+                                                  ),
+                                                for (final pci
+                                                    in sub.pciFocus.take(2))
+                                                  ScholaBadge(
+                                                    label:
+                                                        formatCurriculumTagName(
+                                                      pci,
+                                                      ecs.curriculumTags,
+                                                      CurriculumTagKind.pci,
+                                                    ),
+                                                    foreground: p.warning,
+                                                    background: p.warningSoftBg,
+                                                    borderColor:
+                                                        p.warningBorder,
                                                   ),
                                                 for (final res
                                                     in sub.learningResources)
@@ -1746,36 +2167,58 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                                   'AE',
                                                   'BE'
                                                 ])
-                                                  if (sub.rubricFor(code) !=
+                                                  if (sub.resolvedRubricFor(
+                                                        code,
+                                                        ecs.rubricDescriptors,
+                                                      ) !=
                                                       null)
-                                                    Container(
-                                                      constraints:
-                                                          const BoxConstraints(
-                                                        maxWidth: 320,
-                                                      ),
-                                                      padding: const EdgeInsets
-                                                          .symmetric(
-                                                        horizontal: 8,
-                                                        vertical: 5,
-                                                      ),
-                                                      decoration: BoxDecoration(
-                                                        color: p.surfaceSubtle,
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(6),
-                                                        border: Border.all(
-                                                          color: p.border,
+                                                    () {
+                                                      final matched = sub
+                                                          .matchedRubricDescriptor(
+                                                        code,
+                                                        ecs.rubricDescriptors,
+                                                      );
+                                                      final resolvedText = sub
+                                                          .resolvedRubricFor(
+                                                        code,
+                                                        ecs.rubricDescriptors,
+                                                      )!;
+                                                      final prefix = matched !=
+                                                              null
+                                                          ? '$code (${matched.code})'
+                                                          : code;
+                                                      return Container(
+                                                        constraints:
+                                                            const BoxConstraints(
+                                                          maxWidth: 320,
                                                         ),
-                                                      ),
-                                                      child: Text(
-                                                        '$code: ${sub.rubricFor(code)!}',
-                                                        style: TextStyle(
-                                                          fontSize: 11,
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 5,
+                                                        ),
+                                                        decoration:
+                                                            BoxDecoration(
                                                           color:
-                                                              p.textSecondary,
+                                                              p.surfaceSubtle,
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(6),
+                                                          border: Border.all(
+                                                            color: p.border,
+                                                          ),
                                                         ),
-                                                      ),
-                                                    ),
+                                                        child: Text(
+                                                          '$prefix: $resolvedText',
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            color:
+                                                                p.textSecondary,
+                                                          ),
+                                                        ),
+                                                      );
+                                                    }(),
                                               ],
                                             ),
                                           ],

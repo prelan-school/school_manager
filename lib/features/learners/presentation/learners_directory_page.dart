@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/i18n/i18n.dart';
 import '../../../core/platform/web_io.dart';
 import '../../../core/utils/csv.dart';
+import '../../../core/utils/print_report.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/learner.dart';
 import '../domain/learner_longitudinal_system.dart';
@@ -21,15 +25,26 @@ class LearnersDirectoryPage extends ConsumerStatefulWidget {
 
 class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
   final TextEditingController _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
   String _search = '';
   String _classroomId = 'all';
   String _cohort = 'enrolled'; // 'enrolled' | 'graduated' | 'transferred'
   String _exitedYear = 'ALL';
+  int _currentPage = 0;
+  int _pageSize = 24;
 
   @override
   void initState() {
     super.initState();
+    final requestedClassroom = ref.read(learnersFilterClassroomProvider);
+    if (requestedClassroom != null) {
+      _classroomId = requestedClassroom;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(learnersFilterClassroomProvider) != null) {
+        ref.read(learnersFilterClassroomProvider.notifier).state = null;
+      }
       _loadDirectoryData();
     });
   }
@@ -47,6 +62,7 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -80,18 +96,46 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
   @override
   Widget build(BuildContext context) {
     ref.watch(langProvider); // rebuild when the language changes
+    ref.listen<String?>(learnersFilterClassroomProvider, (_, next) {
+      if (next != null && mounted) {
+        setState(() {
+          _classroomId = next;
+          _cohort = 'enrolled';
+          _currentPage = 0;
+        });
+        ref.read(learnersFilterClassroomProvider.notifier).state = null;
+      }
+    });
     final p = context.schola;
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final ecs = ref.watch(schoolEcsProvider);
+    final scope = TeacherScope.resolve(ecs, role: role, user: user);
+    final visibleClassrooms = scope.visibleClassrooms(ecs);
+    final classNameById = {for (final c in ecs.classrooms) c.id: c.name};
+    final effectiveClassroomId = (_classroomId == 'all' ||
+            visibleClassrooms.any((c) => c.id == _classroomId))
+        ? _classroomId
+        : 'all';
     final selectedParentLearnerId = ref.watch(selectedParentLearnerIdProvider);
 
-    final activeLearners = ecs.activeLearners;
-    final exitedRecords = _cohort == 'graduated'
-        ? ecs.graduatedLearnersForYear(_exitedYear)
-        : _cohort == 'transferred'
-            ? ecs.transferredLearnersForYear(_exitedYear)
-            : const <ExitedLearnerRecord>[];
+    bool canViewExited(ExitedLearnerRecord r) =>
+        !scope.isTeacher ||
+        scope.homeroomClassroomIds.contains(r.learner.classroomId) ||
+        scope.homeroomClassrooms
+            .any((c) => c.name == r.previousClassroomName);
+
+    final activeLearners = scope.visibleLearners(ecs.activeLearners);
+    final scopedGraduatedAll = ecs.graduatedLearners.where(canViewExited).toList();
+    final scopedTransferredAll =
+        ecs.transferredLearners.where(canViewExited).toList();
+    final exitedRecords = (_cohort == 'graduated'
+            ? ecs.graduatedLearnersForYear(_exitedYear)
+            : _cohort == 'transferred'
+                ? ecs.transferredLearnersForYear(_exitedYear)
+                : const <ExitedLearnerRecord>[])
+        .where(canViewExited)
+        .toList();
 
     final q = _search.trim().toLowerCase();
 
@@ -102,18 +146,26 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
     ];
 
     final filteredActive = activeLearners.where((l) {
-      final matchClass = _classroomId == 'all' || l.classroomId == _classroomId;
+      final matchClass = effectiveClassroomId == 'all' ||
+          l.classroomId == effectiveClassroomId;
+      final streamName = classNameById[l.classroomId]?.toLowerCase() ?? '';
       final matchSearch = q.isEmpty ||
           l.name.toLowerCase().contains(q) ||
-          l.admissionNo.toLowerCase().contains(q);
+          l.admissionNo.toLowerCase().contains(q) ||
+          streamName.contains(q);
       return matchClass && matchSearch;
     }).toList();
 
     final filteredExited = exitedRecords.where((rec) {
       final l = rec.learner;
+      final prevStream = (rec.previousClassroomName ??
+              classNameById[l.classroomId] ??
+              '')
+          .toLowerCase();
       final matchSearch = q.isEmpty ||
           l.name.toLowerCase().contains(q) ||
           l.admissionNo.toLowerCase().contains(q) ||
+          prevStream.contains(q) ||
           (rec.destinationSchool?.toLowerCase().contains(q) ?? false);
       return matchSearch;
     }).toList();
@@ -126,6 +178,18 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
     final exitedById = {
       for (final r in filteredExited) r.id: r,
     };
+
+    final totalCount = displayLearners.length;
+    final totalPages = totalCount == 0 ? 1 : (totalCount / _pageSize).ceil();
+    final safePage = _currentPage.clamp(0, totalPages - 1);
+    final startIndex = totalCount == 0 ? 0 : safePage * _pageSize;
+    final endIndex = (startIndex + _pageSize).clamp(0, totalCount);
+    final pagedLearners = role == PortalRole.parent
+        ? displayLearners
+        : displayLearners.sublist(startIndex, endIndex);
+    final activeClassroomLabel = effectiveClassroomId == 'all'
+        ? (role == PortalRole.teacher ? 'All My Classes' : 'All Classrooms')
+        : (classNameById[effectiveClassroomId] ?? effectiveClassroomId);
 
     return ScholaPageContainer(
       children: [
@@ -145,102 +209,148 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                       ? 'Graduated cohorts organized by exit year. Historical portfolios remain preserved.'
                       : 'Transferred learners organized by exit year with destination school and reason.',
           actions: [
-            if (role == PortalRole.admin)
+            if (role != PortalRole.parent) ...[
               OutlinedButton.icon(
-                onPressed: () {
-                  String className(String id) => ecs.classrooms
-                          .where((c) => c.id == id)
-                          .map((c) => c.name)
-                          .firstOrNull ??
-                      id;
-                  if (_cohort == 'enrolled') {
-                    final csv = toCsv<LearnerEntity>(displayLearners, [
-                      CsvColumn('Admission No', (l) => l.admissionNo),
-                      CsvColumn('Name', (l) => l.name),
-                      CsvColumn('Class', (l) => className(l.classroomId)),
-                      CsvColumn('Status', (l) => l.enrollmentStatus),
-                      CsvColumn('Registered', (l) => l.registeredAt),
-                      CsvColumn('Parent/Guardian', (l) => l.parentName),
-                      CsvColumn('Parent Email', (l) => l.parentEmail),
-                      CsvColumn('Guardian Phone', (l) => l.guardianPhone),
-                    ]);
-                    downloadTextFile(
-                      'learners-enrolled-${DateTime.now().toIso8601String().substring(0, 10)}.csv',
-                      csv,
-                    );
-                  } else {
-                    final csv = toCsv<ExitedLearnerRecord>(filteredExited, [
-                      CsvColumn('Admission No', (r) => r.learner.admissionNo),
-                      CsvColumn('Name', (r) => r.learner.name),
-                      CsvColumn('Cohort', (r) => r.exitType),
-                      CsvColumn('Exit Year', (r) => r.exitYear),
-                      CsvColumn(
-                        'Last Class',
-                        (r) =>
-                            r.previousClassroomName ??
-                            className(r.learner.classroomId),
-                      ),
-                      CsvColumn('Reason', (r) => r.exitReason),
-                      CsvColumn(
-                        'Destination School',
-                        (r) => r.destinationSchool ?? '',
-                      ),
-                      CsvColumn('Parent/Guardian', (r) => r.learner.parentName),
-                      CsvColumn(
-                        'Guardian Phone',
-                        (r) => r.learner.guardianPhone,
-                      ),
-                    ]);
-                    downloadTextFile(
-                      'learners-$_cohort-${_exitedYear.toLowerCase()}-${DateTime.now().toIso8601String().substring(0, 10)}.csv',
-                      csv,
-                    );
-                  }
-                },
+                onPressed: displayLearners.isEmpty
+                    ? null
+                    : () {
+                        String className(String id) =>
+                            classNameById[id] ?? id;
+                        if (_cohort == 'enrolled') {
+                          final csv = toCsv<LearnerEntity>(displayLearners, [
+                            CsvColumn('Admission No', (l) => l.admissionNo),
+                            CsvColumn('Name', (l) => l.name),
+                            CsvColumn('Class', (l) => className(l.classroomId)),
+                            CsvColumn('Status', (l) => l.enrollmentStatus),
+                            CsvColumn('Registered', (l) => l.registeredAt),
+                            CsvColumn('Parent/Guardian', (l) => l.parentName),
+                            CsvColumn('Parent Email', (l) => l.parentEmail),
+                            CsvColumn('Guardian Phone', (l) => l.guardianPhone),
+                          ]);
+                          downloadTextFile(
+                            'learners-enrolled-${DateTime.now().toIso8601String().substring(0, 10)}.csv',
+                            csv,
+                          );
+                        } else {
+                          final csv = toCsv<ExitedLearnerRecord>(filteredExited, [
+                            CsvColumn('Admission No', (r) => r.learner.admissionNo),
+                            CsvColumn('Name', (r) => r.learner.name),
+                            CsvColumn('Cohort', (r) => r.exitType),
+                            CsvColumn('Exit Year', (r) => r.exitYear),
+                            CsvColumn(
+                              'Last Class',
+                              (r) =>
+                                  r.previousClassroomName ??
+                                  className(r.learner.classroomId),
+                            ),
+                            CsvColumn('Reason', (r) => r.exitReason),
+                            CsvColumn(
+                              'Destination School',
+                              (r) => r.destinationSchool ?? '',
+                            ),
+                            CsvColumn('Parent/Guardian', (r) => r.learner.parentName),
+                            CsvColumn(
+                              'Guardian Phone',
+                              (r) => r.learner.guardianPhone,
+                            ),
+                          ]);
+                          downloadTextFile(
+                            'learners-$_cohort-${_exitedYear.toLowerCase()}-${DateTime.now().toIso8601String().substring(0, 10)}.csv',
+                            csv,
+                          );
+                        }
+                      },
                 icon: const Icon(Icons.download_outlined, size: 15),
                 label: const Text('Export CSV'),
               ),
-            if (role != PortalRole.parent) ...[
+              OutlinedButton.icon(
+                onPressed: displayLearners.isEmpty
+                    ? null
+                    : () {
+                        final html = buildLearnersRosterHtml(
+                          ecs,
+                          displayLearners,
+                          classroomLabel: _cohort == 'enrolled'
+                              ? activeClassroomLabel
+                              : (_exitedYear == 'ALL'
+                                  ? 'All Years'
+                                  : 'Year $_exitedYear'),
+                          cohort: _cohort,
+                          exitedRecords: filteredExited,
+                        );
+                        printHtml(html);
+                      },
+                icon: const Icon(Icons.print_outlined, size: 15),
+                label: const Text('Print / PDF'),
+              ),
               SizedBox(
                 width: 220,
                 child: TextField(
                   controller: _searchCtrl,
                   decoration: InputDecoration(
-                    hintText: 'Search name or admission...',
+                    hintText: 'Search name, adm no, stream...',
                     prefixIcon: const Icon(Icons.search, size: 16),
-                    suffixIcon: _search.isNotEmpty
-                        ? IconButton(
-                            tooltip: 'Clear search',
-                            icon: const Icon(Icons.close, size: 16),
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              setState(() => _search = '');
-                            },
-                          )
-                        : null,
+                    suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _searchCtrl,
+                      builder: (context, val, _) {
+                        if (val.text.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        return IconButton(
+                          tooltip: 'Clear search',
+                          icon: const Icon(Icons.close, size: 16),
+                          onPressed: () {
+                            _searchDebounce?.cancel();
+                            _searchCtrl.clear();
+                            setState(() {
+                              _search = '';
+                              _currentPage = 0;
+                            });
+                          },
+                        );
+                      },
+                    ),
                   ),
-                  onChanged: (v) => setState(() => _search = v),
+                  onChanged: (v) {
+                    _searchDebounce?.cancel();
+                    _searchDebounce = Timer(
+                      const Duration(milliseconds: 280),
+                      () {
+                        if (!mounted) return;
+                        setState(() {
+                          _search = v;
+                          _currentPage = 0;
+                        });
+                      },
+                    );
+                  },
                 ),
               ),
               if (_cohort == 'enrolled')
                 SizedBox(
                   width: 210,
                   child: DropdownButtonFormField<String>(
-                    key: ValueKey(('dd_25', _classroomId)),
-                    initialValue: _classroomId,
+                    key: ValueKey((
+                      'dd_25',
+                      effectiveClassroomId,
+                      visibleClassrooms.length,
+                    )),
+                    initialValue: effectiveClassroomId,
                     isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Classroom',
                     ),
                     items: [
-                      const DropdownMenuItem(
+                      DropdownMenuItem(
                         value: 'all',
                         child: Text(
-                          'All Classrooms',
+                          role == PortalRole.teacher
+                              ? 'All My Classes'
+                              : 'All Classrooms',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      ...ecs.classrooms.map(
+                      ...visibleClassrooms.map(
                         (c) => DropdownMenuItem(
                           value: c.id,
                           child: Text(c.name, overflow: TextOverflow.ellipsis),
@@ -249,7 +359,10 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                     ],
                     onChanged: (v) {
                       if (v != null) {
-                        setState(() => _classroomId = v);
+                        setState(() {
+                          _classroomId = v;
+                          _currentPage = 0;
+                        });
                       }
                     },
                   ),
@@ -281,7 +394,10 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                     ],
                     onChanged: (v) {
                       if (v != null) {
-                        setState(() => _exitedYear = v);
+                        setState(() {
+                          _exitedYear = v;
+                          _currentPage = 0;
+                        });
                       }
                     },
                   ),
@@ -295,21 +411,24 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
             scrollDirection: Axis.horizontal,
             child: ScholaSegmentedSwitch<String>(
               selected: _cohort,
-              onChanged: (next) => setState(() => _cohort = next),
+              onChanged: (next) => setState(() {
+                _cohort = next;
+                _currentPage = 0;
+              }),
               options: [
                 ScholaSegmentOption(
                   value: 'enrolled',
-                  label: 'Enrolled (${ecs.activeLearners.length})',
+                  label: 'Enrolled (${activeLearners.length})',
                   icon: Icons.school_outlined,
                 ),
                 ScholaSegmentOption(
                   value: 'graduated',
-                  label: 'Graduated (${ecs.graduatedLearners.length})',
+                  label: 'Graduated (${scopedGraduatedAll.length})',
                   icon: Icons.workspace_premium_outlined,
                 ),
                 ScholaSegmentOption(
                   value: 'transferred',
-                  label: 'Transferred (${ecs.transferredLearners.length})',
+                  label: 'Transferred (${scopedTransferredAll.length})',
                   icon: Icons.swap_horiz_outlined,
                 ),
               ],
@@ -322,29 +441,35 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
             icon: Icons.groups_outlined,
             title: role == PortalRole.parent
                 ? 'No linked children yet'
-                : _cohort == 'enrolled'
-                    ? 'No matching enrolled learners'
-                    : _cohort == 'graduated'
-                        ? 'No graduated learners found'
-                        : 'No transferred learners found',
+                : (role == PortalRole.teacher && visibleClassrooms.isEmpty)
+                    ? 'No homeroom class assigned'
+                    : _cohort == 'enrolled'
+                        ? 'No matching enrolled learners'
+                        : _cohort == 'graduated'
+                            ? 'No graduated learners found'
+                            : 'No transferred learners found',
             message: role == PortalRole.parent
                 ? 'Ask your school administrator to link your guardian account to a learner profile in Schema Studio.'
-                : _cohort == 'enrolled'
-                    ? 'Try adjusting your classroom filter or search query.'
-                    : _exitedYear == 'ALL'
-                        ? 'Graduated and transferred learners appear here once recorded.'
-                        : 'No learners recorded in $_cohort for $_exitedYear.',
-            action: (_classroomId != 'all' ||
+                : (role == PortalRole.teacher && visibleClassrooms.isEmpty)
+                    ? 'No stream lists you as class teacher yet.'
+                    : _cohort == 'enrolled'
+                        ? 'Try adjusting your classroom filter or search query.'
+                        : _exitedYear == 'ALL'
+                            ? 'Graduated and transferred learners appear here once recorded.'
+                            : 'No learners recorded in $_cohort for $_exitedYear.',
+            action: (effectiveClassroomId != 'all' ||
                         _search.trim().isNotEmpty ||
                         _exitedYear != 'ALL') &&
                     role != PortalRole.parent
                 ? OutlinedButton.icon(
                     onPressed: () {
+                      _searchDebounce?.cancel();
                       _searchCtrl.clear();
                       setState(() {
                         _search = '';
                         _classroomId = 'all';
                         _exitedYear = 'ALL';
+                        _currentPage = 0;
                       });
                     },
                     icon: const Icon(Icons.filter_alt_off_outlined, size: 15),
@@ -352,7 +477,7 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                   )
                 : null,
           )
-        else
+        else ...[
           LayoutBuilder(
             builder: (context, constraints) {
               final twoCols = constraints.maxWidth >= 820;
@@ -362,7 +487,7 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
               return Wrap(
                 spacing: 16,
                 runSpacing: 16,
-                children: displayLearners.map((learner) {
+                children: pagedLearners.map((learner) {
                   final exitedRec =
                       exitedById[learner.id] ?? ecs.findExitedLearnerById(learner.id);
                   final classroom = ecs.classrooms
@@ -385,6 +510,8 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                     const LearnerTimeframe(
                       preset: TimeframePreset.sinceRegistration,
                     ),
+                    allowedSubjectIds:
+                        role == PortalRole.teacher ? scope.assignedSubjectIds : null,
                   );
                   final isSelectedChild = role == PortalRole.parent &&
                       selectedParentLearnerId == learner.id;
@@ -541,6 +668,103 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
               );
             },
           ),
+          if (role != PortalRole.parent) ...[
+            const SizedBox(height: 16),
+            ScholaCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 10,
+                children: [
+                  Text(
+                    'Showing ${startIndex + 1}-$endIndex of $totalCount ${totalCount == 1 ? 'learner' : 'learners'}',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: p.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Per page:',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: p.textMuted,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          SizedBox(
+                            width: 78,
+                            child: DropdownButtonFormField<int>(
+                              key: ValueKey(('dd_page_size', _pageSize)),
+                              initialValue: _pageSize,
+                              isDense: true,
+                              decoration: const InputDecoration(
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                              ),
+                              items: const [12, 24, 48]
+                                  .map(
+                                    (s) => DropdownMenuItem(
+                                      value: s,
+                                      child: Text('$s'),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (next) {
+                                if (next != null) {
+                                  setState(() {
+                                    _pageSize = next;
+                                    _currentPage = 0;
+                                  });
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: safePage > 0
+                            ? () => setState(() => _currentPage = safePage - 1)
+                            : null,
+                        icon: const Icon(Icons.chevron_left, size: 16),
+                        label: const Text('Previous'),
+                      ),
+                      Text(
+                        'Page ${safePage + 1} of $totalPages',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: safePage + 1 < totalPages
+                            ? () => setState(() => _currentPage = safePage + 1)
+                            : null,
+                        icon: const Icon(Icons.chevron_right, size: 16),
+                        label: const Text('Next'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
       ],
     );
   }

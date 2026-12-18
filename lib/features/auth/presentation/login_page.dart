@@ -6,6 +6,7 @@ import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/i18n/i18n.dart';
 import '../../../core/widgets/blocking_lottie_overlay.dart';
+import '../../../core/widgets/user_guide_dialog.dart';
 import '../data/firebase_auth_repository.dart';
 import '../domain/auth_user.dart';
 
@@ -361,65 +362,109 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 children: [
                   Align(
                     alignment: Alignment.centerRight,
-                    child: Tooltip(
-                      message: tr('Switch language'),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => ref.read(langProvider.notifier).toggle(),
-                        child: Container(
-                          height: 36,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: p.surface,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Tooltip(
+                          message: 'Open User Guide (Web & PDF)',
+                          child: InkWell(
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: p.inputBorder),
-                          ),
-                          child: Text(
-                            ref.read(langProvider) == Lang.en
-                                ? 'Kiswahili'
-                                : 'English',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: p.textSecondary,
+                            onTap: () => showScholaUserGuideDialog(context),
+                            child: Container(
+                              height: 36,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: p.surface,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: p.inputBorder),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.menu_book_outlined,
+                                    size: 16,
+                                    color: p.primary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'User Guide',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Tooltip(
-                      message:
-                          isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () {
-                          ref.read(themeModeProvider.notifier).state =
-                              isDark ? ThemeMode.light : ThemeMode.dark;
-                        },
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: p.surface,
+                        Tooltip(
+                          message: tr('Switch language'),
+                          child: InkWell(
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: p.inputBorder),
-                          ),
-                          child: Icon(
-                            isDark
-                                ? Icons.light_mode_outlined
-                                : Icons.dark_mode_outlined,
-                            size: 17,
-                            color: isDark
-                                ? const Color(0xFFF59E0B)
-                                : p.textSecondary,
+                            onTap: () =>
+                                ref.read(langProvider.notifier).toggle(),
+                            child: Container(
+                              height: 36,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: p.surface,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: p.inputBorder),
+                              ),
+                              child: Text(
+                                ref.read(langProvider) == Lang.en
+                                    ? 'Kiswahili'
+                                    : 'English',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.textSecondary,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                        Tooltip(
+                          message: isDark
+                              ? 'Switch to Light Mode'
+                              : 'Switch to Dark Mode',
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () {
+                              ref.read(themeModeProvider.notifier).state =
+                                  isDark ? ThemeMode.light : ThemeMode.dark;
+                            },
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: p.surface,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: p.inputBorder),
+                              ),
+                              child: Icon(
+                                isDark
+                                    ? Icons.light_mode_outlined
+                                    : Icons.dark_mode_outlined,
+                                size: 17,
+                                color: isDark
+                                    ? const Color(0xFFF59E0B)
+                                    : p.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 12),

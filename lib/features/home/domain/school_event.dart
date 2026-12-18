@@ -127,9 +127,22 @@ List<SchoolEventEntity> visibleEventsForPortal({
   required PortalRole role,
   required List<LearnerEntity> learners,
   AuthUser? user,
+  Set<String>? allowedClassroomIds,
 }) {
-  if (role != PortalRole.parent) {
+  if (role == PortalRole.admin) {
     return [...events]..sort((a, b) => a.date.compareTo(b.date));
+  }
+  if (role == PortalRole.teacher) {
+    final allowed = allowedClassroomIds ?? const <String>{};
+    return events
+        .where(
+          (e) =>
+              e.classroomId == null ||
+              e.classroomId!.trim().isEmpty ||
+              allowed.contains(e.classroomId),
+        )
+        .toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
   }
   final linkedIds = user?.linkedLearnerIds ?? const <String>[];
   final childClassroomIds = learners

@@ -1,4 +1,7 @@
+import 'package:schola_ecs/features/schemes/domain/scheme_nodes.dart';
+
 import '../../../core/ecs/ecs_seed_data.dart';
+import '../../../core/ecs/school_entity.dart';
 import '../../lesson_plans/domain/lesson_plan.dart';
 import 'assessment_entry.dart';
 
@@ -30,6 +33,30 @@ class LearnerCbeSubstrandBreakdown {
   final List<String> assessmentMethods;
   final String suggestedEvidence;
   final Map<String, String> rubrics;
+
+  String? rubricFor(String shortCode) {
+    final normalized = shortCode.trim().toUpperCase();
+    final direct = (rubrics[normalized] ?? rubrics[shortCode])?.trim();
+    if (direct != null && direct.isNotEmpty) return direct;
+    for (final entry in rubrics.entries) {
+      if (entry.key.trim().toUpperCase() == normalized) {
+        final val = entry.value.trim();
+        if (val.isNotEmpty) return val;
+      }
+    }
+    return null;
+  }
+
+  String? resolvedRubricFor(
+    String shortCode,
+    List<RubricDescriptorEntity> catalog,
+  ) {
+    return resolveRubricDescription(
+      rubricFor(shortCode),
+      catalog,
+      RubricLevel.fromKey(shortCode),
+    );
+  }
 }
 
 class LearnerCbeStrandBreakdown {
@@ -108,7 +135,11 @@ class LearnerCbeReport {
   final List<LearnerCbeSubjectBreakdown> subjects;
 }
 
-LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) {
+LearnerCbeReport? buildLearnerCbeReport(
+  SchoolEcsState state,
+  String learnerId, {
+  Set<String>? allowedSubjectIds,
+}) {
   final learner = state.findAnyLearnerById(learnerId);
   if (learner == null) {
     return null;
@@ -119,20 +150,36 @@ LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) 
       .firstOrNull;
   final classroomName = classroom?.name ?? 'Unassigned';
   final learnerAssessments = state.activeYearAssessments
-      .where((a) => a.learnerId == learnerId)
+      .where(
+        (a) =>
+            a.learnerId == learnerId &&
+            (allowedSubjectIds == null ||
+                allowedSubjectIds.contains(a.subjectId)),
+      )
       .toList();
 
-  final subjectBreakdowns = state.subjects.map((subj) {
-    final classStrands = state.activeYearStrands
-        .where(
-          (st) => st.subjectId == subj.id && st.classroomId == learner.classroomId,
-        )
-        .toList();
+  final visibleSubjects = allowedSubjectIds == null
+      ? state.subjects
+      : state.subjects.where((s) => allowedSubjectIds.contains(s.id)).toList();
+
+  final subjectBreakdowns = visibleSubjects.map((subj) {
+    final classStrands = classroom == null
+        ? const <SchemeStrandEntity>[]
+        : state.strands
+              .where(
+                (st) =>
+                    st.subjectId == subj.id &&
+                    st.appliesToClassroom(
+                      classroom,
+                      allClassrooms: state.classrooms,
+                    ),
+              )
+              .toList();
     final strands = classStrands.isNotEmpty
         ? classStrands
-        : state.activeYearStrands
-            .where((st) => st.subjectId == subj.id)
-            .toList();
+        : state.strands
+              .where((st) => st.subjectId == subj.id)
+              .toList();
 
     var subjAssessed = 0;
     var subjTotalSubstrands = 0;
@@ -143,7 +190,7 @@ LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) 
     var totalScoreSum = 0;
 
     final strandBreakdowns = strands.map((st) {
-      final substrands = state.activeYearSubstrands
+      final substrands = state.substrands
           .where((sub) => sub.strandId == st.id)
           .toList();
       subjTotalSubstrands += substrands.length;
@@ -166,6 +213,13 @@ LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) 
               subjDeveloping += 1;
           }
         }
+        final resolvedRubrics = <String, String>{};
+        for (final key in sub.rubrics.keys) {
+          final desc = sub.resolvedRubricFor(key, state.rubricDescriptors);
+          if (desc != null && desc.isNotEmpty) {
+            resolvedRubrics[key.trim().toUpperCase()] = desc;
+          }
+        }
         return LearnerCbeSubstrandBreakdown(
           substrandId: sub.id,
           substrandCode: sub.code,
@@ -178,7 +232,7 @@ LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) 
           coreValues: sub.coreValues,
           assessmentMethods: sub.assessmentMethods,
           suggestedEvidence: sub.suggestedEvidence,
-          rubrics: sub.rubrics,
+          rubrics: resolvedRubrics,
         );
       }).toList();
 
@@ -191,8 +245,9 @@ LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) 
       );
     }).toList();
 
-    final averageScore =
-        subjAssessed > 0 ? (totalScoreSum / subjAssessed).round() : 0;
+    final averageScore = subjAssessed > 0
+        ? (totalScoreSum / subjAssessed).round()
+        : 0;
 
     return LearnerCbeSubjectBreakdown(
       subjectId: subj.id,
@@ -209,21 +264,35 @@ LearnerCbeReport? buildLearnerCbeReport(SchoolEcsState state, String learnerId) 
     );
   }).toList();
 
-  final totalSubstrands =
-      subjectBreakdowns.fold<int>(0, (sum, s) => sum + s.totalSubstrands);
-  final assessedCount =
-      subjectBreakdowns.fold<int>(0, (sum, s) => sum + s.assessedCount);
-  final exceedingCount =
-      subjectBreakdowns.fold<int>(0, (sum, s) => sum + s.exceedingCount);
-  final meetingCount =
-      subjectBreakdowns.fold<int>(0, (sum, s) => sum + s.meetingCount);
-  final approachingCount =
-      subjectBreakdowns.fold<int>(0, (sum, s) => sum + s.approachingCount);
-  final developingCount =
-      subjectBreakdowns.fold<int>(0, (sum, s) => sum + s.developingCount);
+  final totalSubstrands = subjectBreakdowns.fold<int>(
+    0,
+    (sum, s) => sum + s.totalSubstrands,
+  );
+  final assessedCount = subjectBreakdowns.fold<int>(
+    0,
+    (sum, s) => sum + s.assessedCount,
+  );
+  final exceedingCount = subjectBreakdowns.fold<int>(
+    0,
+    (sum, s) => sum + s.exceedingCount,
+  );
+  final meetingCount = subjectBreakdowns.fold<int>(
+    0,
+    (sum, s) => sum + s.meetingCount,
+  );
+  final approachingCount = subjectBreakdowns.fold<int>(
+    0,
+    (sum, s) => sum + s.approachingCount,
+  );
+  final developingCount = subjectBreakdowns.fold<int>(
+    0,
+    (sum, s) => sum + s.developingCount,
+  );
 
-  final totalScoreAll =
-      learnerAssessments.fold<int>(0, (sum, a) => sum + a.scorePercent);
+  final totalScoreAll = learnerAssessments.fold<int>(
+    0,
+    (sum, a) => sum + a.scorePercent,
+  );
   final overallAverageScore = learnerAssessments.isNotEmpty
       ? (totalScoreAll / learnerAssessments.length).round()
       : 0;
@@ -296,19 +365,31 @@ List<SchemeSubstrandAuditItem> buildSchemeAssessmentAudit(
   final totalLearners = learners.length;
   final learnerIds = learners.map((l) => l.id).toSet();
 
-  final classStrands = state.activeYearStrands
-      .where((st) => st.subjectId == subjectId && st.classroomId == classroomId)
-      .toList();
+  final classroom = state.classrooms
+      .where((c) => c.id == classroomId)
+      .firstOrNull;
+  final classStrands = classroom == null
+      ? const <SchemeStrandEntity>[]
+      : state.strands
+            .where(
+              (st) =>
+                  st.subjectId == subjectId &&
+                  st.appliesToClassroom(
+                    classroom,
+                    allClassrooms: state.classrooms,
+                  ),
+            )
+            .toList();
   final strands = classStrands.isNotEmpty
       ? classStrands
-      : state.activeYearStrands
-          .where((st) => st.subjectId == subjectId)
-          .toList();
+      : state.strands
+            .where((st) => st.subjectId == subjectId)
+            .toList();
 
   final results = <SchemeSubstrandAuditItem>[];
 
   for (final strand in strands) {
-    final substrands = state.activeYearSubstrands
+    final substrands = state.substrands
         .where((sub) => sub.strandId == strand.id)
         .toList();
     for (final sub in substrands) {
@@ -322,7 +403,9 @@ List<SchemeSubstrandAuditItem> buildSchemeAssessmentAudit(
           .length;
 
       final assessedLearnersCount = state.activeYearAssessments
-          .where((a) => a.substrandId == sub.id && learnerIds.contains(a.learnerId))
+          .where(
+            (a) => a.substrandId == sub.id && learnerIds.contains(a.learnerId),
+          )
           .length;
 
       var status = SubstrandAuditStatus.notTaught;

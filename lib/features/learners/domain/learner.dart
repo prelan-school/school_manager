@@ -112,9 +112,8 @@ class LearnerEntity {
       };
 }
 
-/// Year-partitioned exited student record stored under:
-/// - `graduated/{year}/students/{learnerId}`
-/// - `transferred/{year}/students/{learnerId}`
+/// Exited student record stored in flat `exited_learners/{learnerId}` with
+/// `exitType` (`graduated` or `transferred`) and `exitYear`.
 class ExitedLearnerRecord {
   const ExitedLearnerRecord({
     required this.id,

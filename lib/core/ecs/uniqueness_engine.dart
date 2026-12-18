@@ -138,43 +138,6 @@ class UniqueKeyLockSpec {
   final String displayValue;
   final String ownerLabel;
   final bool archived;
-
-  UniqueKeyLockSpec copyWith({bool? archived}) {
-    return UniqueKeyLockSpec(
-      keyId: keyId,
-      entityType: entityType,
-      entityId: entityId,
-      scopeKey: scopeKey,
-      normalizedValue: normalizedValue,
-      displayValue: displayValue,
-      ownerLabel: ownerLabel,
-      archived: archived ?? this.archived,
-    );
-  }
-
-  Map<String, dynamic> toFirestoreMap({
-    required String updatedAt,
-    required String updatedBy,
-  }) =>
-      {
-        'entityType': entityType,
-        'entityId': entityId,
-        'scopeKey': scopeKey,
-        'normalizedValue': normalizedValue,
-        'displayValue': displayValue,
-        'ownerLabel': ownerLabel,
-        'archived': archived,
-        'updatedAt': updatedAt,
-        'updatedBy': updatedBy,
-      };
-}
-
-class DuplicateRecordException implements Exception {
-  DuplicateRecordException(this.conflict);
-  final UniqueConflict conflict;
-
-  @override
-  String toString() => conflict.message;
 }
 
 class IntegrityDuplicateGroup {
@@ -195,12 +158,10 @@ class IntegrityDuplicateGroup {
 
 class SchoolIntegrityReport {
   const SchoolIntegrityReport({
-    required this.expectedLocks,
     required this.duplicateGroups,
     required this.checkedRecordsCount,
   });
 
-  final List<UniqueKeyLockSpec> expectedLocks;
   final List<IntegrityDuplicateGroup> duplicateGroups;
   final int checkedRecordsCount;
 
@@ -284,6 +245,38 @@ abstract final class UniquenessRegistry {
     );
   }
 
+  static UniqueKeyLockSpec? curriculumTagSpec(CurriculumTagEntity tag) {
+    final norm = canonicalCompactKey(tag.code);
+    if (norm.isEmpty) return null;
+    final codeDisplay = normalizeCatalogCode(tag.code);
+    return UniqueKeyLockSpec(
+      keyId: _capKeyId('tag_code__$norm'),
+      entityType: 'curriculum_tag',
+      entityId: tag.id,
+      scopeKey: 'global',
+      normalizedValue: norm,
+      displayValue: codeDisplay.isEmpty ? tag.code.trim() : codeDisplay,
+      ownerLabel: '$codeDisplay: ${tag.name.trim()}',
+    );
+  }
+
+  static UniqueKeyLockSpec? rubricDescriptorSpec(
+    RubricDescriptorEntity rubric,
+  ) {
+    final norm = canonicalCompactKey(rubric.code);
+    if (norm.isEmpty) return null;
+    final codeDisplay = normalizeCatalogCode(rubric.code);
+    return UniqueKeyLockSpec(
+      keyId: _capKeyId('rubric_code__$norm'),
+      entityType: 'rubric_descriptor',
+      entityId: rubric.id,
+      scopeKey: 'global',
+      normalizedValue: norm,
+      displayValue: codeDisplay.isEmpty ? rubric.code.trim() : codeDisplay,
+      ownerLabel: '$codeDisplay (${rubric.level.shortCode}): ${rubric.displayHeading}',
+    );
+  }
+
   static UniqueKeyLockSpec? teacherEmailSpec(
     TeacherEntity teacher, {
     bool archived = false,
@@ -362,32 +355,24 @@ abstract final class UniquenessRegistry {
     SchemeStrandEntity strand, {
     List<ClassroomEntity> classrooms = const [],
   }) {
-    final yr = normalizeAcademicYear(strand.effectiveAcademicYear);
     final gradeId = _resolveGradeId(
       strand.gradeLevel,
       strand.classroomId,
       classrooms,
     );
-    final clsPart = _safeDocPart(strand.classroomId);
     final subjPart = _safeDocPart(strand.subjectId);
     final codeNorm = canonicalCompactKey(strand.code);
     if (codeNorm.isEmpty || subjPart == 'none') return null;
-    final clsLabel = classrooms
-            .where((c) => c.id == strand.classroomId)
-            .firstOrNull
-            ?.name ??
-        strand.classroomId;
+    final resolvedGrade = strand.resolvedGradeLevel(classrooms);
+    final gradeLabel = resolvedGrade.isNotEmpty ? resolvedGrade : gradeId;
     return UniqueKeyLockSpec(
-      keyId: _capKeyId(
-        'strand__${yr}__${gradeId}__${clsPart}__${subjPart}__$codeNorm',
-      ),
+      keyId: _capKeyId('strand__${gradeId}__${subjPart}__$codeNorm'),
       entityType: 'scheme_strand',
       entityId: strand.id,
-      scopeKey: '$yr|$gradeId|$clsPart|$subjPart',
+      scopeKey: '$gradeId|$subjPart',
       normalizedValue: codeNorm,
       displayValue: strand.code.trim(),
-      ownerLabel:
-          '${strand.code.trim()}: ${strand.title.trim()} ($clsLabel, $yr)',
+      ownerLabel: '${strand.code.trim()}: ${strand.title.trim()} ($gradeLabel)',
     );
   }
 
@@ -396,36 +381,29 @@ abstract final class UniquenessRegistry {
     SchemeStrandEntity? parentStrand,
     List<ClassroomEntity> classrooms = const [],
   }) {
-    final yr = normalizeAcademicYear(
-      sub.academicYear ?? parentStrand?.academicYear ?? '2026',
-    );
     final classroomId = parentStrand?.classroomId ?? '';
     final gradeId = _resolveGradeId(
       sub.gradeLevel ?? parentStrand?.gradeLevel,
       classroomId,
       classrooms,
     );
-    final clsOrStrandPart = classroomId.trim().isNotEmpty
-        ? _safeDocPart(classroomId)
-        : _safeDocPart(sub.strandId);
     final subjPart = _safeDocPart(sub.subjectId);
     final codeNorm = canonicalCompactKey(sub.code);
     if (codeNorm.isEmpty || subjPart == 'none') return null;
-    final clsLabel = classrooms
-            .where((c) => c.id == classroomId)
-            .firstOrNull
-            ?.name ??
-        (parentStrand?.code ?? sub.strandId);
+    final resolvedGrade = (sub.gradeLevel ?? '').trim().isNotEmpty
+        ? normalizeGradeLevel(sub.gradeLevel!)
+        : (parentStrand?.resolvedGradeLevel(classrooms) ?? '');
+    final gradeLabel = resolvedGrade.isNotEmpty
+        ? resolvedGrade
+        : (parentStrand?.code ?? gradeId);
     return UniqueKeyLockSpec(
-      keyId: _capKeyId(
-        'substrand__${yr}__${gradeId}__${clsOrStrandPart}__${subjPart}__$codeNorm',
-      ),
+      keyId: _capKeyId('substrand__${gradeId}__${subjPart}__$codeNorm'),
       entityType: 'scheme_substrand',
       entityId: sub.id,
-      scopeKey: '$yr|$gradeId|$clsOrStrandPart|$subjPart',
+      scopeKey: '$gradeId|$subjPart',
       normalizedValue: codeNorm,
       displayValue: sub.code.trim(),
-      ownerLabel: '${sub.code.trim()}: ${sub.title.trim()} ($clsLabel, $yr)',
+      ownerLabel: '${sub.code.trim()}: ${sub.title.trim()} ($gradeLabel)',
     );
   }
 
@@ -675,6 +653,54 @@ abstract final class UniquenessRegistry {
     return null;
   }
 
+  static UniqueConflict? checkCurriculumTag(
+    SchoolEcsState state,
+    String code, {
+    String? ignoreId,
+  }) {
+    final norm = canonicalCompactKey(code);
+    if (norm.isEmpty) return null;
+    for (final t in state.curriculumTags) {
+      if (t.id == ignoreId) continue;
+      if (canonicalCompactKey(t.code) == norm) {
+        return UniqueConflict(
+          keyId: _capKeyId('tag_code__$norm'),
+          entityType: 'curriculum_tag',
+          conflictingEntityId: t.id,
+          ownerLabel: '${t.code}: ${t.name}',
+          displayValue: t.code,
+          message:
+              '${t.kind.label} code "${normalizeCatalogCode(code)}" is already assigned to "${t.name}".',
+        );
+      }
+    }
+    return null;
+  }
+
+  static UniqueConflict? checkRubricDescriptor(
+    SchoolEcsState state,
+    String code, {
+    String? ignoreId,
+  }) {
+    final norm = canonicalCompactKey(code);
+    if (norm.isEmpty) return null;
+    for (final r in state.rubricDescriptors) {
+      if (r.id == ignoreId) continue;
+      if (canonicalCompactKey(r.code) == norm) {
+        return UniqueConflict(
+          keyId: _capKeyId('rubric_code__$norm'),
+          entityType: 'rubric_descriptor',
+          conflictingEntityId: r.id,
+          ownerLabel: '${r.code}: ${r.displayHeading}',
+          displayValue: r.code,
+          message:
+              'Rubric code "${normalizeCatalogCode(code)}" is already assigned to ${r.level.shortCode} "${r.displayHeading}".',
+        );
+      }
+    }
+    return null;
+  }
+
   static UniqueConflict? checkTeacherEmail(
     SchoolEcsState state,
     String email, {
@@ -841,8 +867,7 @@ abstract final class UniquenessRegistry {
 
   static UniqueConflict? checkSchemeStrand(
     SchoolEcsState state, {
-    required String academicYear,
-    required String classroomId,
+    String classroomId = '',
     required String subjectId,
     required String code,
     String? gradeLevel,
@@ -850,21 +875,20 @@ abstract final class UniquenessRegistry {
   }) {
     final normCode = canonicalCompactKey(code);
     if (normCode.isEmpty || subjectId.trim().isEmpty) return null;
-    final targetYear = normalizeAcademicYear(academicYear);
     final targetGrade = _resolveGradeId(gradeLevel, classroomId, state.classrooms);
-    final clsPart = _safeDocPart(classroomId);
-    for (final s in state.strandsForYear(targetYear)) {
+    final gradeDisplay = (gradeLevel ?? '').trim().isNotEmpty
+        ? normalizeGradeLevel(gradeLevel!)
+        : (state.classrooms
+                    .where((c) => c.id == classroomId)
+                    .firstOrNull
+                    ?.gradeLevel ??
+                targetGrade);
+    for (final s in state.strands) {
       if (s.id == ignoreStrandId) continue;
       final sGrade = _resolveGradeId(s.gradeLevel, s.classroomId, state.classrooms);
       if (s.subjectId == subjectId &&
           sGrade == targetGrade &&
-          _safeDocPart(s.classroomId) == clsPart &&
           canonicalCompactKey(s.code) == normCode) {
-        final clsName = state.classrooms
-                .where((c) => c.id == classroomId)
-                .firstOrNull
-                ?.name ??
-            targetGrade;
         final subjCode = state.subjects
                 .where((sub) => sub.id == subjectId)
                 .firstOrNull
@@ -872,14 +896,14 @@ abstract final class UniquenessRegistry {
             subjectId;
         return UniqueConflict(
           keyId: _capKeyId(
-            'strand__${targetYear}__${targetGrade}__${clsPart}__${_safeDocPart(subjectId)}__$normCode',
+            'strand__${targetGrade}__${_safeDocPart(subjectId)}__$normCode',
           ),
           entityType: 'scheme_strand',
           conflictingEntityId: s.id,
           ownerLabel: '${s.code}: ${s.title}',
           displayValue: s.code,
           message:
-              'Strand code "${code.trim()}" already exists in $clsName · $subjCode ($targetYear) for "${s.title}".',
+              'Strand code "${code.trim()}" already exists in $gradeDisplay · $subjCode for "${s.title}".',
         );
       }
     }
@@ -888,7 +912,6 @@ abstract final class UniquenessRegistry {
 
   static UniqueConflict? checkSchemeSubstrand(
     SchoolEcsState state, {
-    required String academicYear,
     required String strandId,
     required String subjectId,
     required String code,
@@ -897,7 +920,6 @@ abstract final class UniquenessRegistry {
   }) {
     final normCode = canonicalCompactKey(code);
     if (normCode.isEmpty || subjectId.trim().isEmpty) return null;
-    final targetYear = normalizeAcademicYear(academicYear);
     final parentStrand =
         state.strands.where((s) => s.id == strandId).firstOrNull;
     final classroomId = parentStrand?.classroomId ?? '';
@@ -906,11 +928,15 @@ abstract final class UniquenessRegistry {
       classroomId,
       state.classrooms,
     );
-    final clsOrStrandPart = classroomId.trim().isNotEmpty
-        ? _safeDocPart(classroomId)
-        : _safeDocPart(strandId);
+    final resolvedGradeDisplay =
+        (gradeLevel ?? '').trim().isNotEmpty
+            ? normalizeGradeLevel(gradeLevel!)
+            : (parentStrand?.resolvedGradeLevel(state.classrooms) ?? '');
+    final gradeDisplay = resolvedGradeDisplay.isNotEmpty
+        ? resolvedGradeDisplay
+        : targetGrade;
     final strandById = {for (final st in state.strands) st.id: st};
-    for (final sub in state.substrandsForYear(targetYear)) {
+    for (final sub in state.substrands) {
       if (sub.id == ignoreSubstrandId) continue;
       final subParent = strandById[sub.strandId];
       final subCls = subParent?.classroomId ?? '';
@@ -919,27 +945,19 @@ abstract final class UniquenessRegistry {
         subCls,
         state.classrooms,
       );
-      final subScopePart =
-          subCls.trim().isNotEmpty ? _safeDocPart(subCls) : _safeDocPart(sub.strandId);
       if (sub.subjectId == subjectId &&
           subGrade == targetGrade &&
-          subScopePart == clsOrStrandPart &&
           canonicalCompactKey(sub.code) == normCode) {
-        final clsName = state.classrooms
-                .where((c) => c.id == classroomId)
-                .firstOrNull
-                ?.name ??
-            targetGrade;
         return UniqueConflict(
           keyId: _capKeyId(
-            'substrand__${targetYear}__${targetGrade}__${clsOrStrandPart}__${_safeDocPart(subjectId)}__$normCode',
+            'substrand__${targetGrade}__${_safeDocPart(subjectId)}__$normCode',
           ),
           entityType: 'scheme_substrand',
           conflictingEntityId: sub.id,
           ownerLabel: '${sub.code}: ${sub.title}',
           displayValue: sub.code,
           message:
-              'Substrand code "${code.trim()}" already exists in $clsName ($targetYear) as "${sub.title}".',
+              'Substrand code "${code.trim()}" already exists in $gradeDisplay as "${sub.title}".',
         );
       }
     }
@@ -1001,8 +1019,7 @@ abstract final class UniquenessRegistry {
     return null;
   }
 
-  /// Audits the entire loaded workspace and generates expected lock specs +
-  /// any legacy duplicate groups for Admin cleanup.
+  /// Audits the entire loaded workspace locally for duplicate identifiers.
   static SchoolIntegrityReport auditWorkspace(SchoolEcsState state) {
     final specsByKey = <String, List<UniqueKeyLockSpec>>{};
     var checked = 0;
@@ -1049,6 +1066,12 @@ abstract final class UniquenessRegistry {
     for (final m in state.assessmentMethods) {
       collect(assessmentMethodSpec(m));
     }
+    for (final t in state.curriculumTags) {
+      collect(curriculumTagSpec(t));
+    }
+    for (final r in state.rubricDescriptors) {
+      collect(rubricDescriptorSpec(r));
+    }
     for (final t in state.teachers) {
       collect(teacherEmailSpec(t));
     }
@@ -1090,12 +1113,9 @@ abstract final class UniquenessRegistry {
       collect(dynamicFieldSpec(df));
     }
 
-    final expected = <UniqueKeyLockSpec>[];
     final duplicates = <IntegrityDuplicateGroup>[];
     specsByKey.forEach((keyId, items) {
-      // Keep the first non-archived (or first overall) as canonical lock owner.
       items.sort((a, b) => (a.archived ? 1 : 0).compareTo(b.archived ? 1 : 0));
-      expected.add(items.first);
       if (items.length > 1) {
         duplicates.add(
           IntegrityDuplicateGroup(
@@ -1116,7 +1136,6 @@ abstract final class UniquenessRegistry {
     });
 
     return SchoolIntegrityReport(
-      expectedLocks: expected,
       duplicateGroups: duplicates,
       checkedRecordsCount: checked,
     );

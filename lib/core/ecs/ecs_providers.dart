@@ -25,6 +25,12 @@ final schoolEcsProvider =
 /// Selected child ID for multi-child guardians in the Parent Portal.
 final selectedParentLearnerIdProvider = StateProvider<String?>((ref) => null);
 
+/// Optional requested tab index when navigating to /setup (e.g. 3=Teachers, 4=Learners).
+final schoolSetupRequestedTabProvider = StateProvider<int?>((ref) => null);
+
+/// Optional classroom filter pre-applied when opening Learners Directory.
+final learnersFilterClassroomProvider = StateProvider<String?>((ref) => null);
+
 final substrandCoverageProvider =
     Provider<List<SubstrandCoverageReport>>((ref) {
   final ecsState = ref.watch(schoolEcsProvider);
