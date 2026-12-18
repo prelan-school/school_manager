@@ -8,182 +8,15 @@ import '../core/ecs/academic_year.dart';
 import '../core/ecs/ecs_providers.dart';
 import '../core/i18n/i18n.dart';
 import '../core/ecs/school_entity.dart';
-import '../core/ecs/teacher_scope.dart';
 import '../core/widgets/action_feedback.dart';
-import '../core/widgets/blocking_lottie_overlay.dart';
-import '../core/widgets/user_guide_dialog.dart';
+import '../core/widgets/deferred_route_view.dart';
+import '../core/widgets/user_guide_dialog.dart' deferred as user_guide_dialog;
 import '../features/auth/data/firebase_auth_repository.dart';
 import '../features/auth/domain/auth_user.dart';
 import 'app_theme.dart';
+import 'portal_nav_models.dart';
+import 'portal_shell_dialogs.dart' deferred as shell_dialogs;
 import 'router.dart';
-
-class _MenuItem {
-  _MenuItem(this.title, this.onSelected);
-
-  final String title;
-  final VoidCallback onSelected;
-}
-
-enum _NavGroup {
-  today('Daily Operations'),
-  learners('Learner Progress'),
-  planning('Curriculum & Lessons'),
-  admin('Administration & Mapping');
-
-  const _NavGroup(this.label);
-  final String label;
-}
-
-class _NavItem {
-  const _NavItem({
-    required this.path,
-    required this.label,
-    required this.icon,
-    required this.group,
-    required this.roles,
-    this.subtitle,
-    this.parentLabel,
-    this.parentPath,
-  });
-
-  final String path;
-  final String label;
-  final String? subtitle;
-  final String? parentLabel;
-
-  /// When set, this item is shown indented beneath the item with that path.
-  final String? parentPath;
-  final IconData icon;
-  final _NavGroup group;
-  final List<PortalRole> roles;
-
-  String labelFor(PortalRole role) =>
-      role == PortalRole.parent && parentLabel != null ? parentLabel! : label;
-}
-
-const _navItems = [
-  // ── DAILY OPERATIONS ───────────────────────────────────
-  _NavItem(
-    path: '/',
-    label: 'Home & Calendar',
-    subtitle: 'Daily overview and school events',
-    parentLabel: 'School Events & Calendar',
-    icon: Icons.home_outlined,
-    group: _NavGroup.today,
-    roles: [PortalRole.admin, PortalRole.teacher, PortalRole.parent],
-  ),
-  _NavItem(
-    path: '/timetable',
-    label: 'Timetable & Days',
-    subtitle: 'Class schedules and day mapping',
-    icon: Icons.schedule_outlined,
-    group: _NavGroup.today,
-    roles: [PortalRole.admin, PortalRole.teacher],
-  ),
-  _NavItem(
-    path: '/register',
-    label: 'Class Register',
-    subtitle: 'Daily attendance roll call',
-    icon: Icons.fact_check_outlined,
-    group: _NavGroup.today,
-    roles: [PortalRole.admin, PortalRole.teacher],
-  ),
-  // ── LEARNER PROGRESS ───────────────────────────────────
-  _NavItem(
-    path: '/learners',
-    label: 'Learners Directory',
-    subtitle: 'Profiles, growth, and records',
-    parentLabel: "My Child's Details",
-    icon: Icons.people_outline,
-    group: _NavGroup.learners,
-    roles: [PortalRole.admin, PortalRole.teacher, PortalRole.parent],
-  ),
-  _NavItem(
-    path: '/diary',
-    label: 'School Diary',
-    subtitle: 'Teacher notes and guardian sign-offs',
-    icon: Icons.book_outlined,
-    group: _NavGroup.learners,
-    roles: [PortalRole.admin, PortalRole.teacher],
-  ),
-  _NavItem(
-    path: '/assessments',
-    label: 'Assessment Books',
-    subtitle: 'Competency mastery and rubrics',
-    icon: Icons.grading_outlined,
-    group: _NavGroup.learners,
-    roles: [PortalRole.admin, PortalRole.teacher],
-  ),
-  // ── CURRICULUM & LESSONS ───────────────────────────────
-  _NavItem(
-    path: '/schemes',
-    label: 'Schemes of Work',
-    subtitle: 'Strands, substrands, and outcomes',
-    icon: Icons.account_tree_outlined,
-    group: _NavGroup.planning,
-    roles: [PortalRole.admin, PortalRole.teacher],
-  ),
-  _NavItem(
-    path: '/lessons',
-    label: 'Lesson Plans',
-    subtitle: 'Curriculum lesson registry and delivery',
-    icon: Icons.edit_calendar_outlined,
-    group: _NavGroup.planning,
-    roles: [PortalRole.admin, PortalRole.teacher],
-  ),
-  // ── ADMINISTRATION & MAPPING ───────────────────────────
-  _NavItem(
-    path: '/coverage',
-    label: 'Coverage & Attribution',
-    subtitle: 'Pacing, staff load, and audit log',
-    icon: Icons.analytics_outlined,
-    group: _NavGroup.admin,
-    roles: [PortalRole.admin],
-  ),
-  _NavItem(
-    path: '/classrooms',
-    label: 'Classrooms & Teachers',
-    subtitle: 'Stream drill-down and homerooms',
-    icon: Icons.class_outlined,
-    group: _NavGroup.admin,
-    roles: [PortalRole.admin],
-  ),
-  _NavItem(
-    path: '/parents',
-    label: 'Families & Bus Zones',
-    subtitle: 'Guardian links and pickup routes',
-    icon: Icons.family_restroom_outlined,
-    group: _NavGroup.admin,
-    roles: [PortalRole.admin],
-  ),
-  _NavItem(
-    path: '/setup',
-    label: 'School Setup',
-    subtitle: 'Subjects, classes, staff, and archives',
-    icon: Icons.handyman_outlined,
-    group: _NavGroup.admin,
-    roles: [PortalRole.admin],
-  ),
-  // School Setup sub-items
-  _NavItem(
-    path: '/users',
-    label: 'Staff & Guardian Access',
-    subtitle: 'Accounts, roles, and child linking',
-    icon: Icons.manage_accounts_outlined,
-    group: _NavGroup.admin,
-    parentPath: '/setup',
-    roles: [PortalRole.admin],
-  ),
-  _NavItem(
-    path: '/schema',
-    label: 'Custom Fields & Layout',
-    subtitle: 'Extra fields and profile sections',
-    icon: Icons.tune_outlined,
-    group: _NavGroup.admin,
-    parentPath: '/setup',
-    roles: [PortalRole.admin],
-  ),
-];
 
 class PortalShell extends ConsumerStatefulWidget {
   const PortalShell({
@@ -209,24 +42,24 @@ class _PortalShellState extends ConsumerState<PortalShell> {
 
   bool isFullScreen = false;
 
-  bool _isSelected(_NavItem item) {
+  bool _isSelected(PortalNavItem item) {
     return item.path == '/'
         ? widget.currentPath == '/'
         : widget.currentPath.startsWith(item.path);
   }
 
-  bool _isExpanded(_NavItem parent, List<_NavItem> kids) =>
+  bool _isExpanded(PortalNavItem parent, List<PortalNavItem> kids) =>
       _expandedParents.contains(parent.path) || kids.any(_isSelected);
 
   /// Group items in display order, with sub-items directly under their parent
   /// (hidden while the parent is collapsed, except in the icon-only rail).
-  List<_NavItem> _orderedGroupItems(
-    List<_NavItem> items,
-    _NavGroup grp,
+  List<PortalNavItem> _orderedGroupItems(
+    List<PortalNavItem> items,
+    PortalNavGroup grp,
     bool collapsed,
   ) {
     final inGroup = items.where((i) => i.group == grp).toList();
-    final result = <_NavItem>[];
+    final result = <PortalNavItem>[];
     for (final top in inGroup.where((i) => i.parentPath == null)) {
       result.add(top);
       final kids = inGroup.where((i) => i.parentPath == top.path).toList();
@@ -279,7 +112,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     final isDark = themeMode == ThemeMode.dark;
 
     final role = user?.role ?? PortalRole.admin;
-    final items = _navItems.where((i) => i.roles.contains(role)).toList();
+    final items = kPortalNavItems.where((i) => i.roles.contains(role)).toList();
     final selectedIdx = items.indexWhere(_isSelected);
     final activeItem = selectedIdx >= 0 ? items[selectedIdx] : items.first;
 
@@ -318,9 +151,29 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     return CallbackShortcuts(
       bindings: {
         SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
-            _showQuickJumpDialog(context),
+            runDeferredAction(
+              context,
+              moduleKey: 'portal_shell_dialogs',
+              loadLibrary: shell_dialogs.loadLibrary,
+              action: (ctx) => shell_dialogs.showPortalQuickJumpDialog(
+                ctx,
+                ref,
+                currentPath: widget.currentPath,
+                tr: _tr,
+              ),
+            ),
         SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
-            _showQuickJumpDialog(context),
+            runDeferredAction(
+              context,
+              moduleKey: 'portal_shell_dialogs',
+              loadLibrary: shell_dialogs.loadLibrary,
+              action: (ctx) => shell_dialogs.showPortalQuickJumpDialog(
+                ctx,
+                ref,
+                currentPath: widget.currentPath,
+                tr: _tr,
+              ),
+            ),
       },
       child: Scaffold(
         key: _scaffoldKey,
@@ -433,7 +286,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     required AuthUser? user,
     required PortalRole role,
     required SchoolEcsState ecsState,
-    required _NavItem activeItem,
+    required PortalNavItem activeItem,
     required bool showPersistentSidebar,
     required bool isSm,
     required bool isDark,
@@ -571,7 +424,17 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 message: 'Quick Jump (Ctrl+K)',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(9999),
-                  onTap: () => _showQuickJumpDialog(context),
+                  onTap: () => runDeferredAction(
+                    context,
+                    moduleKey: 'portal_shell_dialogs',
+                    loadLibrary: shell_dialogs.loadLibrary,
+                    action: (ctx) => shell_dialogs.showPortalQuickJumpDialog(
+                      ctx,
+                      ref,
+                      currentPath: widget.currentPath,
+                      tr: _tr,
+                    ),
+                  ),
                   child: Container(
                     height: 38,
                     padding: EdgeInsets.symmetric(horizontal: isSm ? 14 : 10),
@@ -626,7 +489,13 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 message: 'Curriculum & User Guide (Web & PDF)',
                 child: isSm
                     ? OutlinedButton.icon(
-                        onPressed: () => showScholaUserGuideDialog(context),
+                        onPressed: () => runDeferredAction(
+                          context,
+                          moduleKey: 'user_guide_dialog',
+                          loadLibrary: user_guide_dialog.loadLibrary,
+                          action: (ctx) =>
+                              user_guide_dialog.showScholaUserGuideDialog(ctx),
+                        ),
                         style: OutlinedButton.styleFrom(
                           visualDensity: VisualDensity.compact,
                           padding: const EdgeInsets.symmetric(
@@ -651,7 +520,13 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     : IconButton(
                         tooltip: 'Curriculum & User Guide (Web & PDF)',
                         visualDensity: VisualDensity.compact,
-                        onPressed: () => showScholaUserGuideDialog(context),
+                        onPressed: () => runDeferredAction(
+                          context,
+                          moduleKey: 'user_guide_dialog',
+                          loadLibrary: user_guide_dialog.loadLibrary,
+                          action: (ctx) =>
+                              user_guide_dialog.showScholaUserGuideDialog(ctx),
+                        ),
                         icon: Icon(
                           Icons.menu_book_outlined,
                           size: 19,
@@ -660,7 +535,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       ),
               ),
 
-              PopupMenuButton<_MenuItem>(
+              PopupMenuButton<PortalMenuItem>(
                 tooltip: 'Settings and Account',
                 color: p.surface,
                 elevation: 4,
@@ -677,11 +552,17 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   value.onSelected();
                 },
                 itemBuilder: (context) {
-                  return <PopupMenuEntry<_MenuItem>>[
-                    PopupMenuItem<_MenuItem>(
-                      value: _MenuItem(
+                  return <PopupMenuEntry<PortalMenuItem>>[
+                    PopupMenuItem<PortalMenuItem>(
+                      value: PortalMenuItem(
                         'User Guide (Web & PDF)',
-                        () => showScholaUserGuideDialog(context),
+                        () => runDeferredAction(
+                          context,
+                          moduleKey: 'user_guide_dialog',
+                          loadLibrary: user_guide_dialog.loadLibrary,
+                          action: (ctx) =>
+                              user_guide_dialog.showScholaUserGuideDialog(ctx),
+                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.max,
@@ -705,7 +586,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     ),
                     PopupMenuDivider(),
                     PopupMenuItem(
-                      value: _MenuItem(
+                      value: PortalMenuItem(
                         isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
                         () {
                           final nextDark = !isDark;
@@ -745,10 +626,16 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       ),
                     ),
                     PopupMenuDivider(),
-                    PopupMenuItem<_MenuItem>(
+                    PopupMenuItem<PortalMenuItem>(
                       value: firebaseReady && user != null && !user.isDemoMode
-                          ? _MenuItem('Update Password', () {
-                              _showChangePasswordDialog(context);
+                          ? PortalMenuItem('Update Password', () {
+                              runDeferredAction(
+                                context,
+                                moduleKey: 'portal_shell_dialogs',
+                                loadLibrary: shell_dialogs.loadLibrary,
+                                action: (ctx) => shell_dialogs
+                                    .showPortalChangePasswordDialog(ctx, ref),
+                              );
                             })
                           : null,
                       child: Row(
@@ -772,8 +659,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       ),
                     ),
                     PopupMenuDivider(),
-                    PopupMenuItem<_MenuItem>(
-                      value: _MenuItem(
+                    PopupMenuItem<PortalMenuItem>(
+                      value: PortalMenuItem(
                         user != null ? _tr('Sign Out') : 'Sign In',
                         () async {
                           if (user != null) {
@@ -1059,7 +946,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     required ScholaPalette p,
     required AuthUser? user,
     required PortalRole role,
-    required List<_NavItem> items,
+    required List<PortalNavItem> items,
     required List<LearnerEntity> parentChildren,
     required String? activeChildId,
     required bool collapsed,
@@ -1240,7 +1127,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               vertical: 10,
             ),
             children: [
-              for (final grp in _NavGroup.values)
+              for (final grp in PortalNavGroup.values)
                 if (items.any((i) => i.group == grp)) ...[
                   if (!collapsed)
                     Padding(
@@ -1654,7 +1541,16 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       ),
                     ),
                     FilledButton(
-                      onPressed: () => _showChangePasswordDialog(context),
+                      onPressed: () => runDeferredAction(
+                        context,
+                        moduleKey: 'portal_shell_dialogs',
+                        loadLibrary: shell_dialogs.loadLibrary,
+                        action: (ctx) =>
+                            shell_dialogs.showPortalChangePasswordDialog(
+                              ctx,
+                              ref,
+                            ),
+                      ),
                       child: Text(
                         'Set Own Password',
                         style: TextStyle(fontSize: 11.5),
@@ -1668,134 +1564,6 @@ class _PortalShellState extends ConsumerState<PortalShell> {
         ),
       ),
     );
-  }
-
-  Future<void> _showChangePasswordDialog(BuildContext context) async {
-    final newPassCtrl = TextEditingController();
-    final confirmCtrl = TextEditingController();
-    var obscure = true;
-    var saving = false;
-    String? error;
-
-    await showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final p = ctx.schola;
-          return AlertDialog(
-            title: Text('Update Account Password'),
-            content: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: 420),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Set your own password right here without waiting for an email link.',
-                    style: TextStyle(fontSize: 12, color: p.textSecondary),
-                  ),
-                  SizedBox(height: 12),
-                  TextField(
-                    controller: newPassCtrl,
-                    obscureText: obscure,
-                    decoration: InputDecoration(
-                      labelText: 'New Password *',
-                      hintText: 'At least 6 characters',
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          obscure
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                          size: 18,
-                        ),
-                        onPressed: () =>
-                            setModalState(() => obscure = !obscure),
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: 12),
-                  TextField(
-                    controller: confirmCtrl,
-                    obscureText: obscure,
-                    decoration: InputDecoration(
-                      labelText: 'Confirm New Password *',
-                    ),
-                  ),
-                  if (error != null) ...[
-                    SizedBox(height: 8),
-                    Text(
-                      error!,
-                      style: TextStyle(fontSize: 12, color: p.danger),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: saving ? null : () => Navigator.of(dialogCtx).pop(),
-                child: Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        final nextPass = newPassCtrl.text.trim();
-                        if (nextPass.length < 6) {
-                          setModalState(
-                            () => error =
-                                'Password must be at least 6 characters.',
-                          );
-                          return;
-                        }
-                        if (newPassCtrl.text != confirmCtrl.text) {
-                          setModalState(
-                            () => error = 'Passwords do not match.',
-                          );
-                          return;
-                        }
-                        setModalState(() {
-                          saving = true;
-                          error = null;
-                        });
-                        try {
-                          await UiBlockingController.instance.run(
-                            () => FirebaseAuthRepository(
-                              ref.read(activeFirebaseAuthProvider),
-                              ref.read(activeFirestoreProvider),
-                            ).changeCurrentUserPassword(nextPass),
-                            message: 'Updating password...',
-                          );
-                          ref.invalidate(currentUserProvider);
-                          if (dialogCtx.mounted) {
-                            Navigator.of(dialogCtx).pop();
-                          }
-                          if (context.mounted) {
-                            showActionSnackBar(
-                              context,
-                              kind: ActionFeedbackKind.success,
-                              message: 'Your new password has been saved.',
-                            );
-                          }
-                        } catch (e) {
-                          final msg = e.toString();
-                          setModalState(() {
-                            saving = false;
-                            error = msg.contains('requires-recent-login')
-                                ? 'For security, sign out and sign back in with your current password first, then update it.'
-                                : msg;
-                          });
-                        }
-                      },
-                child: Text(saving ? 'Saving...' : 'Save New Password'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    newPassCtrl.dispose();
-    confirmCtrl.dispose();
   }
 
   Widget _buildVerificationBanner({
@@ -1926,7 +1694,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
   Widget _buildBottomNav(
     BuildContext context,
     PortalRole role,
-    List<_NavItem> items,
+    List<PortalNavItem> items,
   ) {
     final p = context.schola;
     final isDark = p.isDark;
@@ -1982,7 +1750,19 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       if (target != null) {
                         PortalNavigator.go(context, target);
                       } else {
-                        _showGroupedMenuSheet(context, role, items);
+                        runDeferredAction(
+                          context,
+                          moduleKey: 'portal_shell_dialogs',
+                          loadLibrary: shell_dialogs.loadLibrary,
+                          action: (ctx) =>
+                              shell_dialogs.showPortalGroupedMenuSheet(
+                                ctx,
+                                role,
+                                items,
+                                isSelected: _isSelected,
+                                tr: _tr,
+                              ),
+                        );
                       }
                     },
                     child: AnimatedContainer(
@@ -2034,516 +1814,4 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     );
   }
 
-  void _showGroupedMenuSheet(
-    BuildContext context,
-    PortalRole role,
-    List<_NavItem> items,
-  ) {
-    final p = context.schola;
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: p.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (sheetCtx) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.82,
-          ),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 14, 16, 20),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Portal Directory',
-                            style: TextStyle(
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.w700,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          Text(
-                            'Jump directly to any workspace or mapping tool.',
-                            style: TextStyle(fontSize: 12, color: p.textMuted),
-                          ),
-                        ],
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.close,
-                          size: 20,
-                          color: p.textSecondary,
-                        ),
-                        onPressed: () => Navigator.pop(sheetCtx),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 6),
-                  for (final grp in _NavGroup.values) ...[
-                    if (items.any((i) => i.group == grp)) ...[
-                      Padding(
-                        padding: EdgeInsets.only(top: 14, bottom: 8),
-                        child: Text(
-                          grp.label.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.7,
-                            color: p.textMuted,
-                          ),
-                        ),
-                      ),
-                      LayoutBuilder(
-                        builder: (ctx, constraints) {
-                          final twoCols = constraints.maxWidth >= 460;
-                          final tileWidth = twoCols
-                              ? (constraints.maxWidth - 8) / 2
-                              : constraints.maxWidth;
-                          return Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: items.where((i) => i.group == grp).map((
-                              item,
-                            ) {
-                              final isSelected = _isSelected(item);
-                              return SizedBox(
-                                width: tileWidth,
-                                child: Material(
-                                  color: isSelected
-                                      ? p.primarySoftBg
-                                      : p.surfaceSubtle,
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(10),
-                                    onTap: () {
-                                      Navigator.pop(sheetCtx);
-                                      PortalNavigator.go(context, item.path);
-                                    },
-                                    child: Container(
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 10,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(
-                                          color: isSelected
-                                              ? p.primarySoftBorder
-                                              : p.border,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Container(
-                                            width: 32,
-                                            height: 32,
-                                            decoration: BoxDecoration(
-                                              color: isSelected
-                                                  ? p.surface
-                                                  : p.surfaceMuted,
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                              border: Border.all(
-                                                color: p.border,
-                                              ),
-                                            ),
-                                            child: Icon(
-                                              item.icon,
-                                              size: 16,
-                                              color: isSelected
-                                                  ? p.primary
-                                                  : p.textSecondary,
-                                            ),
-                                          ),
-                                          SizedBox(width: 10),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  _tr(item.labelFor(role)),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize: 12.5,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: isSelected
-                                                        ? p.primary
-                                                        : p.textPrimary,
-                                                  ),
-                                                ),
-                                                if (item.subtitle != null)
-                                                  Text(
-                                                    item.subtitle!,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                      fontSize: 11,
-                                                      color: p.textMuted,
-                                                    ),
-                                                  ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          );
-                        },
-                      ),
-                    ],
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _showQuickJumpDialog(BuildContext context) {
-    final user = ref.read(currentUserProvider).value;
-    final role = user?.role ?? PortalRole.admin;
-    final searchCtrl = TextEditingController();
-    final items = _navItems.where((i) => i.roles.contains(role)).toList();
-    Timer? debounce;
-    var query = '';
-    var dialogOpen = true;
-
-    if (role != PortalRole.parent &&
-        !ref.read(schoolEcsProvider).isScopeLoaded('learners:ALL')) {
-      unawaited(ref.read(schoolEcsProvider.notifier).ensureLearnersLoaded());
-    }
-
-    showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => Consumer(
-        builder: (consumerCtx, modalRef, _) {
-          final ecsState = modalRef.watch(schoolEcsProvider);
-          return StatefulBuilder(
-            builder: (ctx, setDialogState) {
-              final p = ctx.schola;
-              final classNameById = {
-                for (final c in ecsState.classrooms) c.id: c.name,
-              };
-              final matchingPages = items
-                  .where(
-                    (i) =>
-                        query.isEmpty ||
-                        i.labelFor(role).toLowerCase().contains(query) ||
-                        (i.subtitle?.toLowerCase().contains(query) ?? false) ||
-                        i.group.label.toLowerCase().contains(query),
-                  )
-                  .take(6)
-                  .toList();
-
-              final scope = TeacherScope.resolve(ecsState, role: role, user: user);
-              final searchableLearners = [
-                ...ecsState.activeLearners,
-                ...ecsState.graduatedLearners.map((g) => g.learner),
-                ...ecsState.transferredLearners.map((t) => t.learner),
-              ];
-              final matchingLearners = searchableLearners
-                  .where((l) {
-                    if (role == PortalRole.parent) {
-                      return user?.linkedLearnerIds.contains(l.id) ?? false;
-                    }
-                    if (role == PortalRole.teacher) {
-                      return scope.canViewLearner(l);
-                    }
-                    return true;
-                  })
-                  .where((l) {
-                    if (query.isEmpty) return true;
-                    final streamName =
-                        (classNameById[l.classroomId] ?? '').toLowerCase();
-                    return l.name.toLowerCase().contains(query) ||
-                        l.admissionNo.toLowerCase().contains(query) ||
-                        streamName.contains(query);
-                  })
-                  .take(6)
-                  .toList();
-
-              final matchingClassrooms = (role == PortalRole.admin)
-                  ? ecsState.classrooms
-                        .where(
-                          (c) =>
-                              query.isEmpty ||
-                              c.name.toLowerCase().contains(query) ||
-                              c.roomCode.toLowerCase().contains(query),
-                        )
-                        .take(4)
-                        .toList()
-                  : <ClassroomEntity>[];
-
-              return AlertDialog(
-                title: Row(
-                  children: [
-                    Icon(Icons.bolt, color: p.primary, size: 20),
-                    SizedBox(width: 8),
-                    Text('Quick Jump', style: TextStyle(fontSize: 16)),
-                  ],
-                ),
-                content: SizedBox(
-                  width: 460,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TextField(
-                        controller: searchCtrl,
-                        autofocus: true,
-                        decoration: InputDecoration(
-                          hintText: 'Search pages, learner ID/name, or stream...',
-                          prefixIcon: Icon(Icons.search, size: 18),
-                          suffixIcon: searchCtrl.text.isNotEmpty
-                              ? IconButton(
-                                  tooltip: 'Clear search',
-                                  icon: Icon(Icons.close, size: 16),
-                                  onPressed: () {
-                                    debounce?.cancel();
-                                    searchCtrl.clear();
-                                    setDialogState(() => query = '');
-                                  },
-                                )
-                              : null,
-                        ),
-                        onChanged: (value) {
-                          debounce?.cancel();
-                          final trimmed = value.trim().toLowerCase();
-                          if (trimmed.isEmpty) {
-                            setDialogState(() => query = '');
-                            return;
-                          }
-                          debounce = Timer(
-                            const Duration(milliseconds: 280),
-                            () {
-                              if (!dialogOpen) return;
-                              setDialogState(() => query = trimmed);
-                            },
-                          );
-                        },
-                      ),
-                      SizedBox(height: 12),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxHeight: 340),
-                        child: SingleChildScrollView(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (matchingPages.isNotEmpty) ...[
-                                Text(
-                                  'SECTIONS',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.6,
-                                    color: p.textMuted,
-                                  ),
-                                ),
-                                SizedBox(height: 4),
-                                ...matchingPages.map(
-                                  (item) => ListTile(
-                                    dense: true,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    contentPadding: EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    leading: Icon(
-                                      item.icon,
-                                      size: 18,
-                                      color: p.primary,
-                                    ),
-                                    title: Text(
-                                      item.labelFor(role),
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.textPrimary,
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      item.subtitle != null
-                                          ? '${item.group.label} · ${item.subtitle}'
-                                          : item.group.label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: p.textMuted,
-                                      ),
-                                    ),
-                                    onTap: () {
-                                      Navigator.pop(ctx);
-                                      PortalNavigator.go(context, item.path);
-                                    },
-                                  ),
-                                ),
-                                Divider(height: 16, color: p.divider),
-                              ],
-                              if (matchingLearners.isNotEmpty) ...[
-                                Text(
-                                  'LEARNERS',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.6,
-                                    color: p.textMuted,
-                                  ),
-                                ),
-                                SizedBox(height: 4),
-                                ...matchingLearners.map((l) {
-                                  final stream =
-                                      classNameById[l.classroomId] ?? '';
-                                  return ListTile(
-                                    dense: true,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    contentPadding: EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    leading: Icon(
-                                      Icons.person_outline,
-                                      size: 18,
-                                      color: p.textSecondary,
-                                    ),
-                                    title: Text(
-                                      l.name,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.textPrimary,
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      l.isExited
-                                          ? '${l.admissionNo} · ${l.enrollmentStatus}'
-                                          : (stream.isNotEmpty
-                                                ? '${l.admissionNo} · $stream'
-                                                : l.admissionNo),
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: p.textMuted,
-                                      ),
-                                    ),
-                                    onTap: () {
-                                      Navigator.pop(ctx);
-                                      PortalNavigator.go(
-                                        context,
-                                        '/learners/${l.id}',
-                                      );
-                                    },
-                                  );
-                                }),
-                              ],
-                              if (matchingClassrooms.isNotEmpty) ...[
-                                Divider(height: 16, color: p.divider),
-                                Text(
-                                  'CLASSROOMS',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.6,
-                                    color: p.textMuted,
-                                  ),
-                                ),
-                                SizedBox(height: 4),
-                                ...matchingClassrooms.map(
-                                  (c) => ListTile(
-                                    dense: true,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    contentPadding: EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    leading: Icon(
-                                      Icons.class_outlined,
-                                      size: 18,
-                                      color: p.textSecondary,
-                                    ),
-                                    title: Text(
-                                      c.name,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.textPrimary,
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      'Room ${c.roomCode}',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: p.textMuted,
-                                      ),
-                                    ),
-                                    onTap: () {
-                                      Navigator.pop(ctx);
-                                      PortalNavigator.go(
-                                        context,
-                                        '/classrooms/${c.id}',
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ],
-                              if (matchingPages.isEmpty &&
-                                  matchingLearners.isEmpty &&
-                                  matchingClassrooms.isEmpty)
-                                Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 16),
-                                  child: Text(
-                                    'No modules, learners, or classrooms match "$query".',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: p.textMuted,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: Text('Close'),
-                  ),
-                ],
-              );
-            },
-          );
-        },
-      ),
-    ).whenComplete(() {
-      dialogOpen = false;
-      debounce?.cancel();
-      searchCtrl.dispose();
-    });
-  }
 }

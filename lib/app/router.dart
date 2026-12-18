@@ -2,23 +2,37 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../core/ecs/school_entity.dart';
-import '../features/admin_dashboard/presentation/admin_coverage_page.dart';
-import '../features/admin_dashboard/presentation/admin_parents_page.dart';
-import '../features/admin_dashboard/presentation/classroom_analytics_page.dart';
-import '../features/assessment_books/presentation/assessment_books_page.dart';
+import '../core/widgets/deferred_route_view.dart';
+import '../features/admin_dashboard/presentation/admin_coverage_page.dart'
+    deferred as admin_coverage_page;
+import '../features/admin_dashboard/presentation/admin_parents_page.dart'
+    deferred as admin_parents_page;
+import '../features/admin_dashboard/presentation/classroom_analytics_page.dart'
+    deferred as classroom_analytics_page;
+import '../features/assessment_books/presentation/assessment_books_page.dart'
+    deferred as assessment_books_page;
 import '../features/auth/data/firebase_auth_repository.dart';
 import '../features/auth/domain/auth_user.dart';
 import '../features/auth/presentation/login_page.dart';
-import '../features/class_register/presentation/class_register_page.dart';
+import '../features/class_register/presentation/class_register_page.dart'
+    deferred as class_register_page;
 import '../features/home/presentation/home_dashboard_page.dart';
-import '../features/learners/presentation/learner_profile_page.dart';
-import '../features/learners/presentation/learners_directory_page.dart';
-import '../features/lesson_plans/presentation/lesson_plans_page.dart';
-import '../features/schema_studio/presentation/schema_studio_page.dart';
-import '../features/schemes/presentation/schemes_page.dart';
-import '../features/school_diary/presentation/school_diary_page.dart';
-import '../features/setup/presentation/school_setup_page.dart';
-import '../features/timetable/presentation/timetable_page.dart';
+import '../features/learners/presentation/learner_profile_page.dart'
+    deferred as learner_profile_page;
+import '../features/learners/presentation/learners_directory_page.dart'
+    deferred as learners_directory_page;
+import '../features/lesson_plans/presentation/lesson_plans_page.dart'
+    deferred as lesson_plans_page;
+import '../features/schema_studio/presentation/schema_studio_page.dart'
+    deferred as schema_studio_page;
+import '../features/schemes/presentation/schemes_page.dart'
+    deferred as schemes_page;
+import '../features/school_diary/presentation/school_diary_page.dart'
+    deferred as school_diary_page;
+import '../features/setup/presentation/school_setup_page.dart'
+    deferred as school_setup_page;
+import '../features/timetable/presentation/timetable_page.dart'
+    deferred as timetable_page;
 import 'portal_shell.dart';
 
 String normalizePortalPath(String rawPath) {
@@ -175,55 +189,117 @@ class PortalRouterDelegate extends RouterDelegate<String>
       return const HomeDashboardPage();
     }
     if (path == '/learners') {
-      return const LearnersDirectoryPage();
+      return DeferredRouteView(
+        moduleKey: 'learners_directory',
+        loadLibrary: learners_directory_page.loadLibrary,
+        builder: (_) => learners_directory_page.LearnersDirectoryPage(),
+      );
     }
     if (path.startsWith('/learners/')) {
       final learnerId = path.substring('/learners/'.length);
-      return LearnerProfilePage(
-        learnerId: learnerId.isEmpty ? 'lrn_01' : learnerId,
+      return DeferredRouteView(
+        moduleKey: 'learner_profile',
+        loadLibrary: learner_profile_page.loadLibrary,
+        builder: (_) => learner_profile_page.LearnerProfilePage(
+          learnerId: learnerId.isEmpty ? 'lrn_01' : learnerId,
+        ),
       );
     }
     if (path == '/diary') {
-      return const SchoolDiaryPage();
+      return DeferredRouteView(
+        moduleKey: 'school_diary',
+        loadLibrary: school_diary_page.loadLibrary,
+        builder: (_) => school_diary_page.SchoolDiaryPage(),
+      );
     }
     if (path == '/schemes') {
-      return const SchemesPage();
+      return DeferredRouteView(
+        moduleKey: 'schemes',
+        loadLibrary: schemes_page.loadLibrary,
+        builder: (_) => schemes_page.SchemesPage(),
+      );
     }
     if (path == '/assessments') {
-      return const AssessmentBooksPage();
+      return DeferredRouteView(
+        moduleKey: 'assessment_books',
+        loadLibrary: assessment_books_page.loadLibrary,
+        builder: (_) => assessment_books_page.AssessmentBooksPage(),
+      );
     }
     if (path == '/lessons') {
-      return const LessonPlansPage();
+      return DeferredRouteView(
+        moduleKey: 'lesson_plans',
+        loadLibrary: lesson_plans_page.loadLibrary,
+        builder: (_) => lesson_plans_page.LessonPlansPage(),
+      );
     }
     if (path == '/timetable') {
-      return const TimetablePage();
+      return DeferredRouteView(
+        moduleKey: 'timetable',
+        loadLibrary: timetable_page.loadLibrary,
+        builder: (_) => timetable_page.TimetablePage(),
+      );
     }
     if (path == '/register') {
-      return const ClassRegisterPage();
+      return DeferredRouteView(
+        moduleKey: 'class_register',
+        loadLibrary: class_register_page.loadLibrary,
+        builder: (_) => class_register_page.ClassRegisterPage(),
+      );
     }
     if (path == '/coverage') {
-      return const AdminCoveragePage();
+      return DeferredRouteView(
+        moduleKey: 'admin_coverage',
+        loadLibrary: admin_coverage_page.loadLibrary,
+        builder: (_) => admin_coverage_page.AdminCoveragePage(),
+      );
     }
     if (path == '/parents') {
-      return const AdminParentsPage();
+      return DeferredRouteView(
+        moduleKey: 'admin_parents',
+        loadLibrary: admin_parents_page.loadLibrary,
+        builder: (_) => admin_parents_page.AdminParentsPage(),
+      );
     }
     if (path == '/classrooms') {
-      return const ClassroomAnalyticsPage();
+      return DeferredRouteView(
+        moduleKey: 'classroom_analytics',
+        loadLibrary: classroom_analytics_page.loadLibrary,
+        builder: (_) => classroom_analytics_page.ClassroomAnalyticsPage(),
+      );
     }
     if (path.startsWith('/classrooms/')) {
       final classroomId = path.substring('/classrooms/'.length);
-      return ClassroomAnalyticsPage(
-        initialClassroomId: classroomId.isEmpty ? null : classroomId,
+      return DeferredRouteView(
+        moduleKey: 'classroom_analytics',
+        loadLibrary: classroom_analytics_page.loadLibrary,
+        builder: (_) => classroom_analytics_page.ClassroomAnalyticsPage(
+          initialClassroomId: classroomId.isEmpty ? null : classroomId,
+        ),
       );
     }
     if (path == '/schema') {
-      return const SchemaStudioPage();
+      return DeferredRouteView(
+        moduleKey: 'schema_studio',
+        loadLibrary: schema_studio_page.loadLibrary,
+        builder: (_) => schema_studio_page.SchemaStudioPage(),
+      );
     }
     if (path == '/users') {
-      return const SchemaStudioPage(view: SchemaStudioView.users);
+      return DeferredRouteView(
+        moduleKey: 'schema_studio',
+        loadLibrary: schema_studio_page.loadLibrary,
+        builder: (_) => schema_studio_page.SchemaStudioPage(
+          view: schema_studio_page.SchemaStudioView.users,
+        ),
+      );
     }
     if (path == '/setup') {
-      return const SchoolSetupPage();
+      return DeferredRouteView(
+        moduleKey: 'school_setup',
+        loadLibrary: school_setup_page.loadLibrary,
+        builder: (_) => school_setup_page.SchoolSetupPage(),
+      );
     }
     return const HomeDashboardPage();
   }
@@ -239,10 +315,10 @@ class PortalRouterDelegate extends RouterDelegate<String>
 
     if (path.startsWith('/learners/') && path.length > '/learners/'.length) {
       pages.add(
-        const MaterialPage<void>(
-          key: ValueKey<String>('/learners'),
+        MaterialPage<void>(
+          key: const ValueKey<String>('/learners'),
           name: '/learners',
-          child: LearnersDirectoryPage(),
+          child: _buildShellScreen('/learners'),
         ),
       );
       pages.add(
@@ -255,10 +331,10 @@ class PortalRouterDelegate extends RouterDelegate<String>
     } else if (path.startsWith('/classrooms/') &&
         path.length > '/classrooms/'.length) {
       pages.add(
-        const MaterialPage<void>(
-          key: ValueKey<String>('/classrooms'),
+        MaterialPage<void>(
+          key: const ValueKey<String>('/classrooms'),
           name: '/classrooms',
-          child: ClassroomAnalyticsPage(),
+          child: _buildShellScreen('/classrooms'),
         ),
       );
       pages.add(

@@ -9,20 +9,25 @@ import '../../../core/i18n/i18n.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/action_feedback.dart';
-import '../../../core/widgets/admin_ai_briefing_card.dart';
+import '../../../core/widgets/admin_ai_briefing_card.dart'
+    deferred as admin_ai_briefing;
 import '../../../core/widgets/analytics_charts.dart';
-import '../../../core/widgets/data_entry_templates_dialog.dart';
+import '../../../core/widgets/data_entry_templates_dialog.dart'
+    deferred as data_entry_templates;
+import '../../../core/widgets/deferred_route_view.dart';
 import '../../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
-import '../../../features/assessment_books/domain/assessment_entry.dart';
 import '../../../features/auth/data/firebase_auth_repository.dart';
 import '../../../features/auth/domain/auth_user.dart';
 import '../../../features/class_register/domain/attendance_record.dart';
 import '../../../features/learners/domain/learner.dart';
-import '../../../features/learners/domain/learner_longitudinal_system.dart';
 import '../../../features/lesson_plans/domain/lesson_plan.dart';
 import '../domain/attention_items.dart';
 import '../domain/school_event.dart';
 import 'school_calendar_card.dart';
+import 'widgets/day_events_dialog.dart' deferred as day_events_dialog;
+import 'widgets/home_admin_and_kpi_sections.dart';
+import 'widgets/home_dashboard_dialogs.dart' deferred as home_dialogs;
+import 'widgets/home_role_workspaces.dart';
 
 enum AdminDashboardTab { overview, insightsHealth, tools }
 
@@ -341,12 +346,19 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                             PortalNavigator.go(context, '/register');
                             break;
                           case 'log_absence':
-                            _showQuickLogAbsenceDialog(
+                            runDeferredAction(
                               context,
-                              ecsState,
-                              scope,
-                              role,
-                              user,
+                              moduleKey: 'home_dashboard_dialogs',
+                              loadLibrary: home_dialogs.loadLibrary,
+                              action: (ctx) =>
+                                  home_dialogs.showQuickLogAbsenceDialog(
+                                    ctx,
+                                    ref,
+                                    ecsState,
+                                    scope,
+                                    role,
+                                    user,
+                                  ),
                             );
                             break;
                           case 'enroll_learner':
@@ -356,10 +368,16 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                             PortalNavigator.go(context, '/setup');
                             break;
                           case 'data_templates':
-                            showDataEntryTemplatesDialog(
-                              context: context,
-                              ecs: ecsState,
-                              teacherScope: scope,
+                            runDeferredAction(
+                              context,
+                              moduleKey: 'data_entry_templates',
+                              loadLibrary: data_entry_templates.loadLibrary,
+                              action: (ctx) => data_entry_templates
+                                  .showDataEntryTemplatesDialog(
+                                    context: ctx,
+                                    ecs: ecsState,
+                                    teacherScope: scope,
+                                  ),
                             );
                             break;
                         }
@@ -444,10 +462,16 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                     OutlinedButton.icon(
                       onPressed: isBusy
                           ? null
-                          : () => showDataEntryTemplatesDialog(
-                              context: context,
-                              ecs: ecsState,
-                              teacherScope: scope,
+                          : () => runDeferredAction(
+                              context,
+                              moduleKey: 'data_entry_templates',
+                              loadLibrary: data_entry_templates.loadLibrary,
+                              action: (ctx) => data_entry_templates
+                                  .showDataEntryTemplatesDialog(
+                                    context: ctx,
+                                    ecs: ecsState,
+                                    teacherScope: scope,
+                                  ),
                             ),
                       icon: const Icon(Icons.download_outlined, size: 16),
                       label: const Text('Data Templates'),
@@ -456,12 +480,18 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                       onPressed:
                           isBusy || (isTeacher && visibleClassrooms.isEmpty)
                           ? null
-                          : () => showDayEventsCrudDialog(
-                              context: context,
-                              ref: ref,
-                              date: selectedCalendarDate,
-                              role: role,
-                              user: user,
+                          : () => runDeferredAction(
+                              context,
+                              moduleKey: 'day_events_dialog',
+                              loadLibrary: day_events_dialog.loadLibrary,
+                              action: (ctx) =>
+                                  day_events_dialog.showDayEventsCrudDialog(
+                                    context: ctx,
+                                    ref: ref,
+                                    date: selectedCalendarDate,
+                                    role: role,
+                                    user: user,
+                                  ),
                             ),
                       icon: const Icon(Icons.add, size: 16),
                       label: Text(
@@ -617,8 +647,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
 
         // 2. KPI Summary Strip (4 columns desktop, 2 columns tablet/mobile)
         const SizedBox(height: 14),
-        _buildKpiStrip(
-          context: context,
+        HomeKpiStrip(
           role: role,
           user: user,
           isParent: isParent,
@@ -636,6 +665,31 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           missingRegisterCount: missingRegisterCount,
           attendanceWatch: attendanceWatch,
           p: p,
+          onShowUpcomingEvents: () => runDeferredAction(
+            context,
+            moduleKey: 'home_dashboard_dialogs',
+            loadLibrary: home_dialogs.loadLibrary,
+            action: (ctx) => home_dialogs.showUpcomingEventsDrawer(
+              ctx,
+              ref,
+              ecsState,
+              visibleEvents,
+              role,
+              user,
+              visibleClassrooms,
+              selectedCalendarDate,
+            ),
+          ),
+          onShowFacultyDirectory: () => runDeferredAction(
+            context,
+            moduleKey: 'home_dashboard_dialogs',
+            loadLibrary: home_dialogs.loadLibrary,
+            action: (ctx) => home_dialogs.showFacultyDirectoryModal(
+              ctx,
+              ref,
+              ecsState,
+            ),
+          ),
         ),
 
         // 3. Role-Scoped Workspace Navigation & Content
@@ -650,12 +704,14 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
               isBusy: isBusy,
               onRunLocked: runLockedAction,
             ),
-            priorityPanel: _buildParentChildrenSection(
-              context,
-              ecsState,
-              linkedChildren,
-              false,
-              p,
+            priorityPanel: HomeParentChildrenSection(
+              ecsState: ecsState,
+              linkedChildren: linkedChildren,
+              isWide: false,
+              p: p,
+              tr: tr,
+              isBusy: isBusy,
+              onRunLocked: runLockedAction,
             ),
             isParent: true,
           )
@@ -869,14 +925,25 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
             isBusy: isBusy,
             onRunLocked: runLockedAction,
           ),
-          priorityPanel: _buildAdminAttentionCard(context, ecsState, p),
+          priorityPanel: HomeAdminAttentionCard(
+            ecsState: ecsState,
+            checklistExpanded: _checklistExpanded,
+            onToggleChecklist: () =>
+                setState(() => _checklistExpanded = !_checklistExpanded),
+            p: p,
+          ),
           isParent: false,
         );
       case AdminDashboardTab.insightsHealth:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AdminAiBriefingCard(ecsState: ecsState),
+            DeferredRouteView(
+              moduleKey: 'admin_ai_briefing',
+              loadLibrary: admin_ai_briefing.loadLibrary,
+              builder: (_) =>
+                  admin_ai_briefing.AdminAiBriefingCard(ecsState: ecsState),
+            ),
             const SizedBox(height: 20),
             _buildMasteryAndHealthSection(
               title: 'Mastery & Curriculum Health',
@@ -894,7 +961,12 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
           ],
         );
       case AdminDashboardTab.tools:
-        return _buildToolsDirectoryCard(context, role, width, true, p);
+        return HomeToolsDirectoryCard(
+          role: role,
+          width: width,
+          isAdmin: true,
+          p: p,
+        );
     }
   }
 
@@ -925,12 +997,15 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
             isBusy: isBusy,
             onRunLocked: runLockedAction,
           ),
-          priorityPanel: _buildTeacherWorkspace(
-            context,
-            ecsState,
-            scope,
-            false,
-            p,
+          priorityPanel: HomeTeacherWorkspaceSection(
+            ecsState: ecsState,
+            scope: scope,
+            isWide: false,
+            p: p,
+            teacherDayFilter: _teacherDayFilter,
+            onDayFilterChanged: (d) => setState(() => _teacherDayFilter = d),
+            isBusy: isBusy,
+            onRunLocked: runLockedAction,
           ),
           isParent: false,
         );
@@ -952,7 +1027,12 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
               p: p,
             ),
             const SizedBox(height: 20),
-            _buildToolsDirectoryCard(context, role, width, false, p),
+            HomeToolsDirectoryCard(
+              role: role,
+              width: width,
+              isAdmin: false,
+              p: p,
+            ),
           ],
         );
     }
@@ -1078,1923 +1158,4 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     );
   }
 
-  Widget _buildToolsDirectoryCard(
-    BuildContext context,
-    PortalRole role,
-    double width,
-    bool isAdmin,
-    ScholaPalette p,
-  ) {
-    return ScholaCard(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 6,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'School Tools Directory',
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w700,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Organized shortcuts for daily operations, planning, and administration.',
-                    style: TextStyle(fontSize: 12.5, color: p.textSecondary),
-                  ),
-                ],
-              ),
-              Text(
-                isAdmin ? '11 Tools · 3 Groups' : '7 Tools · 2 Groups',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: p.textMuted,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Divider(height: 1, color: p.divider),
-          const SizedBox(height: 16),
-          _buildQuickModulesGrid(context, role, width, p),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAdminAttentionCard(
-    BuildContext context,
-    SchoolEcsState ecsState,
-    ScholaPalette p,
-  ) {
-    final todayIso = isoDate(DateTime.now());
-    final missingRegisterClasses = ecsState.classrooms
-        .where(
-          (c) => !ecsState.activeYearAttendanceRecords.any(
-            (r) => r.classroomId == c.id && r.date == todayIso,
-          ),
-        )
-        .toList();
-    final attendanceWatch = computeAttendanceWatchSummary(ecsState);
-    final unsignedCount = ecsState.activeYearDiaryEntries
-        .where((d) => !d.parentAcknowledged)
-        .length;
-    final pendingPlans = ecsState.activeYearLessonPlans
-        .where((l) => l.status != LessonStatus.taught)
-        .length;
-
-    final checklistItems = [
-      (
-        label: 'Academic Subjects',
-        desc: '${ecsState.subjects.length} learning areas configured',
-        done: ecsState.subjects.isNotEmpty,
-        route: '/setup',
-      ),
-      (
-        label: 'Classrooms & Streams',
-        desc: '${ecsState.classrooms.length} streams active',
-        done: ecsState.classrooms.isNotEmpty,
-        route: '/classrooms',
-      ),
-      (
-        label: 'Teaching Staff',
-        desc: '${ecsState.teachers.length} educators linked',
-        done: ecsState.teachers.isNotEmpty,
-        route: '/setup',
-      ),
-      (
-        label: 'Enrolled Learners',
-        desc: '${ecsState.displayActiveLearnersCount} learners registered',
-        done: ecsState.displayActiveLearnersCount > 0,
-        route: '/learners',
-      ),
-    ];
-    final completedCount = checklistItems.where((c) => c.done).length;
-
-    return ScholaCard(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 10,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'What Needs Attention Today',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Live exception alerts across daily registers, absenteeism spikes, homework sign-offs, and syllabus pacing.',
-                    style: TextStyle(fontSize: 12.5, color: p.textMuted),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => setState(
-                      () => _checklistExpanded = !_checklistExpanded,
-                    ),
-                    icon: Icon(
-                      _checklistExpanded
-                          ? Icons.expand_less
-                          : Icons.checklist_outlined,
-                      size: 16,
-                    ),
-                    label: Text(
-                      'Setup Checklist ($completedCount/${checklistItems.length})',
-                    ),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: () => PortalNavigator.go(context, '/setup'),
-                    icon: const Icon(Icons.handyman_outlined, size: 16),
-                    label: const Text('Open School Setup'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          if (_checklistExpanded) ...[
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: p.surfaceSubtle,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: p.border),
-              ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final cols = constraints.maxWidth >= 780
-                      ? 4
-                      : (constraints.maxWidth >= 480 ? 2 : 1);
-                  final itemWidth =
-                      (constraints.maxWidth - (cols - 1) * 10) / cols;
-                  return Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: checklistItems.map((item) {
-                      return SizedBox(
-                        width: itemWidth,
-                        child: ScholaCard(
-                          padding: const EdgeInsets.all(12),
-                          radius: 8,
-                          onTap: () => PortalNavigator.go(context, item.route),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(
-                                item.done
-                                    ? Icons.check_circle_outline
-                                    : Icons.radio_button_unchecked,
-                                size: 16,
-                                color: item.done ? p.success : p.textMuted,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      item.label,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: p.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      item.desc,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: p.textMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  );
-                },
-              ),
-            ),
-          ],
-          const SizedBox(height: 14),
-          Divider(height: 1, color: p.divider),
-          const SizedBox(height: 14),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final cols = constraints.maxWidth >= 680 ? 2 : 1;
-              final tileWidth =
-                  (constraints.maxWidth - (cols - 1) * 12) / cols;
-              return Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  SizedBox(
-                    width: tileWidth,
-                    child: _AttentionTile(
-                      title:
-                          'Missing Today\'s Register (${missingRegisterClasses.length})',
-                      detail: missingRegisterClasses.isNotEmpty
-                          ? '${missingRegisterClasses.take(3).map((c) => c.name).join(', ')}${missingRegisterClasses.length > 3 ? '...' : ''} need morning roll call.'
-                          : 'All active classrooms submitted attendance today.',
-                      actionLabel: 'Open Register',
-                      isWarning: missingRegisterClasses.isNotEmpty,
-                      onTap: () => PortalNavigator.go(context, '/register'),
-                    ),
-                  ),
-                  SizedBox(
-                    width: tileWidth,
-                    child: _AttentionTile(
-                      title: attendanceWatch.hasAlert
-                          ? 'Absenteeism Spike (${attendanceWatch.flaggedClassroomIds.length} ${attendanceWatch.flaggedClassroomIds.length == 1 ? 'Stream' : 'Streams'})'
-                          : 'Attendance Health (${100 - attendanceWatch.absencePercent}%)',
-                      detail: attendanceWatch.hasAlert
-                          ? 'Elevated absences in ${attendanceWatch.flaggedClassroomNames.take(3).join(', ')}${attendanceWatch.flaggedClassroomNames.length > 3 ? '...' : ''}.'
-                          : 'No elevated classroom absenteeism detected.',
-                      actionLabel: 'Check Register',
-                      isWarning: attendanceWatch.hasAlert,
-                      onTap: () => PortalNavigator.go(context, '/register'),
-                    ),
-                  ),
-                  SizedBox(
-                    width: tileWidth,
-                    child: _AttentionTile(
-                      title: 'Unsigned Diary Notes ($unsignedCount)',
-                      detail: unsignedCount > 0
-                          ? '$unsignedCount homework ${unsignedCount == 1 ? 'note' : 'notes'} awaiting parent signature.'
-                          : 'All homework notes signed off by guardians.',
-                      actionLabel: 'Review Diary',
-                      isWarning: unsignedCount > 0,
-                      onTap: () => PortalNavigator.go(context, '/diary'),
-                    ),
-                  ),
-                  SizedBox(
-                    width: tileWidth,
-                    child: _AttentionTile(
-                      title: 'Lesson Plans Pending Delivery ($pendingPlans)',
-                      detail: pendingPlans > 0
-                          ? '$pendingPlans planned ${pendingPlans == 1 ? 'lesson' : 'lessons'} not yet marked taught.'
-                          : 'All scheduled lessons delivered.',
-                      actionLabel: 'View Plans',
-                      isWarning: pendingPlans > 0,
-                      onTap: () => PortalNavigator.go(context, '/lessons'),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTeacherWorkspace(
-    BuildContext context,
-    SchoolEcsState ecsState,
-    TeacherScope scope,
-    bool isWide,
-    ScholaPalette p,
-  ) {
-    if (!scope.hasTeacherProfile) {
-      return ScholaCard(
-        padding: const EdgeInsets.all(20),
-        child: const ScholaEmptyState(
-          icon: Icons.person_off_outlined,
-          title: 'No Teacher Profile Linked',
-          message:
-              'Ask your school administrator to link your account to a teacher profile to unlock your timetable, homeroom register, and lesson plans.',
-        ),
-      );
-    }
-    final teacher = scope.teacher;
-    final teacherId = scope.resolvedTeacherId ?? '';
-    final daySlots =
-        scope.timetableSlots
-            .where(
-              (s) => s.day.toLowerCase() == _teacherDayFilter.toLowerCase(),
-            )
-            .toList()
-          ..sort((a, b) => a.period.compareTo(b.period));
-    final pendingPlans = ecsState.activeYearLessonPlans
-        .where(
-          (lp) =>
-              scope.canViewLessonPlan(lp) && lp.status != LessonStatus.taught,
-        )
-        .toList();
-
-    final periodsCard = ScholaCard(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 10,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Scheduled Periods ($_teacherDayFilter) · ${teacher?.name ?? 'Teacher'}',
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w700,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Your weekly timetable assignments. Jump to a homeroom register where you are class teacher.',
-                    style: TextStyle(fontSize: 12, color: p.textMuted),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => PortalNavigator.go(context, '/timetable'),
-                    icon: const Icon(Icons.table_chart_outlined, size: 15),
-                    label: const Text('My Teaching Matrix'),
-                  ),
-                  ScholaSegmentedSwitch<String>(
-                    compact: true,
-                    selected: _teacherDayFilter,
-                    onChanged: (d) => setState(() => _teacherDayFilter = d),
-                    options: const [
-                      ScholaSegmentOption(value: 'Mon', label: 'Mon'),
-                      ScholaSegmentOption(value: 'Tue', label: 'Tue'),
-                      ScholaSegmentOption(value: 'Wed', label: 'Wed'),
-                      ScholaSegmentOption(value: 'Thu', label: 'Thu'),
-                      ScholaSegmentOption(value: 'Fri', label: 'Fri'),
-                    ],
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Divider(height: 1, color: p.divider),
-          const SizedBox(height: 12),
-          if (daySlots.isEmpty)
-            ScholaEmptyState(
-              icon: Icons.schedule_outlined,
-              title: 'No Periods on $_teacherDayFilter',
-              message:
-                  'Select another weekday above or check your weekly teaching matrix.',
-              action: OutlinedButton(
-                onPressed: () => PortalNavigator.go(context, '/timetable'),
-                child: const Text('Open Timetable'),
-              ),
-            )
-          else
-            ...daySlots.map((slot) {
-              final subj = ecsState.subjects
-                  .where((s) => s.id == slot.subjectId)
-                  .firstOrNull;
-              final cls = ecsState.classrooms
-                  .where((c) => c.id == slot.classroomId)
-                  .firstOrNull;
-              final isHomeroom = scope.canViewClassroom(slot.classroomId);
-              final isCoveringTeacher = slot.hasSubstituteCover &&
-                  scope.teacherIds.contains(slot.substituteTeacherId);
-              final isCoveredByOther = slot.hasSubstituteCover &&
-                  !isCoveringTeacher;
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: slot.hasSubstituteCover ? p.warningSoftBg : p.surfaceSubtle,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: slot.hasSubstituteCover ? p.warningBorder : p.border,
-                  ),
-                ),
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 10,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'P${slot.period} · ${slot.timeRange} · Room ${slot.room}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: p.textMuted,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${subj?.name ?? slot.subjectId} — ${cls?.name ?? slot.classroomId}',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (isCoveringTeacher)
-                      ScholaBadge(
-                        label: 'Covering Period',
-                        foreground: p.warning,
-                        background: p.warningSoftBg,
-                        borderColor: p.warningBorder,
-                      )
-                    else if (isCoveredByOther)
-                      ScholaBadge(
-                        label: 'Covered',
-                        foreground: p.warning,
-                        background: p.warningSoftBg,
-                        borderColor: p.warningBorder,
-                      )
-                    else if (isHomeroom)
-                      FilledButton(
-                        onPressed: () =>
-                            PortalNavigator.go(context, '/register'),
-                        child: const Text(
-                          'Take Register',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                      )
-                    else
-                      ScholaBadge(
-                        label: 'Subject Period',
-                        foreground: p.textSecondary,
-                        background: p.surface,
-                        borderColor: p.border,
-                      ),
-                  ],
-                ),
-              );
-            }),
-        ],
-      ),
-    );
-
-    final pendingCard = ScholaCard(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Plans Not Yet Marked Taught (${pendingPlans.length})',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Finish delivery and mark taught in one click.',
-                      style: TextStyle(fontSize: 12, color: p.textMuted),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Icons.schedule_outlined, size: 18, color: p.textMuted),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Divider(height: 1, color: p.divider),
-          const SizedBox(height: 12),
-          if (pendingPlans.isEmpty)
-            Text(
-              'All of your registered lesson plans are marked taught.',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: p.success,
-              ),
-            )
-          else
-            ...pendingPlans.take(4).map((lp) {
-              final cls = ecsState.classrooms
-                  .where((c) => c.id == lp.classroomId)
-                  .firstOrNull;
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(11),
-                decoration: BoxDecoration(
-                  color: p.surfaceSubtle,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: p.border),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            lp.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${cls?.name ?? lp.classroomId} · ${lp.scheduledDate}',
-                            style: TextStyle(fontSize: 11, color: p.textMuted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: isBusy || teacherId.isEmpty
-                          ? null
-                          : () => runLockedAction(() async {
-                              await ref
-                                  .read(schoolEcsProvider.notifier)
-                                  .updateLessonPlanStatus(
-                                    lp.id,
-                                    LessonStatus.taught,
-                                    2,
-                                    taughtByTeacherId: teacherId,
-                                  );
-                              if (!context.mounted) return;
-                              showActionSnackBar(
-                                context,
-                                kind: ActionFeedbackKind.success,
-                                message:
-                                    'Lesson "${lp.title}" marked as Taught.',
-                              );
-                            }),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: p.success,
-                        backgroundColor: p.successSoftBg,
-                        side: BorderSide(color: p.successBorder),
-                      ),
-                      child: const Text(
-                        'Mark Taught',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-        ],
-      ),
-    );
-
-    if (isWide) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(flex: 7, child: periodsCard),
-          const SizedBox(width: 16),
-          Expanded(flex: 5, child: pendingCard),
-        ],
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [periodsCard, const SizedBox(height: 16), pendingCard],
-    );
-  }
-
-  Widget _buildParentChildrenSection(
-    BuildContext context,
-    SchoolEcsState ecsState,
-    List<LearnerEntity> linkedChildren,
-    bool isWide,
-    ScholaPalette p,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'Needs Your Attention Today',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: p.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          'Attendance, recent assessment scores, and one-tap homework sign-off for each child.',
-          style: TextStyle(fontSize: 12.5, color: p.textMuted),
-        ),
-        const SizedBox(height: 12),
-        if (linkedChildren.isEmpty)
-          const ScholaEmptyState(
-            icon: Icons.family_restroom_outlined,
-            title: 'No Linked Learners Yet',
-            message:
-                'No children are linked to your parent account yet. Contact the school office to link your child.',
-          )
-        else
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final twoCols = constraints.maxWidth >= 780;
-              final cardWidth = twoCols
-                  ? (constraints.maxWidth - 16) / 2
-                  : constraints.maxWidth;
-              return Wrap(
-                spacing: 16,
-                runSpacing: 16,
-                children: linkedChildren.map((child) {
-                  final cls = ecsState.classrooms
-                      .where((c) => c.id == child.classroomId)
-                      .firstOrNull;
-                  final loc = child.locationId == null
-                      ? null
-                      : ecsState.locations
-                            .where((z) => z.id == child.locationId)
-                            .firstOrNull;
-                  final report = LearnerLongitudinalSystem.buildReport(
-                    ecsState,
-                    child.id,
-                    PortalRole.parent,
-                    const LearnerTimeframe(
-                      preset: TimeframePreset.sinceRegistration,
-                    ),
-                  );
-                  final pendingDiary = ecsState.activeYearDiaryEntries
-                      .where(
-                        (d) => d.learnerId == child.id && !d.parentAcknowledged,
-                      )
-                      .toList();
-
-                  return SizedBox(
-                    width: cardWidth,
-                    child: ScholaCard(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${child.admissionNo} · ${cls?.name ?? child.classroomId}${loc != null ? ' · ${loc.name}' : ''}',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: p.textMuted,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      child.name,
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                        color: p.textPrimary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed: () {
-                                  ref
-                                          .read(
-                                            selectedParentLearnerIdProvider
-                                                .notifier,
-                                          )
-                                          .state =
-                                      child.id;
-                                  PortalNavigator.go(
-                                    context,
-                                    '/learners/${child.id}',
-                                  );
-                                },
-                                icon: const Icon(Icons.arrow_forward, size: 14),
-                                label: const Text(
-                                  'Child Details',
-                                  style: TextStyle(fontSize: 12),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Divider(height: 1, color: p.divider),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _ChildMetric(
-                                  label: 'Attendance',
-                                  value: '${report?.attendanceRate ?? '—'}%',
-                                ),
-                              ),
-                              Expanded(
-                                child: _ChildMetric(
-                                  label: 'Avg Score',
-                                  value: '${report?.averageScore ?? '—'}%',
-                                ),
-                              ),
-                              Expanded(
-                                child: _ChildMetric(
-                                  label: 'Needs Sign-Off',
-                                  value: '${pendingDiary.length} pending',
-                                  valueColor: pendingDiary.isNotEmpty
-                                      ? p.warning
-                                      : p.success,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          if (pendingDiary.isEmpty)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 9,
-                              ),
-                              decoration: BoxDecoration(
-                                color: p.successSoftBg,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: p.successBorder),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.check_circle_outline,
-                                    size: 16,
-                                    color: p.success,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'All diary notes signed for ${child.name}.',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.success,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          else
-                            ...pendingDiary
-                                .take(2)
-                                .map(
-                                  (entry) => Container(
-                                    margin: const EdgeInsets.only(bottom: 8),
-                                    padding: const EdgeInsets.all(11),
-                                    decoration: BoxDecoration(
-                                      color: p.warningSoftBg,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: p.warningBorder,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                entry.date,
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  color: p.warning,
-                                                  fontFeatures: const [
-                                                    FontFeature.tabularFigures(),
-                                                  ],
-                                                ),
-                                              ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                entry.homeworkSummary,
-                                                style: TextStyle(
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: p.textPrimary,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        FilledButton(
-                                          onPressed: isBusy
-                                              ? null
-                                              : () => runLockedAction(() async {
-                                                  await ref
-                                                      .read(
-                                                        schoolEcsProvider
-                                                            .notifier,
-                                                      )
-                                                      .toggleDiaryAcknowledgment(
-                                                        entry.id,
-                                                      );
-                                                  if (!context.mounted) return;
-                                                  showActionSnackBar(
-                                                    context,
-                                                    kind: ActionFeedbackKind
-                                                        .success,
-                                                    message: tr(
-                                                      'Diary signed off.',
-                                                    ),
-                                                  );
-                                                }),
-                                          style: FilledButton.styleFrom(
-                                            backgroundColor: const Color(
-                                              0xFF047857,
-                                            ),
-                                            foregroundColor: Colors.white,
-                                          ),
-                                          child: Text(
-                                            isBusy
-                                                ? tr('Saving...')
-                                                : tr('Sign Off'),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
-              );
-            },
-          ),
-      ],
-    );
-  }
-
-  Widget _buildKpiStrip({
-    required BuildContext context,
-    required PortalRole role,
-    required AuthUser? user,
-    required bool isParent,
-    required bool isTeacher,
-    required TeacherScope scope,
-    required List<ClassroomEntity> visibleClassrooms,
-    required List<SubjectEntity> visibleSubjects,
-    required List<SchoolEventEntity> visibleEvents,
-    required SchoolEcsState ecsState,
-    required List<LearnerEntity> linkedChildren,
-    required int totalLearners,
-    required int totalClassrooms,
-    required int totalTeachers,
-    required int totalEvents,
-    required int missingRegisterCount,
-    required AttendanceWatchSummary attendanceWatch,
-    required ScholaPalette p,
-  }) {
-    final childIds = linkedChildren.map((c) => c.id).toSet();
-    final pendingSignOffs = ecsState.activeYearDiaryEntries
-        .where((d) => childIds.contains(d.learnerId) && !d.parentAcknowledged)
-        .length;
-    final childAttendanceRecs = ecsState.activeYearAttendanceRecords
-        .where((a) => childIds.contains(a.learnerId))
-        .toList();
-    final childPresent = childAttendanceRecs
-        .where(
-          (a) =>
-              a.status == AttendanceStatus.present ||
-              a.status == AttendanceStatus.late,
-        )
-        .length;
-    final childAttRate = childAttendanceRecs.isEmpty
-        ? 100
-        : ((childPresent / childAttendanceRecs.length) * 100).round();
-
-    final hasStreamAlert = missingRegisterCount > 0 || attendanceWatch.hasAlert;
-    final streamAlertSubtitle = missingRegisterCount > 0
-        ? '$missingRegisterCount ${missingRegisterCount == 1 ? 'stream' : 'streams'} unmarked today'
-        : (attendanceWatch.hasAlert
-              ? 'High absence in ${attendanceWatch.flaggedClassroomNames.first}'
-              : 'Homerooms & grade levels');
-
-    final cards = isParent
-        ? [
-            ScholaKpiCard(
-              label: 'Enrolled Children',
-              value:
-                  '${linkedChildren.length} ${linkedChildren.length == 1 ? 'Child' : 'Children'}',
-              subtitle: linkedChildren.isEmpty
-                  ? 'No linked learners'
-                  : linkedChildren.map((c) => c.name).join(', '),
-              icon: Icons.people_outline,
-              accentColor: p.primary,
-              softBgColor: p.primarySoftBg,
-              onTap: () => PortalNavigator.go(context, '/learners'),
-            ),
-            ScholaKpiCard(
-              label: 'School Events',
-              value: '$totalEvents ${totalEvents == 1 ? 'Event' : 'Events'}',
-              subtitle: 'Open calendar drawer',
-              icon: Icons.calendar_month_outlined,
-              accentColor: p.indigo,
-              softBgColor: p.indigoSoftBg,
-              onTap: () => _showUpcomingEventsDrawer(
-                context,
-                ecsState,
-                visibleEvents,
-                role,
-                user,
-                visibleClassrooms,
-              ),
-            ),
-            ScholaKpiCard(
-              label: 'Homework Diary',
-              value: pendingSignOffs > 0
-                  ? '$pendingSignOffs Awaiting'
-                  : 'Up to Date',
-              subtitle: pendingSignOffs > 0
-                  ? 'Tap to review & sign'
-                  : 'All homework signed',
-              icon: Icons.menu_book_outlined,
-              accentColor: pendingSignOffs > 0 ? p.warning : p.success,
-              softBgColor: pendingSignOffs > 0
-                  ? p.warningSoftBg
-                  : p.successSoftBg,
-              cardColor: pendingSignOffs > 0 ? p.warningSoftBg : null,
-              textColor: pendingSignOffs > 0 ? p.textPrimary : null,
-              onTap: () => PortalNavigator.go(context, '/diary'),
-            ),
-            ScholaKpiCard(
-              label: 'Child Attendance',
-              value: '$childAttRate% Present',
-              subtitle:
-                  '$childPresent of ${childAttendanceRecs.length} roll calls',
-              icon: Icons.fact_check_outlined,
-              accentColor: childAttRate < 85 ? p.danger : p.success,
-              softBgColor: childAttRate < 85 ? p.dangerSoftBg : p.successSoftBg,
-              onTap: linkedChildren.isNotEmpty
-                  ? () => PortalNavigator.go(
-                      context,
-                      '/learners/${linkedChildren.first.id}',
-                    )
-                  : null,
-            ),
-          ]
-        : (isTeacher
-              ? [
-                  ScholaKpiCard(
-                    label: 'My Class Learners',
-                    value: '$totalLearners Enrolled',
-                    subtitle: visibleClassrooms.isEmpty
-                        ? 'No homeroom assigned'
-                        : 'Open filtered learners',
-                    icon: Icons.people_outline,
-                    accentColor: p.primary,
-                    softBgColor: p.primarySoftBg,
-                    onTap: () {
-                      ref.read(learnersFilterClassroomProvider.notifier).state =
-                          visibleClassrooms.firstOrNull?.id;
-                      PortalNavigator.go(context, '/learners');
-                    },
-                  ),
-                  ScholaKpiCard(
-                    label: 'My Homerooms',
-                    value:
-                        '$totalClassrooms ${totalClassrooms == 1 ? 'Stream' : 'Streams'}',
-                    subtitle: missingRegisterCount > 0
-                        ? '$missingRegisterCount register unmarked today'
-                        : (visibleClassrooms.isEmpty
-                              ? 'Unassigned'
-                              : visibleClassrooms.map((c) => c.name).join(', ')),
-                    icon: Icons.class_outlined,
-                    accentColor: hasStreamAlert ? p.warning : p.indigo,
-                    softBgColor: hasStreamAlert ? p.warningSoftBg : p.indigoSoftBg,
-                    cardColor: missingRegisterCount > 0 ? p.warningSoftBg : null,
-                    textColor: missingRegisterCount > 0 ? p.textPrimary : null,
-                    onTap: () => PortalNavigator.go(context, '/register'),
-                  ),
-                  ScholaKpiCard(
-                    label: 'Assigned Subjects',
-                    value:
-                        '${visibleSubjects.length} ${visibleSubjects.length == 1 ? 'Area' : 'Areas'}',
-                    subtitle: visibleSubjects.isEmpty
-                        ? 'No learning areas assigned'
-                        : 'Schemes & assessments',
-                    icon: Icons.menu_book_outlined,
-                    accentColor: p.success,
-                    softBgColor: p.successSoftBg,
-                    onTap: () => PortalNavigator.go(context, '/schemes'),
-                  ),
-                  ScholaKpiCard(
-                    label: 'My Timetable',
-                    value:
-                        '${scope.timetableSlots.length} ${scope.timetableSlots.length == 1 ? 'Period' : 'Periods'}',
-                    subtitle:
-                        '$totalEvents ${totalEvents == 1 ? 'Event' : 'Events'} · View calendar',
-                    icon: Icons.schedule_outlined,
-                    accentColor: p.primary,
-                    softBgColor: p.primarySoftBg,
-                    onTap: () => _showUpcomingEventsDrawer(
-                      context,
-                      ecsState,
-                      visibleEvents,
-                      role,
-                      user,
-                      visibleClassrooms,
-                    ),
-                  ),
-                ]
-              : [
-                  ScholaKpiCard(
-                    label: 'Total Learners',
-                    value: '$totalLearners Enrolled',
-                    subtitle: 'Open learners directory',
-                    icon: Icons.people_outline,
-                    accentColor: p.primary,
-                    softBgColor: p.primarySoftBg,
-                    onTap: () {
-                      ref.read(learnersFilterClassroomProvider.notifier).state =
-                          null;
-                      PortalNavigator.go(context, '/learners');
-                    },
-                  ),
-                  ScholaKpiCard(
-                    label: 'Active Classrooms',
-                    value:
-                        '$totalClassrooms ${totalClassrooms == 1 ? 'Stream' : 'Streams'}',
-                    subtitle: streamAlertSubtitle,
-                    icon: Icons.class_outlined,
-                    accentColor: hasStreamAlert ? p.warning : p.indigo,
-                    softBgColor: hasStreamAlert ? p.warningSoftBg : p.indigoSoftBg,
-                    cardColor: attendanceWatch.hasAlert ? p.warningSoftBg : null,
-                    textColor: attendanceWatch.hasAlert ? p.textPrimary : null,
-                    onTap: () => PortalNavigator.go(context, '/classrooms'),
-                  ),
-                  ScholaKpiCard(
-                    label: 'Faculty Staff',
-                    value:
-                        '$totalTeachers ${totalTeachers == 1 ? 'Teacher' : 'Teachers'}',
-                    subtitle: 'View staff & assignments',
-                    icon: Icons.school_outlined,
-                    accentColor: p.success,
-                    softBgColor: p.successSoftBg,
-                    onTap: () => _showFacultyDirectoryModal(context, ecsState),
-                  ),
-                  ScholaKpiCard(
-                    label: 'Calendar Dates',
-                    value:
-                        '$totalEvents ${totalEvents == 1 ? 'Event' : 'Events'}',
-                    subtitle: 'Open calendar drawer',
-                    icon: Icons.event_note_outlined,
-                    accentColor: p.primary,
-                    softBgColor: p.primarySoftBg,
-                    onTap: () => _showUpcomingEventsDrawer(
-                      context,
-                      ecsState,
-                      visibleEvents,
-                      role,
-                      user,
-                      visibleClassrooms,
-                    ),
-                  ),
-                ]);
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final cols = constraints.maxWidth >= 980
-            ? 4
-            : (constraints.maxWidth >= 340 ? 2 : 1);
-        final cardWidth = (constraints.maxWidth - (cols - 1) * 12) / cols;
-        return Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: cards
-              .map((card) => SizedBox(width: cardWidth, child: card))
-              .toList(),
-        );
-      },
-    );
-  }
-
-  void _showFacultyDirectoryModal(
-    BuildContext context,
-    SchoolEcsState ecsState,
-  ) {
-    final p = context.schola;
-    final subjById = {for (final s in ecsState.subjects) s.id: s.name};
-    showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.school_outlined, size: 20, color: p.primary),
-            const SizedBox(width: 8),
-            Text(
-              'Faculty Directory (${ecsState.teachers.length})',
-              style: const TextStyle(fontSize: 16),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 480,
-          child: ecsState.teachers.isEmpty
-              ? const Text('No teachers registered yet.')
-              : ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 380),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: ecsState.teachers.length,
-                    separatorBuilder: (_, __) =>
-                        Divider(height: 12, color: p.divider),
-                    itemBuilder: (_, idx) {
-                      final t = ecsState.teachers[idx];
-                      final homerooms = ecsState.classrooms
-                          .where((c) => c.classTeacherId == t.id)
-                          .map((c) => c.name)
-                          .toList();
-                      final areas = t.subjectIds
-                          .map((id) => subjById[id] ?? id)
-                          .toList();
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            t.name,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            [
-                              if (t.email.isNotEmpty) t.email,
-                              if (homerooms.isNotEmpty)
-                                'Class Teacher: ${homerooms.join(', ')}',
-                              if (areas.isNotEmpty)
-                                'Areas: ${areas.join(', ')}',
-                            ].join(' · '),
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: p.textSecondary,
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx),
-            child: const Text('Close'),
-          ),
-          FilledButton.icon(
-            onPressed: () {
-              Navigator.pop(dialogCtx);
-              ref.read(schoolSetupRequestedTabProvider.notifier).state = 3;
-              PortalNavigator.go(context, '/setup');
-            },
-            icon: const Icon(Icons.manage_accounts_outlined, size: 16),
-            label: const Text('Manage Teachers'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showUpcomingEventsDrawer(
-    BuildContext context,
-    SchoolEcsState ecsState,
-    List<SchoolEventEntity> events,
-    PortalRole role,
-    AuthUser? user,
-    List<ClassroomEntity> visibleClassrooms,
-  ) {
-    final p = context.schola;
-    final classById = {for (final c in ecsState.classrooms) c.id: c.name};
-    final now = DateTime.now();
-    final canManage =
-        role == PortalRole.admin ||
-        (role == PortalRole.teacher && visibleClassrooms.isNotEmpty);
-
-    showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.event_note_outlined, size: 20, color: p.primary),
-            const SizedBox(width: 8),
-            Text(
-              'Term Calendar (${events.length} ${events.length == 1 ? 'Event' : 'Events'})',
-              style: const TextStyle(fontSize: 16),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 480,
-          child: events.isEmpty
-              ? const Text(
-                  'No calendar events scheduled for this academic year yet.',
-                )
-              : ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 380),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: events.length,
-                    separatorBuilder: (_, __) =>
-                        Divider(height: 12, color: p.divider),
-                    itemBuilder: (_, idx) {
-                      final evt = events[idx];
-                      final countdown = relativeEventCountdown(evt.date, now);
-                      final scopeLabel = evt.classroomId == null ||
-                              evt.classroomId!.trim().isEmpty
-                          ? 'School-wide'
-                          : (classById[evt.classroomId] ?? evt.classroomId!);
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () {
-                          final parsed = parseCalendarDate(evt.date) ?? now;
-                          Navigator.pop(dialogCtx);
-                          showDayEventsCrudDialog(
-                            context: context,
-                            ref: ref,
-                            date: parsed,
-                            role: role,
-                            user: user,
-                            initialEditingEvent: canManage ? evt : null,
-                          );
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                width: 32,
-                                height: 32,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: p.primarySoftBg,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Icon(
-                                  schoolEventKindIcon(evt.kind),
-                                  size: 16,
-                                  color: p.primary,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      evt.title,
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: p.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${evt.date} · $countdown · $scopeLabel',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: p.textSecondary,
-                                      ),
-                                    ),
-                                    if (evt.description.trim().isNotEmpty) ...[
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        evt.description,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: p.textMuted,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx),
-            child: const Text('Close'),
-          ),
-          if (canManage)
-            FilledButton.icon(
-              onPressed: () {
-                Navigator.pop(dialogCtx);
-                showDayEventsCrudDialog(
-                  context: context,
-                  ref: ref,
-                  date: selectedCalendarDate,
-                  role: role,
-                  user: user,
-                  initialTabIndex: 1,
-                );
-              },
-              icon: const Icon(Icons.add, size: 16),
-              label: const Text('Add Event'),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showQuickLogAbsenceDialog(
-    BuildContext context,
-    SchoolEcsState ecsState,
-    TeacherScope scope,
-    PortalRole role,
-    AuthUser? user,
-  ) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    final availableClassrooms = role == PortalRole.teacher
-        ? scope.visibleClassrooms(ecsState)
-        : ecsState.classrooms;
-    if (availableClassrooms.isEmpty) {
-      showActionSnackBar(
-        context,
-        kind: ActionFeedbackKind.warning,
-        message: 'No classrooms available for logging absences.',
-      );
-      return;
-    }
-
-    var selectedClassId = availableClassrooms.first.id;
-    await notifier.ensureLearnersLoaded(classroomId: selectedClassId);
-    if (!context.mounted) return;
-
-    var selectedStatus = AttendanceStatus.absent;
-    var selectedDate = isoDate(DateTime.now());
-    if (!selectedDate.startsWith(ecsState.activeAcademicYear)) {
-      selectedDate = '${ecsState.activeAcademicYear}-11-25';
-    }
-    String? selectedLearnerId;
-    final remarkCtrl = TextEditingController();
-    var saving = false;
-
-    await showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => Consumer(
-        builder: (consumerCtx, modalRef, _) {
-          final live = modalRef.watch(schoolEcsProvider);
-          final classLearners = live.activeLearners
-              .where((l) => l.classroomId == selectedClassId)
-              .toList();
-          if (selectedLearnerId == null ||
-              !classLearners.any((l) => l.id == selectedLearnerId)) {
-            selectedLearnerId = classLearners.firstOrNull?.id;
-          }
-
-          return StatefulBuilder(
-            builder: (ctx, setModalState) => AlertDialog(
-              title: const Text('Quick Log Absence'),
-              content: SizedBox(
-                width: 440,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      DropdownButtonFormField<String>(
-                        key: ValueKey(('ql_cls', selectedClassId)),
-                        initialValue: selectedClassId,
-                        decoration: const InputDecoration(
-                          labelText: 'Classroom / Stream',
-                        ),
-                        items: availableClassrooms
-                            .map(
-                              (c) => DropdownMenuItem(
-                                value: c.id,
-                                child: Text(c.name),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: saving
-                            ? null
-                            : (v) async {
-                                if (v == null) return;
-                                setModalState(() {
-                                  selectedClassId = v;
-                                  selectedLearnerId = null;
-                                });
-                                await notifier.ensureLearnersLoaded(
-                                  classroomId: v,
-                                );
-                              },
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey(
-                          ('ql_lrn', selectedClassId, selectedLearnerId),
-                        ),
-                        initialValue: selectedLearnerId,
-                        decoration: InputDecoration(
-                          labelText: 'Learner',
-                          hintText: classLearners.isEmpty
-                              ? 'No enrolled learners in stream'
-                              : null,
-                        ),
-                        items: classLearners
-                            .map(
-                              (l) => DropdownMenuItem(
-                                value: l.id,
-                                child: Text('${l.name} (${l.admissionNo})'),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: saving || classLearners.isEmpty
-                            ? null
-                            : (v) => setModalState(() => selectedLearnerId = v),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<AttendanceStatus>(
-                              key: ValueKey(('ql_st', selectedStatus)),
-                              initialValue: selectedStatus,
-                              decoration: const InputDecoration(
-                                labelText: 'Status',
-                              ),
-                              items: const [
-                                AttendanceStatus.absent,
-                                AttendanceStatus.late,
-                                AttendanceStatus.excused,
-                              ]
-                                  .map(
-                                    (s) => DropdownMenuItem(
-                                      value: s,
-                                      child: Text(s.label),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: saving
-                                  ? null
-                                  : (v) {
-                                      if (v != null) {
-                                        setModalState(() => selectedStatus = v);
-                                      }
-                                    },
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextFormField(
-                              key: ValueKey(('ql_date', selectedDate)),
-                              initialValue: selectedDate,
-                              enabled: !saving,
-                              decoration: const InputDecoration(
-                                labelText: 'Date (YYYY-MM-DD)',
-                              ),
-                              onChanged: (v) => selectedDate = v.trim(),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: remarkCtrl,
-                        enabled: !saving,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Reason / Note (Optional)',
-                          hintText: 'e.g. Reported unwell by guardian',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: saving ? null : () => Navigator.pop(dialogCtx),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: saving || selectedLearnerId == null
-                      ? null
-                      : () async {
-                          final lrn = classLearners
-                              .where((l) => l.id == selectedLearnerId)
-                              .firstOrNull;
-                          if (lrn == null) return;
-                          setModalState(() => saving = true);
-                          final teacherId = role == PortalRole.teacher
-                              ? (scope.resolvedTeacherId ?? '')
-                              : (user?.teacherId ??
-                                    live.teachers.firstOrNull?.id ??
-                                    'tch_default');
-                          await notifier.upsertAttendance(
-                            AttendanceRecordEntity(
-                              id: 'att_${lrn.id}_$selectedDate',
-                              learnerId: lrn.id,
-                              classroomId: lrn.classroomId,
-                              teacherId: teacherId,
-                              date: selectedDate,
-                              academicYear: live.activeAcademicYear,
-                              status: selectedStatus,
-                              remark: remarkCtrl.text.trim().isEmpty
-                                  ? 'Logged via Quick Actions.'
-                                  : remarkCtrl.text.trim(),
-                              customFields: const {'uniform_compliant': true},
-                            ),
-                          );
-                          if (dialogCtx.mounted) {
-                            Navigator.pop(dialogCtx);
-                          }
-                          if (context.mounted) {
-                            showActionSnackBar(
-                              context,
-                              kind: ActionFeedbackKind.success,
-                              message:
-                                  '${lrn.name} marked ${selectedStatus.label} for $selectedDate.',
-                            );
-                          }
-                        },
-                  child: Text(saving ? 'Saving...' : 'Save Record'),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    ).whenComplete(remarkCtrl.dispose);
-  }
-
-  Widget _buildQuickModulesGrid(
-    BuildContext context,
-    PortalRole role,
-    double width,
-    ScholaPalette p,
-  ) {
-    final groups = [
-      (
-        heading: 'Daily Operations',
-        items: [
-          (
-            title: 'Learners Directory',
-            subtitle: 'Enrollment profiles & catchment zones',
-            icon: Icons.people_outline,
-            accent: p.primary,
-            bg: p.primarySoftBg,
-            route: '/learners',
-          ),
-          (
-            title: 'Class Register',
-            subtitle: 'Daily roll call & uniform checks',
-            icon: Icons.fact_check_outlined,
-            accent: p.primary,
-            bg: p.primarySoftBg,
-            route: '/register',
-          ),
-          (
-            title: 'School Diary',
-            subtitle: 'Daily homework & parent sign-offs',
-            icon: Icons.menu_book_outlined,
-            accent: p.success,
-            bg: p.successSoftBg,
-            route: '/diary',
-          ),
-          (
-            title: 'Timetable',
-            subtitle: 'Class, teacher & room schedules',
-            icon: Icons.schedule_outlined,
-            accent: const Color(0xFF0891B2),
-            bg: p.isDark ? p.surfaceMuted : const Color(0xFFECFEFF),
-            route: '/timetable',
-          ),
-        ],
-      ),
-      (
-        heading: 'Curriculum & Assessment',
-        items: [
-          (
-            title: 'Schemes of Work',
-            subtitle: 'Strands, substrands & lesson targets',
-            icon: Icons.account_tree_outlined,
-            accent: p.indigo,
-            bg: p.indigoSoftBg,
-            route: '/schemes',
-          ),
-          (
-            title: 'Lesson Plans',
-            subtitle: 'Scheduled lesson notes & delivery',
-            icon: Icons.edit_calendar_outlined,
-            accent: const Color(0xFFDB2777),
-            bg: p.isDark ? p.surfaceMuted : const Color(0xFFFDF2F8),
-            route: '/lessons',
-          ),
-          (
-            title: 'Assessments',
-            subtitle: 'Topic mastery & learner scores',
-            icon: Icons.grading_outlined,
-            accent: p.warning,
-            bg: p.warningSoftBg,
-            route: '/assessments',
-          ),
-        ],
-      ),
-      if (role == PortalRole.admin)
-        (
-          heading: 'School Administration',
-          items: [
-            (
-              title: 'Coverage & Audit',
-              subtitle: 'Teacher-class matrix, charts & audit log',
-              icon: Icons.analytics_outlined,
-              accent: p.indigo,
-              bg: p.indigoSoftBg,
-              route: '/coverage',
-            ),
-            (
-              title: 'Parents & Zones',
-              subtitle: 'Guardian households, zones & engagement',
-              icon: Icons.family_restroom_outlined,
-              accent: const Color(0xFF0284C7),
-              bg: p.isDark ? p.surfaceMuted : const Color(0xFFF0F9FF),
-              route: '/parents',
-            ),
-            (
-              title: 'Classrooms',
-              subtitle: 'Homeroom teachers, streams & analytics',
-              icon: Icons.class_outlined,
-              accent: const Color(0xFF0D9488),
-              bg: p.isDark ? p.surfaceMuted : const Color(0xFFF0FDFA),
-              route: '/classrooms',
-            ),
-            (
-              title: 'Custom Fields & Layout',
-              subtitle: 'Custom fields, learner layout & setup',
-              icon: Icons.tune_outlined,
-              accent: p.textSecondary,
-              bg: p.surfaceMuted,
-              route: '/schema',
-            ),
-          ],
-        ),
-    ];
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final cols = constraints.maxWidth >= 960
-            ? 3
-            : (constraints.maxWidth >= 600 ? 2 : 1);
-        final cardWidth = (constraints.maxWidth - (cols - 1) * 12) / cols;
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var gIdx = 0; gIdx < groups.length; gIdx++) ...[
-              if (gIdx > 0) const SizedBox(height: 18),
-              Text(
-                groups[gIdx].heading.toUpperCase(),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.7,
-                  color: p.textMuted,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: groups[gIdx].items.map((m) {
-                  return SizedBox(
-                    width: cardWidth,
-                    child: ScholaCard(
-                      padding: const EdgeInsets.all(14),
-                      color: p.surfaceSubtle,
-                      onTap: () => PortalNavigator.go(context, m.route),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: m.bg,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(m.icon, size: 19, color: m.accent),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  m.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: p.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  m.subtitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: p.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Icon(
-                            Icons.chevron_right,
-                            size: 18,
-                            color: p.textMuted,
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _AttentionTile extends StatelessWidget {
-  const _AttentionTile({
-    required this.title,
-    required this.detail,
-    required this.actionLabel,
-    required this.isWarning,
-    required this.onTap,
-  });
-
-  final String title;
-  final String detail;
-  final String actionLabel;
-  final bool isWarning;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.schola;
-    return Container(
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: p.surfaceSubtle,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: p.border),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            isWarning ? Icons.error_outline : Icons.check_circle_outline,
-            size: 18,
-            color: isWarning ? p.warning : p.success,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  detail,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: p.textSecondary),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton(
-            onPressed: onTap,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: p.primary,
-              side: BorderSide(color: p.primarySoftBorder),
-              backgroundColor: p.surface,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            ),
-            child: Text(actionLabel, style: const TextStyle(fontSize: 12)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ChildMetric extends StatelessWidget {
-  const _ChildMetric({
-    required this.label,
-    required this.value,
-    this.valueColor,
-  });
-
-  final String label;
-  final String value;
-  final Color? valueColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.schola;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: TextStyle(fontSize: 11, color: p.textMuted)),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: valueColor ?? p.textPrimary,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      ],
-    );
-  }
 }
