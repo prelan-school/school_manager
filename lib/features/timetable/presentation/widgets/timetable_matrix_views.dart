@@ -266,19 +266,6 @@ class TimetableAllClassesMatrix extends ConsumerWidget {
     );
   }
 
-  TeacherEntity? _resolveAdminMatrixTeacher(
-    SchoolEcsState ecs,
-    AuthUser? user,
-  ) {
-    if (ecs.teachers.isEmpty) return null;
-    if (_selectedTeacherId != null) {
-      final picked =
-          ecs.teachers.where((t) => t.id == _selectedTeacherId).firstOrNull;
-      if (picked != null) return picked;
-    }
-    return ecs.teachers.first;
-  }
-
 }
 
 class TimetableTeacherCoverageTable extends ConsumerWidget {
@@ -312,6 +299,19 @@ class TimetableTeacherCoverageTable extends ConsumerWidget {
   final ValueChanged<bool> onMatrixShowAllClassesChanged;
   final String defaultClassroomId;
   final ValueChanged<String> onClassroomSelected;
+
+  TeacherEntity? _resolveAdminMatrixTeacher(
+    SchoolEcsState ecs,
+    AuthUser? user,
+  ) {
+    if (ecs.teachers.isEmpty) return null;
+    if (selectedTeacherId != null) {
+      final picked =
+          ecs.teachers.where((t) => t.id == selectedTeacherId).firstOrNull;
+      if (picked != null) return picked;
+    }
+    return ecs.teachers.first;
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -692,6 +692,8 @@ class TimetableTeacherCoverageTable extends ConsumerWidget {
                               ),
                               for (final day in days)
                                 _buildMatrixGridCell(
+                                  context: context,
+                                  ref: ref,
                                   p: p,
                                   role: role,
                                   cls: cls,
@@ -708,6 +710,8 @@ class TimetableTeacherCoverageTable extends ConsumerWidget {
                                       .toList()
                                     ..sort((a, b) => a.period.compareTo(b.period)),
                                   subjectById: subjectById,
+                                  defaultClassroomId: defaultClassroomId,
+                                  onClassroomSelected: onClassroomSelected,
                                 ),
                             ],
                           ),
@@ -960,6 +964,8 @@ Widget _buildMatrixClassHeaderCell({
 }
 
 Widget _buildMatrixGridCell({
+  required BuildContext context,
+  required WidgetRef ref,
   required ScholaPalette p,
   required PortalRole role,
   required ClassroomEntity cls,
@@ -967,6 +973,8 @@ Widget _buildMatrixGridCell({
   required bool isHomeroom,
   required List<TimetableSlotEntity> daySlots,
   required Map<String, SubjectEntity> subjectById,
+  required String defaultClassroomId,
+  required ValueChanged<String> onClassroomSelected,
 }) {
   final classIsOn = day.classroomIds.contains(cls.id);
 
@@ -979,10 +987,14 @@ Widget _buildMatrixGridCell({
           for (var i = 0; i < daySlots.length; i++) ...[
             if (i > 0) const SizedBox(height: 6),
             _buildGreenSlotTile(
+              context: context,
+              ref: ref,
               p: p,
               role: role,
               slot: daySlots[i],
               subject: subjectById[daySlots[i].subjectId],
+              defaultClassroomId: defaultClassroomId,
+              onClassroomSelected: onClassroomSelected,
             ),
           ],
         ],
@@ -1057,10 +1069,14 @@ Widget _buildMatrixGridCell({
 }
 
 Widget _buildGreenSlotTile({
+  required BuildContext context,
+  required WidgetRef ref,
   required ScholaPalette p,
   required PortalRole role,
   required TimetableSlotEntity slot,
   required SubjectEntity? subject,
+  required String defaultClassroomId,
+  required ValueChanged<String> onClassroomSelected,
 }) {
   final subjCode = subject?.code ?? slot.subjectId;
   final subjName = subject?.name ?? 'Learning Area';

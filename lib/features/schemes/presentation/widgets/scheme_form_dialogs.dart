@@ -5,6 +5,7 @@ import '../../../../core/ecs/ecs_providers.dart';
 import '../../../../core/ecs/school_entity.dart';
 import '../../../../core/ecs/teacher_scope.dart';
 import '../../../../core/ecs/uniqueness_engine.dart';
+import '../../../../core/utils/csv_parse.dart';
 import '../../../../core/widgets/action_feedback.dart';
 import '../../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../../../core/widgets/unique_conflict_banner.dart';

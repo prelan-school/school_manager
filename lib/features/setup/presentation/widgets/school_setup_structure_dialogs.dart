@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../core/ecs/academic_year.dart';
@@ -214,8 +215,9 @@ void showSubjectFormDialog(
 
   showDialog<void>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (modalCtx, setModalState) {
+    builder: (ctx) => Consumer(
+      builder: (_, ref, __) => StatefulBuilder(
+        builder: (modalCtx, setModalState) {
         final dp = modalCtx.schola;
         final liveEcs = ref.read(schoolEcsProvider);
         final liveConflict = UniquenessRegistry.checkSubject(
@@ -367,7 +369,8 @@ void showSubjectFormDialog(
             ),
           ],
         );
-      },
+        },
+      ),
     ),
   );
 }
@@ -394,8 +397,9 @@ void showClassroomFormDialog(
 
   showDialog<void>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (modalCtx, setModalState) {
+    builder: (ctx) => Consumer(
+      builder: (_, ref, __) => StatefulBuilder(
+        builder: (modalCtx, setModalState) {
         final dp = modalCtx.schola;
         final streamText = streamCtrl.text.trim();
         final previewLabel = formatClassroomStreamName(
@@ -593,7 +597,8 @@ void showClassroomFormDialog(
             ),
           ],
         );
-      },
+        },
+      ),
     ),
   );
 }

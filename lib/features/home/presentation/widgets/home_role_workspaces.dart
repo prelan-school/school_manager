@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../app/router.dart';
@@ -6,8 +7,10 @@ import '../../../../core/ecs/school_entity.dart';
 import '../../../../core/ecs/teacher_scope.dart';
 import '../../../../core/widgets/action_feedback.dart';
 import '../../../learners/domain/learner.dart';
+import '../../../learners/domain/learner_longitudinal_system.dart';
+import '../../../lesson_plans/domain/lesson_plan.dart';
 
-class HomeTeacherWorkspaceSection extends StatelessWidget {
+class HomeTeacherWorkspaceSection extends ConsumerWidget {
   const HomeTeacherWorkspaceSection({
     super.key,
     required this.ecsState,
@@ -29,8 +32,8 @@ class HomeTeacherWorkspaceSection extends StatelessWidget {
   final bool isBusy;
   final Future<void> Function(Future<void> Function() task) onRunLocked;
 
-    @override
-    Widget build(BuildContext context) {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     if (!scope.hasTeacherProfile) {
       return ScholaCard(
         padding: const EdgeInsets.all(20),
@@ -352,7 +355,7 @@ class HomeTeacherWorkspaceSection extends StatelessWidget {
   }
 }
 
-class HomeParentChildrenSection extends StatelessWidget {
+class HomeParentChildrenSection extends ConsumerWidget {
   const HomeParentChildrenSection({
     super.key,
     required this.ecsState,
@@ -372,8 +375,8 @@ class HomeParentChildrenSection extends StatelessWidget {
   final bool isBusy;
   final Future<void> Function(Future<void> Function() task) onRunLocked;
 
-    @override
-    Widget build(BuildContext context) {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

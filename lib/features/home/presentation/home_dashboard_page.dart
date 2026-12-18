@@ -16,6 +16,7 @@ import '../../../core/widgets/data_entry_templates_dialog.dart'
     deferred as data_entry_templates;
 import '../../../core/widgets/deferred_route_view.dart';
 import '../../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
+import '../../../features/assessment_books/domain/assessment_entry.dart';
 import '../../../features/auth/data/firebase_auth_repository.dart';
 import '../../../features/auth/domain/auth_user.dart';
 import '../../../features/class_register/domain/attendance_record.dart';

@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../core/ecs/academic_year.dart';
@@ -211,7 +212,7 @@ class SchoolSetupArchiveVaultTab extends StatelessWidget {
 
 }
 
-class SchoolSetupAcademicYearsTab extends StatelessWidget {
+class SchoolSetupAcademicYearsTab extends ConsumerWidget {
   const SchoolSetupAcademicYearsTab({
     super.key,
     required this.ecs,
@@ -226,7 +227,7 @@ class SchoolSetupAcademicYearsTab extends StatelessWidget {
   final Future<void> Function(Future<void> Function() task) onRunLocked;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final p = context.schola;
     final years = ecs.academicYears.isNotEmpty
         ? ecs.academicYears

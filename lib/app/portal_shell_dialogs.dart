@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +8,7 @@ import '../core/ecs/ecs_providers.dart';
 import '../core/ecs/school_entity.dart';
 import '../core/ecs/teacher_scope.dart';
 import '../core/widgets/action_feedback.dart';
+import '../core/widgets/blocking_lottie_overlay.dart';
 import '../features/auth/data/firebase_auth_repository.dart';
 import 'app_theme.dart';
 import 'portal_nav_models.dart';
@@ -223,11 +226,11 @@ void showPortalGroupedMenuSheet(
                           children: items.where((i) => i.group == grp).map((
                             item,
                           ) {
-                            final isSelected = isSelected(item);
+                            final itemSelected = isSelected(item);
                             return SizedBox(
                               width: tileWidth,
                               child: Material(
-                                color: isSelected
+                                color: itemSelected
                                     ? p.primarySoftBg
                                     : p.surfaceSubtle,
                                 borderRadius: BorderRadius.circular(10),
@@ -245,7 +248,7 @@ void showPortalGroupedMenuSheet(
                                     decoration: BoxDecoration(
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
-                                        color: isSelected
+                                        color: itemSelected
                                             ? p.primarySoftBorder
                                             : p.border,
                                       ),
@@ -256,7 +259,7 @@ void showPortalGroupedMenuSheet(
                                           width: 32,
                                           height: 32,
                                           decoration: BoxDecoration(
-                                            color: isSelected
+                                            color: itemSelected
                                                 ? p.surface
                                                 : p.surfaceMuted,
                                             borderRadius:
@@ -268,7 +271,7 @@ void showPortalGroupedMenuSheet(
                                           child: Icon(
                                             item.icon,
                                             size: 16,
-                                            color: isSelected
+                                            color: itemSelected
                                                 ? p.primary
                                                 : p.textSecondary,
                                           ),
@@ -287,7 +290,7 @@ void showPortalGroupedMenuSheet(
                                                 style: TextStyle(
                                                   fontSize: 12.5,
                                                   fontWeight: FontWeight.w700,
-                                                  color: isSelected
+                                                  color: itemSelected
                                                       ? p.primary
                                                       : p.textPrimary,
                                                 ),

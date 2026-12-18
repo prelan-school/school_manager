@@ -28,6 +28,8 @@ Widget buildLearnerProfileSectionWidget(
   ScholaPalette p, {
   required String timelineFilter,
   required ValueChanged<String> onTimelineFilterChanged,
+  required bool isBusy,
+  required Future<void> Function(Future<void> Function() task) onRunLocked,
   required String Function(String en) tr,
 }) {
   final canLog = role == PortalRole.admin ||
@@ -834,7 +836,7 @@ Widget buildLearnerProfileSectionWidget(
                               FilledButton.tonal(
                                 onPressed: isBusy
                                     ? null
-                                    : () => runLockedAction(() async {
+                                    : () => onRunLocked(() async {
                                           final wasSigned =
                                               d.parentAcknowledged;
                                           await ref
