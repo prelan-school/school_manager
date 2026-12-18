@@ -6,7 +6,8 @@ import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/i18n/i18n.dart';
 import '../../../core/widgets/blocking_lottie_overlay.dart';
-import '../../../core/widgets/user_guide_dialog.dart';
+import '../../../core/widgets/deferred_route_view.dart';
+import '../../../core/widgets/user_guide_dialog.dart' deferred as user_guide_dialog;
 import '../data/firebase_auth_repository.dart';
 import '../domain/auth_user.dart';
 
@@ -371,7 +372,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           message: 'Open User Guide (Web & PDF)',
                           child: InkWell(
                             borderRadius: BorderRadius.circular(8),
-                            onTap: () => showScholaUserGuideDialog(context),
+                            onTap: () => runDeferredAction(
+                              context,
+                              moduleKey: 'user_guide_dialog',
+                              loadLibrary: user_guide_dialog.loadLibrary,
+                              action: (ctx) => user_guide_dialog
+                                  .showScholaUserGuideDialog(ctx),
+                            ),
                             child: Container(
                               height: 36,
                               padding: const EdgeInsets.symmetric(
