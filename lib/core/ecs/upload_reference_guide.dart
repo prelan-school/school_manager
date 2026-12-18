@@ -57,11 +57,11 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
         aliases: ['grade_level', 'classroom', 'class_name', 'class', 'stream'],
       ),
       UploadColumnSpec(
-        header: 'subject',
+        header: 'subject_code',
         requiredInUpload: true,
         acceptedValues:
-            'Subject code (recommended, e.g. MATH) or exact Subject name from Subjects table below.',
-        aliases: ['subject_code', 'learning_area', 'study_area'],
+            'Subject code (e.g. MATH, ENG, KISW, SCI). Case-insensitive. Check the Subjects table below for valid learning area codes.',
+        aliases: ['subject', 'learning_area', 'study_area'],
       ),
       UploadColumnSpec(
         header: 'term',
@@ -227,11 +227,11 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
         aliases: ['class', 'grade', 'classname'],
       ),
       UploadColumnSpec(
-        header: 'subject',
+        header: 'subject_code',
         requiredInUpload: true,
         acceptedValues:
-            'Subject code (e.g. MATH) or Subject name matching the Scheme.',
-        aliases: ['subject_code', 'learning_area', 'study_area'],
+            'Subject code matching the Scheme (e.g. MATH). Full subject names are also accepted.',
+        aliases: ['subject', 'learning_area', 'study_area'],
       ),
       UploadColumnSpec(
         header: 'substrand_code',

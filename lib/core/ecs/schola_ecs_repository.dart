@@ -670,21 +670,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     return prependFresh ? [...fresh, ...updated] : [...updated, ...fresh];
   }
 
-  List<T> _dedupeByKey<T>(
-    Iterable<T> primary,
-    Iterable<T> secondary,
-    String Function(T) keyOf,
-  ) {
-    final map = <String, T>{};
-    for (final item in secondary) {
-      map[keyOf(item)] = item;
-    }
-    for (final item in primary) {
-      map[keyOf(item)] = item;
-    }
-    return map.values.toList();
-  }
-
   List<T> _replaceYearSlice<T>(
     List<T> existing,
     List<T> incoming,
@@ -2474,7 +2459,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           (l) => l.id,
           removeFromExistingWhere: category == null
               ? null
-              : (l) => l.resolvedCategory == category,
+              : (l) => l!.resolvedCategory == category,
         )..sort((a, b) => b.timestamp.compareTo(a.timestamp));
         state = state.copyWith(auditLogs: nextLogs);
       },
