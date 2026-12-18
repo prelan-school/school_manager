@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
@@ -26,6 +27,7 @@ class LessonPlansPage extends ConsumerStatefulWidget {
 class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
   String _filterMode = 'all'; // 'all' | 'planned' | 'in_progress' | 'taught'
   String _classroomFilter = 'ALL';
+  String _subjectFilter = 'ALL';
 
   @override
   void initState() {
@@ -230,13 +232,61 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
       return;
     }
 
-    var substrandId = existing?.substrandId ?? yearSubstrands.first.id;
+    final baseSubjects = scope.visibleSubjects(ecs);
+    final dialogSubjects = <SubjectEntity>[
+      ...baseSubjects,
+      if (existing != null &&
+          !baseSubjects.any((s) => s.id == existing.subjectId))
+        ...ecs.subjects.where((s) => s.id == existing.subjectId),
+    ];
+
+    var selectedSubjectId = existing?.subjectId ??
+        (scope.isTeacher && baseSubjects.length == 1
+            ? baseSubjects.first.id
+            : 'ALL');
     var classroomId = existing?.classroomId ?? dialogClassrooms.first.id;
     var teacherId = existing?.teacherId ?? defaultTeacherId;
     if (!dialogTeachers.any((t) => t.id == teacherId)) {
       teacherId = dialogTeachers.first.id;
     }
     var status = existing?.status ?? LessonStatus.planned;
+
+    final initialClass =
+        ecs.classrooms.where((c) => c.id == classroomId).firstOrNull;
+    final initialClassStrandIds = initialClass == null
+        ? <String>{}
+        : yearStrands
+            .where(
+              (st) => st.appliesToClassroom(
+                initialClass,
+                allClassrooms: ecs.classrooms,
+              ),
+            )
+            .map((st) => st.id)
+            .toSet();
+    final initialClassSubs = yearSubstrands
+        .where((sub) => initialClassStrandIds.contains(sub.strandId))
+        .toList();
+    final initialPool =
+        initialClassSubs.isNotEmpty ? initialClassSubs : yearSubstrands;
+    final initialSubjectPool =
+        (selectedSubjectId == 'ALL' || selectedSubjectId.isEmpty)
+            ? initialPool
+            : initialPool
+                .where((s) => s.subjectId == selectedSubjectId)
+                .toList();
+    final initialAvailable = initialSubjectPool.isNotEmpty
+        ? initialSubjectPool
+        : (selectedSubjectId != 'ALL'
+            ? yearSubstrands
+                .where((s) => s.subjectId == selectedSubjectId)
+                .toList()
+            : initialPool);
+
+    var substrandId = existing?.substrandId ??
+        (initialAvailable.isNotEmpty
+            ? initialAvailable.first.id
+            : yearSubstrands.first.id);
 
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     final dateCtrl = TextEditingController(
@@ -262,13 +312,16 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final experiencesCtrl = TextEditingController(
       text: existing?.learningExperiences ?? '',
     );
+
+    final initialSub =
+        yearSubstrands.where((s) => s.id == substrandId).firstOrNull;
     var selectedResources = canonicalizeLearningResourceTokens(
       ecs.learningResources,
-      existing?.learningResources ?? const [],
+      existing?.learningResources ?? (initialSub?.learningResources ?? const []),
     ).canonical;
     var selectedMethods = canonicalizeAssessmentMethodTokens(
       ecs.assessmentMethods,
-      existing?.assessmentMethods ?? const [],
+      existing?.assessmentMethods ?? (initialSub?.assessmentMethods ?? const []),
     ).canonical;
     final assessmentActivityCtrl = TextEditingController(
       text: existing?.assessmentActivity ?? '',
@@ -312,19 +365,34 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
               final classSubstrands = yearSubstrands
                   .where((sub) => classStrandIds.contains(sub.strandId))
                   .toList();
-              final availableSubstrands =
+              final poolSubstrands =
                   classSubstrands.isNotEmpty ? classSubstrands : yearSubstrands;
+
+              final filteredBySubject =
+                  (selectedSubjectId == 'ALL' || selectedSubjectId.isEmpty)
+                      ? poolSubstrands
+                      : poolSubstrands
+                          .where((s) => s.subjectId == selectedSubjectId)
+                          .toList();
+
+              final availableSubstrands = filteredBySubject.isNotEmpty
+                  ? filteredBySubject
+                  : (selectedSubjectId != 'ALL'
+                      ? yearSubstrands
+                          .where((s) => s.subjectId == selectedSubjectId)
+                          .toList()
+                      : poolSubstrands);
+
               if (!availableSubstrands.any((s) => s.id == substrandId) &&
                   availableSubstrands.isNotEmpty) {
                 substrandId = availableSubstrands.first.id;
               }
               final activeSub = availableSubstrands
-                  .where((s) => s.id == substrandId)
-                  .firstOrNull;
+                      .where((s) => s.id == substrandId)
+                      .firstOrNull ??
+                  yearSubstrands.where((s) => s.id == substrandId).firstOrNull;
 
-              final candidateSub = availableSubstrands
-                  .where((s) => s.id == substrandId)
-                  .firstOrNull;
+              final candidateSub = activeSub;
               final previewDate = dateCtrl.text.trim().isEmpty
                   ? '${liveEcs.activeAcademicYear}-11-26'
                   : dateCtrl.text.trim();
@@ -355,541 +423,1187 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                     );
               final activeConflict = serverConflict ?? liveConflict;
 
+              final double dialogWidth = math.min(
+                560.0,
+                math.max(280.0, MediaQuery.sizeOf(ctx).width - 64),
+              );
+
               return AlertDialog(
-                title: Text(
-                  existing == null
-                      ? 'Register Lesson Plan'
-                      : 'Edit Registered Lesson',
-                ),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                title: Row(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            key: ValueKey(('dd_26', classroomId)),
-                            initialValue: classroomId,
-                            isExpanded: true,
-                            decoration: const InputDecoration(labelText: 'Classroom'),
-                            items: dialogClassrooms
-                                .map(
-                                  (c) => DropdownMenuItem(
-                                    value: c.id,
-                                    child: Text(
-                                      c.name,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) {
-                                setModalState(() {
-                                  classroomId = v;
-                                  final nextClass = liveEcs.classrooms
-                                      .where((c) => c.id == v)
-                                      .firstOrNull;
-                                  final nextStrandIds = nextClass == null
-                                      ? <String>{}
-                                      : yearStrands
-                                          .where(
-                                            (st) => st.appliesToClassroom(
-                                              nextClass,
-                                              allClassrooms: liveEcs.classrooms,
-                                            ),
-                                          )
-                                          .map((st) => st.id)
-                                          .toSet();
-                                  final nextSubs = yearSubstrands
-                                      .where((sub) =>
-                                          nextStrandIds.contains(sub.strandId))
-                                      .toList();
-                                  if (nextSubs.isNotEmpty) {
-                                    substrandId = nextSubs.first.id;
-                                  }
-                                });
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            key: ValueKey(('dd_27', teacherId)),
-                            initialValue: teacherId,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Assigned Teacher',
-                            ),
-                            items: dialogTeachers
-                                .map(
-                                  (t) => DropdownMenuItem(
-                                    value: t.id,
-                                    child: Text(
-                                      t.name,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: role == PortalRole.admin
-                                ? (v) {
-                                    if (v != null) {
-                                      setModalState(() => teacherId = v);
-                                    }
-                                  }
-                                : null,
-                          ),
-                        ),
-                      ],
+                    Icon(
+                      existing == null
+                          ? Icons.add_circle_outline
+                          : Icons.edit_note,
+                      color: dp.primary,
+                      size: 22,
                     ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(('dd_28', substrandId)),
-                      initialValue: substrandId,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: classSubstrands.isNotEmpty
-                            ? 'Linked Substrand (Class Scheme)'
-                            : 'Linked Substrand (All Classes)',
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        existing == null
+                            ? 'Register Lesson Plan'
+                            : 'Edit Registered Lesson',
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      items: availableSubstrands
-                          .map(
-                            (s) => DropdownMenuItem(
-                              value: s.id,
+                    ),
+                  ],
+                ),
+                content: SizedBox(
+                  width: dialogWidth,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey(('dd_26', classroomId)),
+                                initialValue: classroomId,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Classroom',
+                                  prefixIcon:
+                                      Icon(Icons.meeting_room_outlined, size: 18),
+                                ),
+                                items: dialogClassrooms
+                                    .map(
+                                      (c) => DropdownMenuItem(
+                                        value: c.id,
+                                        child: Text(
+                                          c.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setModalState(() {
+                                      classroomId = v;
+                                      final nextClass = liveEcs.classrooms
+                                          .where((c) => c.id == v)
+                                          .firstOrNull;
+                                      final nextStrandIds = nextClass == null
+                                          ? <String>{}
+                                          : yearStrands
+                                              .where(
+                                                (st) => st.appliesToClassroom(
+                                                  nextClass,
+                                                  allClassrooms:
+                                                      liveEcs.classrooms,
+                                                ),
+                                              )
+                                              .map((st) => st.id)
+                                              .toSet();
+                                      final nextPool = yearSubstrands
+                                          .where(
+                                            (sub) => nextStrandIds
+                                                .contains(sub.strandId),
+                                          )
+                                          .toList();
+                                      final pool = nextPool.isNotEmpty
+                                          ? nextPool
+                                          : yearSubstrands;
+                                      final filtered = (selectedSubjectId ==
+                                                  'ALL' ||
+                                              selectedSubjectId.isEmpty)
+                                          ? pool
+                                          : pool
+                                              .where(
+                                                (s) =>
+                                                    s.subjectId ==
+                                                    selectedSubjectId,
+                                              )
+                                              .toList();
+                                      final nextSubs = filtered.isNotEmpty
+                                          ? filtered
+                                          : pool;
+                                      if (nextSubs.isNotEmpty) {
+                                        substrandId = nextSubs.first.id;
+                                        if (existing == null &&
+                                            nextSubs.first.assessmentMethods
+                                                .isNotEmpty) {
+                                          selectedMethods =
+                                              canonicalizeAssessmentMethodTokens(
+                                            liveEcs.assessmentMethods,
+                                            nextSubs.first.assessmentMethods,
+                                          ).canonical;
+                                        }
+                                      }
+                                    });
+                                  }
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey(('dd_27', teacherId)),
+                                initialValue: teacherId,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Assigned Teacher',
+                                  prefixIcon:
+                                      Icon(Icons.person_outline, size: 18),
+                                ),
+                                items: dialogTeachers
+                                    .map(
+                                      (t) => DropdownMenuItem(
+                                        value: t.id,
+                                        child: Text(
+                                          t.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: role == PortalRole.admin
+                                    ? (v) {
+                                        if (v != null) {
+                                          setModalState(() => teacherId = v);
+                                        }
+                                      }
+                                    : null,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          key: ValueKey(('dd_lp_subj', selectedSubjectId)),
+                          initialValue: (selectedSubjectId == 'ALL' ||
+                                  dialogSubjects.any(
+                                    (s) => s.id == selectedSubjectId,
+                                  ))
+                              ? selectedSubjectId
+                              : 'ALL',
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Learning Area / Subject Filter',
+                            prefixIcon: Icon(Icons.school_outlined, size: 18),
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: 'ALL',
                               child: Text(
-                                '${s.code} — ${s.title}',
+                                'All Learning Areas / Subjects',
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) {
-                          setModalState(() {
-                            substrandId = v;
-                          });
-                        }
-                      },
-                    ),
-                    if (activeSub != null &&
-                        (activeSub.learningOutcome.isNotEmpty ||
-                            activeSub.hasRichCurriculumData)) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: dp.primarySoftBg,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: dp.primarySoftBorder),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Inherited from Scheme (${activeSub.code})',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: dp.primary,
-                              ),
-                            ),
-                            if (activeSub.learningOutcome.isNotEmpty) ...[
-                              const SizedBox(height: 3),
-                              Text(
-                                'Outcome: ${activeSub.learningOutcome}',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: dp.textPrimary,
-                                ),
-                              ),
-                            ],
-                            if (activeSub.keyInquiryQuestions.isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                'Inquiry: ${activeSub.keyInquiryQuestions.join(' · ')}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: dp.textSecondary,
-                                ),
-                              ),
-                            ],
-                            if (activeSub.learningResources.isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                'Resources: ${resolveLearningResourceDisplays(activeSub.learningResources, resourceCatalog).join(', ')}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: dp.textSecondary,
-                                ),
-                              ),
-                            ],
-                            if (activeSub.assessmentMethods.isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                'Assessment Methods: ${resolveAssessmentMethodDisplays(activeSub.assessmentMethods, methodCatalog).join(', ')}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: dp.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: titleCtrl,
-                      onChanged: (_) => setModalState(() {
-                        serverConflict = null;
-                        error = null;
-                      }),
-                      decoration: const InputDecoration(
-                        labelText: 'Lesson Focus Title *',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: DropdownButtonFormField<LessonStatus>(
-                            key: ValueKey(('dd_30', status)),
-                            initialValue: status,
-                            isExpanded: true,
-                            decoration: const InputDecoration(labelText: 'Status'),
-                            items: LessonStatus.values
-                                .map(
-                                  (st) => DropdownMenuItem(
-                                    value: st,
-                                    child: Text(
-                                      st.label,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) {
-                                setModalState(() {
-                                  status = v;
-                                });
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 1,
-                          child: TextField(
-                            controller: deliveredCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Delivered'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: DropdownButtonFormField<String>(
-                            key: ValueKey(('dd_lp_wk', selectedWeek)),
-                            initialValue: selectedWeek,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Week Window',
-                            ),
-                            items: [
-                              DropdownMenuItem(
-                                value: '',
+                            ...dialogSubjects.map(
+                              (s) => DropdownMenuItem(
+                                value: s.id,
                                 child: Text(
-                                  'Inherit from Scheme (${activeSub?.weekLabel.isNotEmpty == true ? activeSub!.weekLabel : 'Flexible'})',
+                                  '${s.code} · ${s.name}',
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              ...weekOptions.map(
-                                (w) => DropdownMenuItem(
-                                  value: w,
-                                  child: Text(w, overflow: TextOverflow.ellipsis),
-                                ),
-                              ),
-                            ],
-                            onChanged: isSubmitting
-                                ? null
-                                : (v) {
-                                    if (v != null) {
-                                      setModalState(() => selectedWeek = v);
-                                    }
-                                  },
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 2,
-                          child: DropdownButtonFormField<int>(
-                            key: ValueKey(('dd_lp_prd', selectedPeriods)),
-                            initialValue: selectedPeriods,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Planned Periods',
                             ),
-                            items: periodOptions
-                                .map(
-                                  (n) => DropdownMenuItem(
-                                    value: n,
-                                    child: Text(
-                                      '$n period${n == 1 ? '' : 's'}',
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setModalState(() {
+                                selectedSubjectId = v;
+                                final nextPool = classSubstrands.isNotEmpty
+                                    ? classSubstrands
+                                    : yearSubstrands;
+                                final nextSubs = (v == 'ALL' || v.isEmpty)
+                                    ? nextPool
+                                    : nextPool
+                                        .where((s) => s.subjectId == v)
+                                        .toList();
+                                final effectiveSubs = nextSubs.isNotEmpty
+                                    ? nextSubs
+                                    : (v != 'ALL'
+                                        ? yearSubstrands
+                                            .where((s) => s.subjectId == v)
+                                            .toList()
+                                        : nextPool);
+                                if (effectiveSubs.isNotEmpty &&
+                                    !effectiveSubs
+                                        .any((s) => s.id == substrandId)) {
+                                  substrandId = effectiveSubs.first.id;
+                                  final newSub = effectiveSubs.first;
+                                  if (existing == null &&
+                                      newSub.assessmentMethods.isNotEmpty) {
+                                    selectedMethods =
+                                        canonicalizeAssessmentMethodTokens(
+                                      liveEcs.assessmentMethods,
+                                      newSub.assessmentMethods,
+                                    ).canonical;
+                                  }
+                                }
+                              });
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          key: ValueKey((
+                            'dd_28',
+                            '$classroomId-$selectedSubjectId-$substrandId',
+                          )),
+                          initialValue:
+                              availableSubstrands.any((s) => s.id == substrandId)
+                                  ? substrandId
+                                  : (availableSubstrands.firstOrNull?.id),
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: selectedSubjectId != 'ALL'
+                                ? 'Linked Substrand (${dialogSubjects.where((s) => s.id == selectedSubjectId).firstOrNull?.code ?? 'Selected Subject'})'
+                                : (classSubstrands.isNotEmpty
+                                    ? 'Linked Substrand (Class Scheme)'
+                                    : 'Linked Substrand (All Schemes)'),
+                            prefixIcon:
+                                const Icon(Icons.bookmark_outline, size: 18),
+                          ),
+                          items: availableSubstrands.map((s) {
+                            final subSubj = liveEcs.subjects
+                                .where((sub) => sub.id == s.subjectId)
+                                .firstOrNull;
+                            final prefix =
+                                (selectedSubjectId == 'ALL' && subSubj != null)
+                                    ? '[${subSubj.code}] '
+                                    : '';
+                            return DropdownMenuItem(
+                              value: s.id,
+                              child: Text(
+                                '$prefix${s.code} — ${s.title}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              setModalState(() {
+                                substrandId = v;
+                                final newSub = availableSubstrands
+                                    .where((s) => s.id == v)
+                                    .firstOrNull;
+                                if (newSub != null &&
+                                    existing == null &&
+                                    newSub.assessmentMethods.isNotEmpty) {
+                                  selectedMethods =
+                                      canonicalizeAssessmentMethodTokens(
+                                    liveEcs.assessmentMethods,
+                                    newSub.assessmentMethods,
+                                  ).canonical;
+                                }
+                              });
+                            }
+                          },
+                        ),
+                        if (activeSub != null) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: dp.primarySoftBg,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: dp.primarySoftBorder),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    ScholaBadge(
+                                      label: activeSub.code,
+                                      foreground: dp.primary,
+                                      background: dp.surface,
+                                      borderColor: dp.primarySoftBorder,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        activeSub.title,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: dp.primary,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (activeSub.targetLessons > 0)
+                                      ScholaBadge(
+                                        label:
+                                            '${activeSub.targetLessons} lessons',
+                                        foreground: dp.textSecondary,
+                                        background: dp.surfaceMuted,
+                                        borderColor: dp.border,
+                                      ),
+                                  ],
+                                ),
+                                if (activeSub.learningOutcome.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Outcome: ${activeSub.learningOutcome}',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: dp.textPrimary,
                                     ),
                                   ),
-                                )
-                                .toList(),
-                            onChanged: isSubmitting
-                                ? null
-                                : (v) {
-                                    if (v != null) {
-                                      setModalState(() => selectedPeriods = v);
-                                    }
-                                  },
+                                ],
+                                if (activeSub
+                                    .keyInquiryQuestions.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Inquiry: ${activeSub.keyInquiryQuestions.join(' · ')}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: dp.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                                if (activeSub.assessmentMethods.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Scheme Methods: ${resolveAssessmentMethodDisplays(activeSub.assessmentMethods, methodCatalog).join(', ')}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: dp.primary,
+                                    ),
+                                  ),
+                                ],
+                                if (activeSub.learningResources.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Scheme Resources: ${resolveLearningResourceDisplays(activeSub.learningResources, resourceCatalog).join(', ')}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: dp.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: dateCtrl,
-                      onChanged: (_) => setModalState(() {
-                        serverConflict = null;
-                        error = null;
-                      }),
-                      decoration: const InputDecoration(
-                        labelText: 'Scheduled Date (YYYY-MM-DD)',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    ReusableCatalogMultiSelect(
-                      label: 'Learning Resources (Blank inherits from Scheme)',
-                      hint: 'Inherit from Scheme or pick resources',
-                      selectedTokens: selectedResources,
-                      enabled: !isSubmitting,
-                      options: [
-                        for (final r in resourceCatalog)
-                          CatalogPickerOption(
-                            code: r.code,
-                            name: r.name,
-                            subtitle: r.category,
-                          ),
-                      ],
-                      resolveDisplayLabel: (token) =>
-                          formatLearningResourceLabel(token, resourceCatalog),
-                      onOpenPicker: () => showLearningResourceMultiSelectDialog(
-                        ctx,
-                        dialogRef,
-                        initialSelected: selectedResources,
-                        title: 'Select Lesson Learning Resources',
-                      ),
-                      onQuickRegister: () =>
-                          showLearningResourceFormDialog(ctx, dialogRef),
-                      onChanged: (next) =>
-                          setModalState(() => selectedResources = next),
-                    ),
-                    const SizedBox(height: 12),
-                    ReusableCatalogMultiSelect(
-                      label: 'Assessment Methods (Blank inherits from Scheme)',
-                      hint: 'Inherit from Scheme or pick assessment methods',
-                      selectedTokens: selectedMethods,
-                      enabled: !isSubmitting,
-                      options: [
-                        for (final m in methodCatalog)
-                          CatalogPickerOption(
-                            code: m.code,
-                            name: m.name,
-                            subtitle: m.description,
-                          ),
-                      ],
-                      resolveDisplayLabel: (token) =>
-                          formatAssessmentMethodLabel(token, methodCatalog),
-                      onOpenPicker: () => showAssessmentMethodMultiSelectDialog(
-                        ctx,
-                        dialogRef,
-                        initialSelected: selectedMethods,
-                        title: 'Select Lesson Assessment Methods',
-                      ),
-                      onQuickRegister: () =>
-                          showAssessmentMethodFormDialog(ctx, dialogRef),
-                      onChanged: (next) =>
-                          setModalState(() => selectedMethods = next),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: reflectionCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Teaching Reflection / Notes',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      title: Text(
-                        'Optional Curriculum Overrides (Blank fields inherit from Scheme)',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: dp.primary,
-                        ),
-                      ),
-                      children: [
-                        const SizedBox(height: 6),
+                        ],
+                        const SizedBox(height: 12),
                         TextField(
-                          controller: outcomeCtrl,
+                          controller: titleCtrl,
+                          onChanged: (_) => setModalState(() {
+                            serverConflict = null;
+                            error = null;
+                          }),
+                          decoration: const InputDecoration(
+                            labelText: 'Lesson Focus Title *',
+                            prefixIcon: Icon(Icons.title, size: 18),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: TextField(
+                                controller: dateCtrl,
+                                onChanged: (_) => setModalState(() {
+                                  serverConflict = null;
+                                  error = null;
+                                }),
+                                decoration: InputDecoration(
+                                  labelText: 'Scheduled Date (YYYY-MM-DD) *',
+                                  prefixIcon: const Icon(
+                                    Icons.event_outlined,
+                                    size: 18,
+                                  ),
+                                  suffixIcon: IconButton(
+                                    tooltip: 'Pick date',
+                                    icon: const Icon(
+                                      Icons.calendar_month_outlined,
+                                      size: 18,
+                                    ),
+                                    onPressed: isSubmitting
+                                        ? null
+                                        : () async {
+                                            final parsed = DateTime.tryParse(
+                                                  dateCtrl.text.trim(),
+                                                ) ??
+                                                DateTime.now();
+                                            final picked = await showDatePicker(
+                                              context: ctx,
+                                              initialDate: parsed,
+                                              firstDate: DateTime(2020),
+                                              lastDate: DateTime(2035),
+                                            );
+                                            if (picked != null && ctx.mounted) {
+                                              final y = picked.year
+                                                  .toString()
+                                                  .padLeft(4, '0');
+                                              final m = picked.month
+                                                  .toString()
+                                                  .padLeft(2, '0');
+                                              final d = picked.day
+                                                  .toString()
+                                                  .padLeft(2, '0');
+                                              dateCtrl.text = '$y-$m-$d';
+                                              setModalState(() {
+                                                serverConflict = null;
+                                                error = null;
+                                              });
+                                            }
+                                          },
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 2,
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey(('dd_lp_wk', selectedWeek)),
+                                initialValue: selectedWeek,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Week Window',
+                                ),
+                                items: [
+                                  DropdownMenuItem(
+                                    value: '',
+                                    child: Text(
+                                      'Inherit (${activeSub?.weekLabel.isNotEmpty == true ? activeSub!.weekLabel : 'Auto'})',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  ...weekOptions.map(
+                                    (w) => DropdownMenuItem(
+                                      value: w,
+                                      child: Text(
+                                        w,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: isSubmitting
+                                    ? null
+                                    : (v) {
+                                        if (v != null) {
+                                          setModalState(
+                                            () => selectedWeek = v,
+                                          );
+                                        }
+                                      },
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: DropdownButtonFormField<int>(
+                                key: ValueKey(('dd_lp_prd', selectedPeriods)),
+                                initialValue: selectedPeriods,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Planned Periods',
+                                ),
+                                items: periodOptions
+                                    .map(
+                                      (n) => DropdownMenuItem(
+                                        value: n,
+                                        child: Text(
+                                          '$n period${n == 1 ? '' : 's'}',
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: isSubmitting
+                                    ? null
+                                    : (v) {
+                                        if (v != null) {
+                                          setModalState(
+                                            () => selectedPeriods = v,
+                                          );
+                                        }
+                                      },
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: DropdownButtonFormField<LessonStatus>(
+                                key: ValueKey(('dd_30', status)),
+                                initialValue: status,
+                                isExpanded: true,
+                                decoration:
+                                    const InputDecoration(labelText: 'Status'),
+                                items: LessonStatus.values
+                                    .map(
+                                      (st) => DropdownMenuItem(
+                                        value: st,
+                                        child: Text(
+                                          st.label,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setModalState(() {
+                                      status = v;
+                                    });
+                                  }
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 1,
+                              child: TextField(
+                                controller: deliveredCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'Delivered',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        // Assessment Methods Direct Interactive Selector
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                  child: Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        'Assessment Methods',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: dp.textSecondary,
+                                        ),
+                                      ),
+                                      if (selectedMethods.isNotEmpty)
+                                        ScholaBadge(
+                                          label:
+                                              '${selectedMethods.length} selected',
+                                          foreground: dp.primary,
+                                          background: dp.primarySoftBg,
+                                          borderColor: dp.primarySoftBorder,
+                                        )
+                                      else
+                                        Text(
+                                          '(Blank inherits Scheme)',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: dp.textMuted,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Wrap(
+                                  spacing: 4,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (activeSub != null &&
+                                        activeSub.assessmentMethods.isNotEmpty)
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
+                                          ),
+                                        ),
+                                        onPressed: isSubmitting
+                                            ? null
+                                            : () {
+                                                setModalState(() {
+                                                  selectedMethods =
+                                                      canonicalizeAssessmentMethodTokens(
+                                                    liveEcs.assessmentMethods,
+                                                    activeSub.assessmentMethods,
+                                                  ).canonical;
+                                                });
+                                              },
+                                        icon: const Icon(Icons.sync, size: 14),
+                                        label: Text(
+                                          'Use Scheme (${activeSub.assessmentMethods.length})',
+                                          style: const TextStyle(fontSize: 11),
+                                        ),
+                                      ),
+                                    TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 2,
+                                        ),
+                                      ),
+                                      onPressed: isSubmitting
+                                          ? null
+                                          : () async {
+                                              final picked =
+                                                  await showAssessmentMethodMultiSelectDialog(
+                                                context,
+                                                dialogRef,
+                                                initialSelected:
+                                                    selectedMethods,
+                                                title:
+                                                    'Select Assessment Methods',
+                                              );
+                                              if (picked != null &&
+                                                  ctx.mounted) {
+                                                setModalState(
+                                                  () => selectedMethods =
+                                                      picked,
+                                                );
+                                              }
+                                            },
+                                      icon: const Icon(
+                                        Icons.fact_check_outlined,
+                                        size: 14,
+                                      ),
+                                      label: const Text(
+                                        'Catalog',
+                                        style: TextStyle(fontSize: 11),
+                                      ),
+                                    ),
+                                    if (selectedMethods.isNotEmpty)
+                                      TextButton(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                        ),
+                                        onPressed: isSubmitting
+                                            ? null
+                                            : () => setModalState(
+                                                  () => selectedMethods = [],
+                                                ),
+                                        child: const Text(
+                                          'Clear',
+                                          style: TextStyle(fontSize: 11),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: dp.surfaceMuted,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: dp.border),
+                              ),
+                              child: Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final m in methodCatalog) () {
+                                    final isChosen = selectedMethods.any(
+                                      (t) =>
+                                          t.toLowerCase() ==
+                                              m.code.toLowerCase() ||
+                                          t.toLowerCase() ==
+                                              m.name.toLowerCase(),
+                                    );
+                                    return FilterChip(
+                                      label: Text('${m.code} · ${m.name}'),
+                                      selected: isChosen,
+                                      onSelected: isSubmitting
+                                          ? null
+                                          : (bool checked) {
+                                              setModalState(() {
+                                                selectedMethods =
+                                                    selectedMethods
+                                                        .where(
+                                                          (t) =>
+                                                              t.toLowerCase() !=
+                                                                  m.code
+                                                                      .toLowerCase() &&
+                                                              t.toLowerCase() !=
+                                                                  m.name
+                                                                      .toLowerCase(),
+                                                        )
+                                                        .toList();
+                                                if (checked) {
+                                                  selectedMethods.add(m.code);
+                                                }
+                                              });
+                                            },
+                                      selectedColor: dp.primarySoftBg,
+                                      checkmarkColor: dp.primary,
+                                      labelStyle: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: isChosen
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                        color: isChosen
+                                            ? dp.primary
+                                            : dp.textPrimary,
+                                      ),
+                                      side: BorderSide(
+                                        color: isChosen ? dp.primary : dp.border,
+                                        width: isChosen ? 1.5 : 1.0,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    );
+                                  }(),
+                                  for (final customToken
+                                      in selectedMethods.where(
+                                    (t) => !methodCatalog.any(
+                                      (m) =>
+                                          m.code.toLowerCase() ==
+                                              t.toLowerCase() ||
+                                          m.name.toLowerCase() ==
+                                              t.toLowerCase(),
+                                    ),
+                                  ))
+                                    InputChip(
+                                      label: Text(customToken),
+                                      selected: true,
+                                      onDeleted: isSubmitting
+                                          ? null
+                                          : () => setModalState(() {
+                                                selectedMethods
+                                                    .remove(customToken);
+                                              }),
+                                      visualDensity: VisualDensity.compact,
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        // Learning Resources Selector
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                  child: Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        'Learning Resources',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: dp.textSecondary,
+                                        ),
+                                      ),
+                                      if (selectedResources.isNotEmpty)
+                                        ScholaBadge(
+                                          label:
+                                              '${selectedResources.length} selected',
+                                          foreground: dp.textPrimary,
+                                          background: dp.surfaceMuted,
+                                          borderColor: dp.border,
+                                        )
+                                      else
+                                        Text(
+                                          '(Blank inherits Scheme)',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: dp.textMuted,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Wrap(
+                                  spacing: 4,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (activeSub != null &&
+                                        activeSub.learningResources.isNotEmpty)
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
+                                          ),
+                                        ),
+                                        onPressed: isSubmitting
+                                            ? null
+                                            : () {
+                                                setModalState(() {
+                                                  selectedResources =
+                                                      canonicalizeLearningResourceTokens(
+                                                    liveEcs.learningResources,
+                                                    activeSub.learningResources,
+                                                  ).canonical;
+                                                });
+                                              },
+                                        icon: const Icon(Icons.sync, size: 14),
+                                        label: Text(
+                                          'Use Scheme (${activeSub.learningResources.length})',
+                                          style: const TextStyle(fontSize: 11),
+                                        ),
+                                      ),
+                                    TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 2,
+                                        ),
+                                      ),
+                                      onPressed: isSubmitting
+                                          ? null
+                                          : () async {
+                                              final picked =
+                                                  await showLearningResourceMultiSelectDialog(
+                                                context,
+                                                dialogRef,
+                                                initialSelected:
+                                                    selectedResources,
+                                                title:
+                                                    'Select Learning Resources',
+                                              );
+                                              if (picked != null &&
+                                                  ctx.mounted) {
+                                                setModalState(
+                                                  () => selectedResources =
+                                                      picked,
+                                                );
+                                              }
+                                            },
+                                      icon: const Icon(
+                                        Icons.inventory_2_outlined,
+                                        size: 14,
+                                      ),
+                                      label: const Text(
+                                        'Catalog',
+                                        style: TextStyle(fontSize: 11),
+                                      ),
+                                    ),
+                                    if (selectedResources.isNotEmpty)
+                                      TextButton(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                        ),
+                                        onPressed: isSubmitting
+                                            ? null
+                                            : () => setModalState(
+                                                  () => selectedResources = [],
+                                                ),
+                                        child: const Text(
+                                          'Clear',
+                                          style: TextStyle(fontSize: 11),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: dp.surfaceMuted,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: dp.border),
+                              ),
+                              child: Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final r in resourceCatalog.take(12)) () {
+                                    final isChosen = selectedResources.any(
+                                      (t) =>
+                                          t.toLowerCase() ==
+                                              r.code.toLowerCase() ||
+                                          t.toLowerCase() ==
+                                              r.name.toLowerCase(),
+                                    );
+                                    return FilterChip(
+                                      label: Text('${r.code} · ${r.name}'),
+                                      selected: isChosen,
+                                      onSelected: isSubmitting
+                                          ? null
+                                          : (bool checked) {
+                                              setModalState(() {
+                                                selectedResources =
+                                                    selectedResources
+                                                        .where(
+                                                          (t) =>
+                                                              t.toLowerCase() !=
+                                                                  r.code
+                                                                      .toLowerCase() &&
+                                                              t.toLowerCase() !=
+                                                                  r.name
+                                                                      .toLowerCase(),
+                                                        )
+                                                        .toList();
+                                                if (checked) {
+                                                  selectedResources.add(r.code);
+                                                }
+                                              });
+                                            },
+                                      selectedColor: dp.primarySoftBg,
+                                      checkmarkColor: dp.primary,
+                                      labelStyle: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: isChosen
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                        color: isChosen
+                                            ? dp.primary
+                                            : dp.textPrimary,
+                                      ),
+                                      side: BorderSide(
+                                        color: isChosen ? dp.primary : dp.border,
+                                        width: isChosen ? 1.5 : 1.0,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    );
+                                  }(),
+                                  for (final token in selectedResources.where(
+                                    (t) => !resourceCatalog.take(12).any(
+                                      (r) =>
+                                          r.code.toLowerCase() ==
+                                              t.toLowerCase() ||
+                                          r.name.toLowerCase() ==
+                                              t.toLowerCase(),
+                                    ),
+                                  ))
+                                    InputChip(
+                                      label: Text(
+                                        formatLearningResourceLabel(
+                                          token,
+                                          resourceCatalog,
+                                        ),
+                                      ),
+                                      selected: true,
+                                      onDeleted: isSubmitting
+                                          ? null
+                                          : () => setModalState(() {
+                                                selectedResources.remove(token);
+                                              }),
+                                      visualDensity: VisualDensity.compact,
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: reflectionCtrl,
                           maxLines: 2,
                           decoration: const InputDecoration(
-                            labelText: 'Specific Learning Outcomes (optional)',
+                            labelText: 'Teaching Reflection / Notes',
+                            prefixIcon: Icon(Icons.note_alt_outlined, size: 18),
                           ),
                         ),
                         const SizedBox(height: 10),
-                        TextField(
-                          controller: experiencesCtrl,
-                          maxLines: 2,
-                          decoration: const InputDecoration(
-                            labelText: 'Learning Experiences (optional)',
+                        ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          title: Text(
+                            'Optional Curriculum Overrides (Blank fields inherit from Scheme)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: dp.primary,
+                            ),
                           ),
+                          children: [
+                            const SizedBox(height: 6),
+                            TextField(
+                              controller: outcomeCtrl,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'Specific Learning Outcomes (optional)',
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: experiencesCtrl,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                labelText: 'Learning Experiences (optional)',
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: assessmentActivityCtrl,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'Assessment Activity / Evidence (optional)',
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
                         ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: assessmentActivityCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Assessment Activity / Evidence (optional)',
+                        if (activeConflict != null) ...[
+                          const SizedBox(height: 10),
+                          UniqueConflictBanner(conflict: activeConflict),
+                        ],
+                        if (error != null) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: dp.dangerSoftBg,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: dp.dangerBorder),
+                            ),
+                            child: Text(
+                              error!,
+                              style: TextStyle(
+                                color: dp.danger,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
+                        ],
                       ],
                     ),
-                    if (activeConflict != null) ...[
-                      const SizedBox(height: 10),
-                      UniqueConflictBanner(conflict: activeConflict),
-                    ],
-                    if (error != null) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: dp.dangerSoftBg,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: dp.dangerBorder),
-                        ),
-                        child: Text(
-                          error!,
-                          style: TextStyle(
-                            color: dp.danger,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: isSubmitting || liveConflict != null
-                    ? null
-                    : () async {
-                        final cleanTitle = titleCtrl.text.trim();
-                        if (cleanTitle.isEmpty) {
-                          setModalState(() {
-                            error = 'Enter a lesson focus title before saving.';
-                          });
-                          return;
-                        }
-                        final delivered = int.tryParse(deliveredCtrl.text.trim());
-                        if (delivered == null || delivered < 0) {
-                          setModalState(() {
-                            error = 'Delivered periods must be 0 or higher.';
-                          });
-                          return;
-                        }
-                        setModalState(() {
-                          isSubmitting = true;
-                          error = null;
-                          serverConflict = null;
-                        });
-                        final sub = yearSubstrands.firstWhere((s) => s.id == substrandId);
-                        final payload = LessonPlanEntity(
-                          id: existing?.id ?? 'lp_${DateTime.now().millisecondsSinceEpoch}',
-                          teacherId: teacherId,
-                          classroomId: classroomId,
-                          subjectId: sub.subjectId,
-                          strandId: sub.strandId,
-                          substrandId: sub.id,
-                          title: cleanTitle,
-                          scheduledDate: dateCtrl.text.trim().isEmpty
-                              ? '${ecs.activeAcademicYear}-11-26'
-                              : dateCtrl.text.trim(),
-                          lessonsDelivered: delivered,
-                          status: status,
-                          reflectionNote: reflectionCtrl.text.trim(),
-                          weekNumber: selectedWeek,
-                          periodsAllocated: selectedPeriods,
-                          specificLearningOutcomes: outcomeCtrl.text.trim(),
-                          keyInquiryQuestions:
-                              existing?.keyInquiryQuestions ?? const [],
-                          learningExperiences: experiencesCtrl.text.trim(),
-                          learningResources: selectedResources,
-                          assessmentMethods: selectedMethods,
-                          assessmentActivity:
-                              assessmentActivityCtrl.text.trim(),
-                          academicYear:
-                              existing?.effectiveAcademicYear ?? ecs.activeAcademicYear,
-                        ).inheritMissingFromSubstrand(sub);
-                        final conflict = existing == null
-                            ? await ref.read(schoolEcsProvider.notifier).addLessonPlan(payload)
-                            : await ref.read(schoolEcsProvider.notifier).updateLessonPlan(payload);
-                        if (conflict != null) {
-                          if (dialogCtx.mounted) {
+                actions: [
+                  TextButton(
+                    onPressed: isSubmitting
+                        ? null
+                        : () => Navigator.of(dialogCtx).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: isSubmitting || liveConflict != null
+                        ? null
+                        : () async {
+                            final cleanTitle = titleCtrl.text.trim();
+                            if (cleanTitle.isEmpty) {
+                              setModalState(() {
+                                error =
+                                    'Enter a lesson focus title before saving.';
+                              });
+                              return;
+                            }
+                            final delivered =
+                                int.tryParse(deliveredCtrl.text.trim());
+                            if (delivered == null || delivered < 0) {
+                              setModalState(() {
+                                error =
+                                    'Delivered periods must be 0 or higher.';
+                              });
+                              return;
+                            }
                             setModalState(() {
-                              isSubmitting = false;
-                              serverConflict = conflict;
+                              isSubmitting = true;
+                              error = null;
+                              serverConflict = null;
                             });
-                          }
-                          return;
-                        }
-                        if (dialogCtx.mounted) {
-                          Navigator.of(dialogCtx).pop();
-                        }
-                        if (mounted) {
-                          showActionSnackBar(
-                            context,
-                            kind: ActionFeedbackKind.success,
-                            message: existing == null
-                                ? 'Registered lesson plan "${payload.title}".'
-                                : 'Updated lesson plan "${payload.title}".',
-                          );
-                        }
-                      },
-                child: Text(
-                  isSubmitting
-                      ? 'Saving...'
-                      : (existing == null ? 'Register Lesson' : 'Save Changes'),
-                ),
-              ),
-            ],
-          );
+                            final sub = candidateSub ??
+                                yearSubstrands
+                                    .firstWhere((s) => s.id == substrandId);
+                            final payload = LessonPlanEntity(
+                              id: existing?.id ??
+                                  'lp_${DateTime.now().millisecondsSinceEpoch}',
+                              teacherId: teacherId,
+                              classroomId: classroomId,
+                              subjectId: sub.subjectId,
+                              strandId: sub.strandId,
+                              substrandId: sub.id,
+                              title: cleanTitle,
+                              scheduledDate: dateCtrl.text.trim().isEmpty
+                                  ? '${ecs.activeAcademicYear}-11-26'
+                                  : dateCtrl.text.trim(),
+                              lessonsDelivered: delivered,
+                              status: status,
+                              reflectionNote: reflectionCtrl.text.trim(),
+                              weekNumber: selectedWeek,
+                              periodsAllocated: selectedPeriods,
+                              specificLearningOutcomes: outcomeCtrl.text.trim(),
+                              keyInquiryQuestions:
+                                  existing?.keyInquiryQuestions ?? const [],
+                              learningExperiences: experiencesCtrl.text.trim(),
+                              learningResources: selectedResources,
+                              assessmentMethods: selectedMethods,
+                              assessmentActivity:
+                                  assessmentActivityCtrl.text.trim(),
+                              academicYear: existing?.effectiveAcademicYear ??
+                                  ecs.activeAcademicYear,
+                            ).inheritMissingFromSubstrand(sub);
+                            final conflict = existing == null
+                                ? await ref
+                                    .read(schoolEcsProvider.notifier)
+                                    .addLessonPlan(payload)
+                                : await ref
+                                    .read(schoolEcsProvider.notifier)
+                                    .updateLessonPlan(payload);
+                            if (conflict != null) {
+                              if (dialogCtx.mounted) {
+                                setModalState(() {
+                                  isSubmitting = false;
+                                  serverConflict = conflict;
+                                });
+                              }
+                              return;
+                            }
+                            if (dialogCtx.mounted) {
+                              Navigator.of(dialogCtx).pop();
+                            }
+                            if (mounted) {
+                              showActionSnackBar(
+                                context,
+                                kind: ActionFeedbackKind.success,
+                                message: existing == null
+                                    ? 'Registered lesson plan "${payload.title}".'
+                                    : 'Updated lesson plan "${payload.title}".',
+                              );
+                            }
+                          },
+                    child: Text(
+                      isSubmitting
+                          ? 'Saving...'
+                          : (existing == null
+                              ? 'Register Lesson'
+                              : 'Save Changes'),
+                    ),
+                  ),
+                ],
+              );
             },
           );
         },
@@ -1092,12 +1806,22 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
         ? _classroomFilter
         : 'ALL';
 
+    final visibleSubjects = scope.visibleSubjects(ecs);
+    final effectiveSubjectFilter = (_subjectFilter == 'ALL' ||
+            visibleSubjects.any((s) => s.id == _subjectFilter))
+        ? _subjectFilter
+        : 'ALL';
+
     final yearPlans = role == PortalRole.teacher
         ? ecs.activeYearLessonPlans.where(scope.canViewLessonPlan).toList()
         : ecs.activeYearLessonPlans;
     final filtered = yearPlans.where((lp) {
       if (effectiveClassFilter != 'ALL' &&
           lp.classroomId != effectiveClassFilter) {
+        return false;
+      }
+      if (effectiveSubjectFilter != 'ALL' &&
+          lp.subjectId != effectiveSubjectFilter) {
         return false;
       }
       if (_filterMode == 'planned' && lp.status != LessonStatus.planned) {
@@ -1296,6 +2020,34 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                   },
                 ),
               ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 240),
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey(('dd_sub_flt', effectiveSubjectFilter)),
+                  initialValue: effectiveSubjectFilter,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Learning Area Filter'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: 'ALL',
+                      child: Text('All Learning Areas', overflow: TextOverflow.ellipsis),
+                    ),
+                    ...visibleSubjects.map(
+                      (s) => DropdownMenuItem(
+                        value: s.id,
+                        child: Text('${s.code} · ${s.name}', overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() {
+                        _subjectFilter = v;
+                      });
+                    }
+                  },
+                ),
+              ),
             ],
           ),
         ),
@@ -1314,11 +2066,14 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
               runSpacing: 8,
               alignment: WrapAlignment.center,
               children: [
-                if (_filterMode != 'all' || effectiveClassFilter != 'ALL')
+                if (_filterMode != 'all' ||
+                    effectiveClassFilter != 'ALL' ||
+                    effectiveSubjectFilter != 'ALL')
                   OutlinedButton(
                     onPressed: () => setState(() {
                       _filterMode = 'all';
                       _classroomFilter = 'ALL';
+                      _subjectFilter = 'ALL';
                     }),
                     child: const Text('Clear Filters'),
                   ),

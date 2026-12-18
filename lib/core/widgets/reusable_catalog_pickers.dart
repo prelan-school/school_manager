@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../app/app_theme.dart';
@@ -256,15 +257,29 @@ Future<List<String>?> showCatalogMultiSelectDialog({
           });
         }
 
+        final double dialogWidth = math.min(
+          500.0,
+          math.max(260.0, MediaQuery.sizeOf(ctx).width - 80),
+        );
+
         return AlertDialog(
           title: Row(
             children: [
-              Expanded(child: Text(title)),
-              if (onQuickRegister != null)
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (onQuickRegister != null) ...[
+                const SizedBox(width: 8),
                 OutlinedButton.icon(
                   onPressed: () async {
                     final created = await onQuickRegister();
-                    if (created != null && created.trim().isNotEmpty) {
+                    if (created != null &&
+                        created.trim().isNotEmpty &&
+                        ctx.mounted) {
                       final code = created.trim();
                       setModalState(() {
                         if (!selected.any(
@@ -290,128 +305,143 @@ Future<List<String>?> showCatalogMultiSelectDialog({
                   icon: const Icon(Icons.add, size: 15),
                   label: Text(registerLabel),
                 ),
+              ],
             ],
           ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 500, maxHeight: 460),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: searchCtrl,
-                  onChanged: (v) => setModalState(() => search = v),
-                  decoration: InputDecoration(
-                    labelText: 'Search by code or name',
-                    prefixIcon: const Icon(Icons.search, size: 18),
-                    suffixIcon: search.isNotEmpty
-                        ? IconButton(
-                            onPressed: () {
-                              searchCtrl.clear();
-                              setModalState(() => search = '');
-                            },
-                            icon: const Icon(Icons.close, size: 16),
-                          )
-                        : null,
+          content: SizedBox(
+            width: dialogWidth,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 460),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: searchCtrl,
+                    onChanged: (v) => setModalState(() => search = v),
+                    decoration: InputDecoration(
+                      labelText: 'Search by code or name',
+                      prefixIcon: const Icon(Icons.search, size: 18),
+                      suffixIcon: search.isNotEmpty
+                          ? IconButton(
+                              onPressed: () {
+                                searchCtrl.clear();
+                                setModalState(() => search = '');
+                              },
+                              icon: const Icon(Icons.close, size: 16),
+                            )
+                          : null,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                if (customTokens.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  if (customTokens.isNotEmpty) ...[
+                    Text(
+                      'Custom / Legacy Entries Selected:',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final token in customTokens)
+                          InputChip(
+                            label: Text(
+                              token,
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onDeleted: () => setModalState(
+                              () => selected.remove(token),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  Flexible(
+                    child: filtered.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 20),
+                            child: Text(
+                              'No catalog items match "$search".',
+                              textAlign: TextAlign.center,
+                              style:
+                                  TextStyle(fontSize: 12.5, color: p.textMuted),
+                            ),
+                          )
+                        : SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (var idx = 0;
+                                    idx < filtered.length;
+                                    idx++) ...[
+                                  if (idx > 0) const Divider(height: 1),
+                                  Builder(
+                                    builder: (_) {
+                                      final opt = filtered[idx];
+                                      final checked = isCodeSelected(opt);
+                                      return CheckboxListTile(
+                                        dense: true,
+                                        controlAffinity:
+                                            ListTileControlAffinity.leading,
+                                        value: checked,
+                                        onChanged: (val) =>
+                                            toggleOption(opt, val ?? false),
+                                        title: Row(
+                                          children: [
+                                            ScholaBadge(
+                                              label: opt.code,
+                                              foreground: p.primary,
+                                              background: p.primarySoftBg,
+                                              borderColor: p.primarySoftBorder,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                opt.name,
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: p.textPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        subtitle: opt.subtitle.isNotEmpty
+                                            ? Text(
+                                                opt.subtitle,
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: p.textMuted,
+                                                ),
+                                              )
+                                            : null,
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: 8),
                   Text(
-                    'Custom / Legacy Entries Selected:',
+                    'Selected (${selected.length}): ${selected.isEmpty ? 'None' : selected.join(', ')}',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
-                      color: p.textMuted,
+                      color: p.textSecondary,
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final token in customTokens)
-                        InputChip(
-                          label: Text(
-                            token,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          onDeleted: () => setModalState(
-                            () => selected.remove(token),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
                 ],
-                Flexible(
-                  child: filtered.isEmpty
-                      ? Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 20),
-                          child: Text(
-                            'No catalog items match "$search".',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12.5, color: p.textMuted),
-                          ),
-                        )
-                      : ListView.separated(
-                          shrinkWrap: true,
-                          itemCount: filtered.length,
-                          separatorBuilder: (_, __) => const Divider(height: 1),
-                          itemBuilder: (_, idx) {
-                            final opt = filtered[idx];
-                            final checked = isCodeSelected(opt);
-                            return CheckboxListTile(
-                              dense: true,
-                              controlAffinity: ListTileControlAffinity.leading,
-                              value: checked,
-                              onChanged: (val) =>
-                                  toggleOption(opt, val ?? false),
-                              title: Row(
-                                children: [
-                                  ScholaBadge(
-                                    label: opt.code,
-                                    foreground: p.primary,
-                                    background: p.primarySoftBg,
-                                    borderColor: p.primarySoftBorder,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      opt.name,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              subtitle: opt.subtitle.isNotEmpty
-                                  ? Text(
-                                      opt.subtitle,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: p.textMuted,
-                                      ),
-                                    )
-                                  : null,
-                            );
-                          },
-                        ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Selected (${selected.length}): ${selected.isEmpty ? 'None' : selected.join(', ')}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: p.textSecondary,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
           actions: [
