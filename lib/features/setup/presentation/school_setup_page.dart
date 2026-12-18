@@ -39,7 +39,14 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   @override
   void initState() {
     super.initState();
+    final requestedTab = ref.read(schoolSetupRequestedTabProvider);
+    if (requestedTab != null && requestedTab >= 0 && requestedTab <= 7) {
+      _activeTab = requestedTab;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (ref.read(schoolSetupRequestedTabProvider) != null) {
+        ref.read(schoolSetupRequestedTabProvider.notifier).state = null;
+      }
       _loadSetupData();
     });
   }
@@ -60,6 +67,18 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     final p = context.schola;
     final ecsState = ref.watch(schoolEcsProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
+    final requestedTab = ref.watch(schoolSetupRequestedTabProvider);
+    if (requestedTab != null &&
+        requestedTab >= 0 &&
+        requestedTab <= 7 &&
+        requestedTab != _activeTab) {
+      _activeTab = requestedTab;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.read(schoolSetupRequestedTabProvider.notifier).state = null;
+        }
+      });
+    }
 
     if (ecsState.isLoading &&
         ecsState.subjects.isEmpty &&
@@ -200,7 +219,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 ScholaSegmentOption(
                   value: 7,
                   label:
-                      'Resources & Methods (${ecsState.learningResources.length + ecsState.assessmentMethods.length})',
+                      'Content Codes (${ecsState.learningResources.length + ecsState.assessmentMethods.length + ecsState.curriculumTags.length + ecsState.rubricDescriptors.length})',
                   icon: Icons.fact_check_outlined,
                 ),
               ],
@@ -332,7 +351,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 children: [
                   ScholaBadge(
                     label: report.isClean
-                        ? 'Clean · ${report.expectedLocks.length} Locks'
+                        ? 'Clean · ${report.checkedRecordsCount} Checked'
                         : '${report.duplicateGroups.length} Duplicate Group(s)',
                     foreground: report.isClean ? p.success : p.warning,
                     background: report.isClean
@@ -351,7 +370,6 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                               ),
                               notifier.ensureArchivesLoaded(forceRefresh: true),
                               notifier.ensureSchemesLoaded(
-                                academicYear: ecs.activeAcademicYear,
                                 forceRefresh: true,
                               ),
                               notifier.ensureLessonPlansLoaded(
@@ -359,27 +377,25 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                 forceRefresh: true,
                               ),
                             ]);
-                            final syncedReport = await notifier
-                                .syncWorkspaceUniquenessLocks(
-                                  writeLocksToFirestore: true,
-                                );
+                            final auditReport =
+                                await notifier.auditWorkspaceIntegrity();
                             if (!mounted) return;
                             setState(() {
-                              _lastIntegrityReport = syncedReport;
+                              _lastIntegrityReport = auditReport;
                             });
                             if (!context.mounted) return;
                             showActionSnackBar(
                               context,
-                              kind: syncedReport.isClean
+                              kind: auditReport.isClean
                                   ? ActionFeedbackKind.success
                                   : ActionFeedbackKind.warning,
-                              message: syncedReport.isClean
-                                  ? 'Synced ${syncedReport.expectedLocks.length} unique key locks across ${syncedReport.checkedRecordsCount} records with zero duplicates.'
-                                  : 'Synced ${syncedReport.expectedLocks.length} locks and flagged ${syncedReport.duplicateGroups.length} duplicate group(s) for review.',
+                              message: auditReport.isClean
+                                  ? 'Audited ${auditReport.checkedRecordsCount} records with zero duplicate identifiers.'
+                                  : 'Audited ${auditReport.checkedRecordsCount} records and flagged ${auditReport.duplicateGroups.length} duplicate group(s) for review.',
                             );
                           }),
-                    icon: const Icon(Icons.sync_lock_outlined, size: 16),
-                    label: const Text('Scan & Sync Locks'),
+                    icon: const Icon(Icons.fact_check_outlined, size: 16),
+                    label: const Text('Scan & Audit'),
                   ),
                 ],
               ),
@@ -387,7 +403,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           ),
           const SizedBox(height: 8),
           Text(
-            'Verifies canonical uniqueness locks for learner admission numbers, subject codes, catalog codes, staff emails, classrooms, catchment zones, schedule days, schemes, lesson plans, and custom schema keys.',
+            'Checks loaded records across learners, staff, classes, subjects, schedules, schemes, lesson plans, and catalogs for duplicate identifiers.',
             style: TextStyle(fontSize: 12.5, color: p.textSecondary),
           ),
           const SizedBox(height: 12),
@@ -399,11 +415,6 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 context,
                 label: 'Records Audited',
                 value: '${report.checkedRecordsCount}',
-              ),
-              _auditMetricTile(
-                context,
-                label: 'Unique Locks Expected',
-                value: '${report.expectedLocks.length}',
               ),
               _auditMetricTile(
                 context,
@@ -516,6 +527,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     'subject' => 'Subject Code',
     'learning_resource' => 'Learning Resource',
     'assessment_method' => 'Assessment Method',
+    'curriculum_tag' => 'Competency / Value / PCI',
     'teacher' => 'Staff Email',
     'classroom' => 'Classroom Stream',
     'location' => 'Catchment Zone',
@@ -1178,7 +1190,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                     ),
                   ),
                   Text(
-                    'Enrolled learners persist globally across academic years. Graduated and transferred cohorts are stored by exit year.',
+                    'Enrolled learners persist globally across academic years. Graduated and transferred cohorts move to exited_learners with their exit year recorded.',
                     style: TextStyle(fontSize: 12, color: p.textMuted),
                   ),
                 ],
@@ -1736,8 +1748,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                             context,
                             kind: ActionFeedbackKind.success,
                             message: exitType == 'graduated'
-                                ? '${learner.name} moved to graduated/$yr/students.'
-                                : '${learner.name} moved to transferred/$yr/students.',
+                                ? '${learner.name} moved to exited_learners (Graduated $yr).'
+                                : '${learner.name} moved to exited_learners (Transferred $yr).',
                           );
                         }
                       },
@@ -2128,7 +2140,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Academic Years & Chronological Partitions',
+                        'Academic Years & Audit Logs',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
@@ -2136,7 +2148,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         ),
                       ),
                       Text(
-                        'Each year isolates audits, schemes, lesson plans, diaries, assessments, registers, events, and timetable slots under year-grouped collections.',
+                        'Schemes of work are year-independent. Operational records use flat collections filtered by year, and audit trails are organized under audits/{year}/{category}.',
                         style: TextStyle(fontSize: 12, color: p.textMuted),
                       ),
                     ],
@@ -2150,20 +2162,22 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                             ? null
                             : () => runLockedAction(() async {
                                 final res = await notifier
-                                    .migrateLegacyRecordsToYearGroups();
+                                    .consolidateLegacyCollections();
                                 if (!context.mounted) return;
+                                final totalMoved =
+                                    res.consolidatedCount + res.schemesMerged;
                                 showActionSnackBar(
                                   context,
-                                  kind: res.migratedCount > 0
+                                  kind: totalMoved > 0
                                       ? ActionFeedbackKind.success
                                       : ActionFeedbackKind.info,
-                                  message: res.migratedCount > 0
-                                      ? 'Migrated ${res.migratedCount} legacy records into year partitions (${res.yearsTouched.join(", ")}).'
-                                      : 'All legacy records are already synced into year collections.',
+                                  message: totalMoved > 0
+                                      ? 'Consolidated ${res.consolidatedCount} legacy records and ${res.schemesMerged} scheme strands.'
+                                      : 'All collections and categorized audits are already consolidated.',
                                 );
                               }),
                         icon: const Icon(Icons.sync_alt_outlined, size: 16),
-                        label: const Text('Sync Legacy Records'),
+                        label: const Text('Consolidate Legacy Data'),
                       ),
                       FilledButton.icon(
                         onPressed: isBusy
@@ -3600,21 +3614,17 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
         if (plan.learners.isEmpty) {
           return CsvImportOutcome(0, plan.errors);
         }
-        try {
-          final saved = await notifier.upsertLearners(plan.learners);
-          if (mounted) {
-            showActionSnackBar(
-              context,
-              kind: ActionFeedbackKind.success,
-              message: plan.skippedConflictsCount > 0
-                  ? 'Imported $saved learners (${plan.skippedConflictsCount} conflict(s) skipped).'
-                  : 'Imported $saved learners via spreadsheet.',
-            );
-          }
-          return CsvImportOutcome(saved, plan.errors);
-        } on DuplicateRecordException catch (dup) {
-          return CsvImportOutcome(0, [dup.conflict.message, ...plan.errors]);
+        final saved = await notifier.upsertLearners(plan.learners);
+        if (mounted) {
+          showActionSnackBar(
+            context,
+            kind: ActionFeedbackKind.success,
+            message: plan.skippedConflictsCount > 0
+                ? 'Imported $saved learners (${plan.skippedConflictsCount} conflict(s) skipped).'
+                : 'Imported $saved learners via spreadsheet.',
+          );
         }
+        return CsvImportOutcome(saved, plan.errors);
       },
     );
   }

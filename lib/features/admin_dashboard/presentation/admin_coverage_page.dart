@@ -24,6 +24,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
   String _segment =
       'classrooms'; // 'substrands' | 'classrooms' | 'teachers' | 'charts' | 'audit'
   String _auditRoleFilter = 'all';
+  AuditCategory? _auditCategoryFilter;
   String _auditGradeFilter = 'all';
   String _auditClassroomFilter = 'all';
   String _auditQuery = '';
@@ -556,6 +557,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 if (q.isEmpty) return true;
                 return r.substrand.code.toLowerCase().contains(q) ||
                     r.substrand.title.toLowerCase().contains(q) ||
+                    r.gradeLevel.toLowerCase().contains(q) ||
                     (r.classroom?.name.toLowerCase().contains(q) ?? false) ||
                     (r.classroom?.gradeLevel.toLowerCase().contains(q) ??
                         false);
@@ -640,7 +642,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                               padding: const EdgeInsets.only(bottom: 14),
                               child: ProgressBarChart(
                                 title:
-                                    '${r.classroom?.name ?? 'Class'} · ${r.substrand.code}: ${r.substrand.title}',
+                                    '${r.gradeLevel.isNotEmpty ? r.gradeLevel : (r.classroom?.name ?? 'Grade')} · ${r.substrand.code}: ${r.substrand.title}',
                                 value: (r.coveragePercent / 100).clamp(
                                   0.0,
                                   1.0,
@@ -790,6 +792,9 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
         : 'all';
 
     final filtered = logs.where((entry) {
+      final matchesCategory =
+          _auditCategoryFilter == null ||
+          entry.resolvedCategory == _auditCategoryFilter;
       final matchesRole =
           _auditRoleFilter == 'all' || entry.actorRole == _auditRoleFilter;
       final entryGrade = _effectiveAuditGrade(entry, ecs);
@@ -805,8 +810,13 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
           entry.targetLabel.toLowerCase().contains(q) ||
           entry.detail.toLowerCase().contains(q) ||
           entry.entityType.toLowerCase().contains(q) ||
+          entry.resolvedCategory.label.toLowerCase().contains(q) ||
           (entryGrade?.toLowerCase().contains(q) ?? false);
-      return matchesRole && matchesGrade && matchesClassroom && matchesQuery;
+      return matchesCategory &&
+          matchesRole &&
+          matchesGrade &&
+          matchesClassroom &&
+          matchesQuery;
     }).toList();
 
     return ScholaCard(
@@ -824,7 +834,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Chronological Audit Trail · audits/${ecs.activeAcademicYear}',
+                    'Chronological Audit Trail · audits/${ecs.activeAcademicYear}/${_auditCategoryFilter?.collectionName ?? '{category}'}',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -832,7 +842,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                     ),
                   ),
                   Text(
-                    'Partitioned by academic year and segmented by class grade and stream (${filtered.length} of ${logs.length} shown).',
+                    'Partitioned by academic year and workflow category (${filtered.length} of ${logs.length} shown).',
                     style: TextStyle(fontSize: 12, color: p.textMuted),
                   ),
                 ],
@@ -848,17 +858,19 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                         : () async {
                             setState(() => _isMigrating = true);
                             final res = await notifier
-                                .migrateLegacyRecordsToYearGroups();
+                                .consolidateLegacyCollections();
                             if (mounted) {
                               setState(() => _isMigrating = false);
+                              final totalMoved =
+                                  res.consolidatedCount + res.schemesMerged;
                               showActionSnackBar(
                                 context,
-                                kind: res.migratedCount > 0
+                                kind: totalMoved > 0
                                     ? ActionFeedbackKind.success
                                     : ActionFeedbackKind.info,
-                                message: res.migratedCount > 0
-                                    ? 'Synced ${res.migratedCount} legacy records into year partitions (${res.yearsTouched.join(", ")}).'
-                                    : 'All year-partitioned collections are already up to date.',
+                                message: totalMoved > 0
+                                    ? 'Consolidated ${res.consolidatedCount} legacy records and ${res.schemesMerged} scheme strands.'
+                                    : 'Collections and categorized audits are already consolidated.',
                               );
                             }
                           },
@@ -867,7 +879,9 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                       size: 16,
                     ),
                     label: Text(
-                      _isMigrating ? 'Syncing...' : 'Sync Legacy Years',
+                      _isMigrating
+                          ? 'Consolidating...'
+                          : 'Consolidate Legacy Data',
                     ),
                   ),
                   FilledButton.icon(
@@ -973,6 +987,32 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 ),
               ),
               SizedBox(
+                width: 210,
+                child: DropdownButtonFormField<AuditCategory?>(
+                  key: ValueKey(('audit_cat', _auditCategoryFilter)),
+                  initialValue: _auditCategoryFilter,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Audit Workflow',
+                  ),
+                  items: [
+                    const DropdownMenuItem<AuditCategory?>(
+                      value: null,
+                      child: Text('All Audit Workflows'),
+                    ),
+                    ...AuditCategory.values.map(
+                      (cat) => DropdownMenuItem<AuditCategory?>(
+                        value: cat,
+                        child: Text(cat.label, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                  ],
+                  onChanged: (nextCat) {
+                    setState(() => _auditCategoryFilter = nextCat);
+                  },
+                ),
+              ),
+              SizedBox(
                 width: 240,
                 child: TextField(
                   decoration: const InputDecoration(
@@ -1002,14 +1042,16 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
               icon: Icons.history_outlined,
               title: 'No matching audit records in ${ecs.activeAcademicYear}',
               message:
-                  'No recorded staff or guardian events match the active year, grade, role, and search filters.',
+                  'No recorded staff or guardian events match the active year, workflow, grade, role, and search filters.',
               action:
-                  (_auditRoleFilter != 'all' ||
+                  (_auditCategoryFilter != null ||
+                      _auditRoleFilter != 'all' ||
                       _auditGradeFilter != 'all' ||
                       effectiveClassFilter != 'all' ||
                       _auditQuery.trim().isNotEmpty)
                   ? OutlinedButton(
                       onPressed: () => setState(() {
+                        _auditCategoryFilter = null;
                         _auditRoleFilter = 'all';
                         _auditGradeFilter = 'all';
                         _auditClassroomFilter = 'all';
@@ -1074,6 +1116,12 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                                   fontWeight: FontWeight.w700,
                                   color: p.textPrimary,
                                 ),
+                              ),
+                              ScholaBadge(
+                                label: log.resolvedCategory.label,
+                                background: p.indigoSoftBg,
+                                foreground: p.indigo,
+                                borderColor: p.indigoSoftBorder,
                               ),
                               ScholaBadge(
                                 label: log.effectiveAcademicYear,
@@ -1187,6 +1235,10 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
     if (!years.any((y) => y.year == selectedYear)) {
       selectedYear = years.first.year;
     }
+    var selectedCategory =
+        existing?.resolvedCategory ??
+        _auditCategoryFilter ??
+        AuditCategory.adminAudits;
     String? selectedGrade = existing != null
         ? _effectiveAuditGrade(existing, ecs)
         : (_auditGradeFilter != 'all' ? _auditGradeFilter : null);
@@ -1243,6 +1295,29 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                           : (val) {
                               if (val != null) {
                                 setModalState(() => selectedYear = val);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<AuditCategory>(
+                      key: ValueKey(('dlg_aud_cat', selectedCategory)),
+                      initialValue: selectedCategory,
+                      decoration: const InputDecoration(
+                        labelText: 'Audit Workflow Category *',
+                      ),
+                      items: AuditCategory.values
+                          .map(
+                            (cat) => DropdownMenuItem<AuditCategory>(
+                              value: cat,
+                              child: Text(cat.label),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isSaving
+                          ? null
+                          : (val) {
+                              if (val != null) {
+                                setModalState(() => selectedCategory = val);
                               }
                             },
                     ),
@@ -1374,6 +1449,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                           await notifier.addManualAuditEntry(
                             targetLabel: label,
                             detail: detail,
+                            category: selectedCategory,
                             academicYear: selectedYear,
                             gradeLevel: selectedGrade,
                             classroomId: selectedClassroomId,
@@ -1383,6 +1459,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                             existing.copyWith(
                               targetLabel: label,
                               detail: detail,
+                              auditCategory: selectedCategory.collectionName,
                               academicYear: selectedYear,
                               gradeLevel: selectedGrade,
                               clearGradeLevel: selectedGrade == null,
@@ -1397,8 +1474,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                             context,
                             kind: ActionFeedbackKind.success,
                             message: existing == null
-                                ? 'Audit note saved under audits/$selectedYear.'
-                                : 'Audit record updated in audits/$selectedYear.',
+                                ? 'Audit note saved under audits/$selectedYear/${selectedCategory.collectionName}.'
+                                : 'Audit record updated in audits/$selectedYear/${selectedCategory.collectionName}.',
                           );
                         }
                       },
@@ -1421,7 +1498,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Audit Record'),
         content: Text(
-          'Remove audit record "${log.targetLabel}" from audits/${log.effectiveAcademicYear}? This action cannot be undone.',
+          'Remove audit record "${log.targetLabel}" from audits/${log.effectiveAcademicYear}/${log.resolvedCategory.collectionName}? This action cannot be undone.',
         ),
         actions: [
           TextButton(
@@ -1440,13 +1517,14 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
       await notifier.deleteAuditEntry(
         log.id,
         academicYear: log.effectiveAcademicYear,
+        category: log.resolvedCategory,
       );
       if (!context.mounted) return;
       showActionSnackBar(
         context,
         kind: ActionFeedbackKind.info,
         message:
-            'Removed audit record from audits/${log.effectiveAcademicYear}.',
+            'Removed audit record from audits/${log.effectiveAcademicYear}/${log.resolvedCategory.collectionName}.',
       );
     } catch (e) {
       if (!context.mounted) return;

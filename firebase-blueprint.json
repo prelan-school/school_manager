@@ -1,0 +1,1332 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user account and RBAC profile",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication user ID"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Account email address"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Full display name"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "teacher", "parent"],
+          "description": "Assigned portal role"
+        },
+        "requestedRole": {
+          "type": "string",
+          "enum": ["admin", "teacher", "parent"],
+          "description": "Initially requested portal role"
+        },
+        "teacherId": {
+          "type": "string",
+          "description": "Linked faculty teacher record ID"
+        },
+        "linkedLearnerIds": {
+          "type": "array",
+          "description": "Linked learner IDs for parent accounts"
+        },
+        "inviteStatus": {
+          "type": "string",
+          "enum": ["pending", "active"],
+          "description": "Invitation onboarding status"
+        },
+        "invitedBy": {
+          "type": "string",
+          "description": "Admin UID or name that invited this user"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "displayName", "role", "linkedLearnerIds"]
+    },
+    "UserInvite": {
+      "title": "UserInvite",
+      "description": "Admin-issued invitation for staff or guardian onboarding",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "teacher", "parent"]
+        },
+        "teacherId": {
+          "type": "string"
+        },
+        "linkedLearnerIds": {
+          "type": "array"
+        },
+        "invitedBy": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "displayName", "role", "linkedLearnerIds"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Learning area or academic subject",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["code", "name"]
+    },
+    "Classroom": {
+      "title": "Classroom",
+      "description": "Grade level and stream definition",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "gradeLevel": {
+          "type": "string"
+        },
+        "streamName": {
+          "type": "string"
+        },
+        "roomCode": {
+          "type": "string"
+        },
+        "classTeacherId": {
+          "type": "string"
+        },
+        "updatedBy": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "gradeLevel"]
+    },
+    "Location": {
+      "title": "Location",
+      "description": "Learner residence or transport catchment zone",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "zone": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "updatedBy": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "zone"]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Faculty member record",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "subjectIds": {
+          "type": "array"
+        }
+      },
+      "required": ["name", "email", "subjectIds"]
+    },
+    "Learner": {
+      "title": "Learner",
+      "description": "Active enrolled learner profile",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "admissionNo": {
+          "type": "string"
+        },
+        "classroomId": {
+          "type": "string"
+        },
+        "locationId": {
+          "type": "string"
+        },
+        "parentName": {
+          "type": "string"
+        },
+        "parentEmail": {
+          "type": "string",
+          "format": "email"
+        },
+        "guardianPhone": {
+          "type": "string"
+        },
+        "registeredAt": {
+          "type": "string",
+          "format": "date"
+        },
+        "enrollmentStatus": {
+          "type": "string"
+        },
+        "internalHealthNote": {
+          "type": "string"
+        },
+        "customFields": {
+          "type": "object"
+        }
+      },
+      "required": ["name", "admissionNo", "classroomId", "enrollmentStatus"]
+    },
+    "ExitedLearner": {
+      "title": "ExitedLearner",
+      "description": "Graduated or transferred learner stored in flat exited_learners collection",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "admissionNo": {
+          "type": "string"
+        },
+        "classroomId": {
+          "type": "string"
+        },
+        "locationId": {
+          "type": "string"
+        },
+        "parentName": {
+          "type": "string"
+        },
+        "parentEmail": {
+          "type": "string",
+          "format": "email"
+        },
+        "guardianPhone": {
+          "type": "string"
+        },
+        "registeredAt": {
+          "type": "string",
+          "format": "date"
+        },
+        "enrollmentStatus": {
+          "type": "string"
+        },
+        "internalHealthNote": {
+          "type": "string"
+        },
+        "customFields": {
+          "type": "object"
+        },
+        "exitType": {
+          "type": "string",
+          "enum": ["graduated", "transferred"]
+        },
+        "exitYear": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}$"
+        },
+        "exitedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "exitedBy": {
+          "type": "string"
+        },
+        "exitedByUid": {
+          "type": "string"
+        },
+        "exitReason": {
+          "type": "string"
+        },
+        "destinationSchool": {
+          "type": "string"
+        },
+        "fromGrade": {
+          "type": "string"
+        },
+        "previousClassroomName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "admissionNo",
+        "classroomId",
+        "enrollmentStatus",
+        "exitType",
+        "exitYear",
+        "exitedAt",
+        "exitedBy",
+        "exitedByUid",
+        "exitReason"
+      ]
+    },
+    "ArchivedRecord": {
+      "title": "ArchivedRecord",
+      "description": "Soft-deleted reference record snapshot retained for restore workflows",
+      "type": "object",
+      "properties": {
+        "archivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "archivedBy": {
+          "type": "string"
+        },
+        "archivedByUid": {
+          "type": "string"
+        },
+        "archiveReason": {
+          "type": "string"
+        },
+        "sourceCollection": {
+          "type": "string"
+        }
+      },
+      "required": ["archivedAt", "archiveReason", "sourceCollection"]
+    },
+    "SchemeOfWork": {
+      "title": "SchemeOfWork",
+      "description": "Year-independent CBE strand document with up to 50 embedded substrands",
+      "type": "object",
+      "properties": {
+        "classroomId": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "term": {
+          "type": "string"
+        },
+        "createdByTeacherId": {
+          "type": "string"
+        },
+        "gradeLevel": {
+          "type": "string"
+        },
+        "substrands": {
+          "type": "array",
+          "description": "Embedded SchemeSubstrandEntity entries (max 50 per strand document)"
+        }
+      },
+      "required": [
+        "subjectId",
+        "code",
+        "title",
+        "term",
+        "createdByTeacherId",
+        "substrands"
+      ]
+    },
+    "LearningResource": {
+      "title": "LearningResource",
+      "description": "Reusable CBE learning resource catalog item",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "updatedBy": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "name", "category"]
+    },
+    "AssessmentMethod": {
+      "title": "AssessmentMethod",
+      "description": "Reusable CBE assessment method catalog item",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "updatedBy": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "name"]
+    },
+    "CurriculumTag": {
+      "title": "CurriculumTag",
+      "description": "Reusable core competency, core value, or PCI catalog tag",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["competency", "value", "pci"]
+        },
+        "code": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "updatedBy": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["kind", "code", "name"]
+    },
+    "RubricDescriptor": {
+      "title": "RubricDescriptor",
+      "description": "Reusable mastery rubric descriptor keyed by level",
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": ["EE", "ME", "AE", "BE"]
+        },
+        "code": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "updatedBy": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["level", "code", "description"]
+    },
+    "DiaryEntry": {
+      "title": "DiaryEntry",
+      "description": "Daily learner school diary entry stored in flat diary_entries collection",
+      "type": "object",
+      "properties": {
+        "learnerId": {
+          "type": "string"
+        },
+        "classroomId": {
+          "type": "string"
+        },
+        "teacherId": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "homeworkSummary": {
+          "type": "string"
+        },
+        "teacherNote": {
+          "type": "string"
+        },
+        "parentAcknowledged": {
+          "type": "boolean"
+        },
+        "academicYear": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}$"
+        },
+        "gradeLevel": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "strandId": {
+          "type": "string"
+        },
+        "substrandId": {
+          "type": "string"
+        },
+        "coreCompetency": {
+          "type": "string"
+        },
+        "coreValue": {
+          "type": "string"
+        },
+        "pciFocus": {
+          "type": "string"
+        },
+        "cslActivity": {
+          "type": "string"
+        },
+        "parentComment": {
+          "type": "string"
+        },
+        "acknowledgedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "customFields": {
+          "type": "object"
+        }
+      },
+      "required": ["learnerId", "classroomId", "teacherId", "date"]
+    },
+    "AssessmentEntry": {
+      "title": "AssessmentEntry",
+      "description": "CBE learner mastery assessment stored in flat assessment_entries collection",
+      "type": "object",
+      "properties": {
+        "learnerId": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "strandId": {
+          "type": "string"
+        },
+        "substrandId": {
+          "type": "string"
+        },
+        "teacherId": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "mastery": {
+          "type": "string"
+        },
+        "scorePercent": {
+          "type": "integer"
+        },
+        "performanceComment": {
+          "type": "string"
+        },
+        "assessmentType": {
+          "type": "string",
+          "enum": ["formative", "summative"]
+        },
+        "academicYear": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}$"
+        },
+        "classroomId": {
+          "type": "string"
+        },
+        "gradeLevel": {
+          "type": "string"
+        },
+        "customFields": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "learnerId",
+        "subjectId",
+        "strandId",
+        "substrandId",
+        "teacherId",
+        "date",
+        "scorePercent"
+      ]
+    },
+    "LessonPlan": {
+      "title": "LessonPlan",
+      "description": "Teacher lesson delivery plan stored in flat lesson_plans collection",
+      "type": "object",
+      "properties": {
+        "teacherId": {
+          "type": "string"
+        },
+        "classroomId": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "strandId": {
+          "type": "string"
+        },
+        "substrandId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "scheduledDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "lessonsDelivered": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["planned", "in_progress", "taught"]
+        },
+        "reflectionNote": {
+          "type": "string"
+        },
+        "academicYear": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}$"
+        },
+        "gradeLevel": {
+          "type": "string"
+        },
+        "taughtByTeacherId": {
+          "type": "string"
+        },
+        "taughtAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "weekNumber": {
+          "type": "string"
+        },
+        "periodsAllocated": {
+          "type": "integer"
+        },
+        "specificLearningOutcomes": {
+          "type": "string"
+        },
+        "keyInquiryQuestions": {
+          "type": "array"
+        },
+        "learningExperiences": {
+          "type": "string"
+        },
+        "learningResources": {
+          "type": "array"
+        },
+        "assessmentMethods": {
+          "type": "array"
+        },
+        "assessmentActivity": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "teacherId",
+        "classroomId",
+        "subjectId",
+        "strandId",
+        "substrandId",
+        "title",
+        "scheduledDate"
+      ]
+    },
+    "TimetableSlot": {
+      "title": "TimetableSlot",
+      "description": "Classroom teaching period slot stored in flat timetable_slots collection",
+      "type": "object",
+      "properties": {
+        "classroomId": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "teacherId": {
+          "type": "string"
+        },
+        "day": {
+          "type": "string"
+        },
+        "period": {
+          "type": "integer"
+        },
+        "timeRange": {
+          "type": "string"
+        },
+        "room": {
+          "type": "string"
+        },
+        "academicYear": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}$"
+        },
+        "gradeLevel": {
+          "type": "string"
+        },
+        "substituteTeacherId": {
+          "type": "string"
+        },
+        "substituteNote": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "classroomId",
+        "subjectId",
+        "teacherId",
+        "day",
+        "period",
+        "timeRange"
+      ]
+    },
+    "ScheduleDay": {
+      "title": "ScheduleDay",
+      "description": "Configured active teaching day and assigned classrooms",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "order": {
+          "type": "integer"
+        },
+        "classroomIds": {
+          "type": "array"
+        },
+        "defaultTimeRange": {
+          "type": "string"
+        }
+      },
+      "required": ["code", "label", "order", "classroomIds"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily class register record stored in flat attendance_records collection",
+      "type": "object",
+      "properties": {
+        "learnerId": {
+          "type": "string"
+        },
+        "classroomId": {
+          "type": "string"
+        },
+        "teacherId": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["present", "late", "absent", "excused"]
+        },
+        "remark": {
+          "type": "string"
+        },
+        "academicYear": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}$"
+        },
+        "gradeLevel": {
+          "type": "string"
+        },
+        "customFields": {
+          "type": "object"
+        }
+      },
+      "required": ["learnerId", "classroomId", "teacherId", "date", "status"]
+    },
+    "SchoolEvent": {
+      "title": "SchoolEvent",
+      "description": "School-wide or class-scoped calendar event stored in flat school_events collection",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["event", "holiday", "exam", "meeting", "sports"]
+        },
+        "classroomId": {
+          "type": "string"
+        },
+        "academicYear": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}$"
+        },
+        "gradeLevel": {
+          "type": "string"
+        }
+      },
+      "required": ["date", "title", "kind"]
+    },
+    "AcademicYear": {
+      "title": "AcademicYear",
+      "description": "Academic year lifecycle metadata document",
+      "type": "object",
+      "properties": {
+        "year": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}$"
+        },
+        "label": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "planned", "archived"]
+        },
+        "activeTerm": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string"
+        }
+      },
+      "required": ["year", "label", "status"]
+    },
+    "ComponentSchema": {
+      "title": "ComponentSchema",
+      "description": "Dynamic custom field definition attached to entity types",
+      "type": "object",
+      "properties": {
+        "targetEntityType": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "fieldType": {
+          "type": "string",
+          "enum": ["text", "number", "boolean", "select", "date"]
+        },
+        "options": {
+          "type": "array"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "visibleTo": {
+          "type": "array"
+        },
+        "editableBy": {
+          "type": "array"
+        },
+        "description": {
+          "type": "string"
+        },
+        "archived": {
+          "type": "boolean"
+        }
+      },
+      "required": ["targetEntityType", "key", "label", "fieldType"]
+    },
+    "PageWidget": {
+      "title": "PageWidget",
+      "description": "Role-scoped learner profile widget configuration",
+      "type": "object",
+      "properties": {
+        "pageId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "allowedRoles": {
+          "type": "array"
+        },
+        "order": {
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": ["pageId", "title", "allowedRoles", "order", "enabled"]
+    },
+    "AnnualRollover": {
+      "title": "AnnualRollover",
+      "description": "Annual learner progression and graduation batch execution record",
+      "type": "object",
+      "properties": {
+        "fromYear": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}$"
+        },
+        "toYear": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["applied", "rolled_back"]
+        },
+        "executedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "executedBy": {
+          "type": "string"
+        },
+        "executedByUid": {
+          "type": "string"
+        },
+        "rolledBackAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "rolledBackBy": {
+          "type": "string"
+        },
+        "rolledBackByUid": {
+          "type": "string"
+        },
+        "learnerSnapshots": {
+          "type": "array"
+        },
+        "createdClassroomIds": {
+          "type": "array"
+        },
+        "previousYearStatuses": {
+          "type": "object"
+        },
+        "promotedCount": {
+          "type": "integer"
+        },
+        "graduatedCount": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "fromYear",
+        "toYear",
+        "status",
+        "executedAt",
+        "executedBy",
+        "learnerSnapshots",
+        "createdClassroomIds",
+        "previousYearStatuses",
+        "promotedCount",
+        "graduatedCount"
+      ]
+    },
+    "AuditYearPartition": {
+      "title": "AuditYearPartition",
+      "description": "Year-partitioned audit root document",
+      "type": "object",
+      "properties": {
+        "year": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string"
+        }
+      },
+      "required": ["year"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Categorized chronological audit entry under audits/{year}/{auditCategory}/{logId}",
+      "type": "object",
+      "properties": {
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "actorId": {
+          "type": "string"
+        },
+        "actorName": {
+          "type": "string"
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["admin", "teacher", "parent"]
+        },
+        "action": {
+          "type": "string"
+        },
+        "entityType": {
+          "type": "string"
+        },
+        "entityId": {
+          "type": "string"
+        },
+        "targetLabel": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "auditCategory": {
+          "type": "string",
+          "enum": [
+            "register_audits",
+            "diary_audits",
+            "assessment_audits",
+            "lesson_audits",
+            "scheme_audits",
+            "learner_audits",
+            "timetable_audits",
+            "calendar_audits",
+            "admin_audits"
+          ]
+        },
+        "academicYear": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}$"
+        },
+        "gradeLevel": {
+          "type": "string"
+        },
+        "classroomId": {
+          "type": "string"
+        },
+        "teacherId": {
+          "type": "string"
+        },
+        "learnerId": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "timestamp",
+        "actorId",
+        "actorName",
+        "actorRole",
+        "action",
+        "entityType",
+        "entityId",
+        "targetLabel",
+        "detail"
+      ]
+    },
+    "ConfigurationRecord": {
+      "title": "ConfigurationRecord",
+      "description": "Generic key-value school setting or academic term configuration document",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": {
+        "$ref": "#/entities/UserAccount"
+      },
+      "description": "User accounts and role assignments"
+    },
+    "/user_invites/{inviteId}": {
+      "schema": {
+        "$ref": "#/entities/UserInvite"
+      },
+      "description": "Admin-created user onboarding invites"
+    },
+    "/subjects/{docId}": {
+      "schema": {
+        "$ref": "#/entities/Subject"
+      },
+      "description": "Active academic subjects"
+    },
+    "/archived_subjects/{docId}": {
+      "schema": {
+        "$ref": "#/entities/ArchivedRecord"
+      },
+      "description": "Archived subjects"
+    },
+    "/classrooms/{docId}": {
+      "schema": {
+        "$ref": "#/entities/Classroom"
+      },
+      "description": "Active grade classrooms and streams"
+    },
+    "/archived_classrooms/{docId}": {
+      "schema": {
+        "$ref": "#/entities/ArchivedRecord"
+      },
+      "description": "Archived classrooms"
+    },
+    "/locations/{locationId}": {
+      "schema": {
+        "$ref": "#/entities/Location"
+      },
+      "description": "Learner residence catchment locations"
+    },
+    "/archived_locations/{locationId}": {
+      "schema": {
+        "$ref": "#/entities/ArchivedRecord"
+      },
+      "description": "Archived catchment locations"
+    },
+    "/teachers/{docId}": {
+      "schema": {
+        "$ref": "#/entities/Teacher"
+      },
+      "description": "Active faculty staff records"
+    },
+    "/archived_teachers/{docId}": {
+      "schema": {
+        "$ref": "#/entities/ArchivedRecord"
+      },
+      "description": "Archived faculty records"
+    },
+    "/learners/{learnerId}": {
+      "schema": {
+        "$ref": "#/entities/Learner"
+      },
+      "description": "Active learner enrollments"
+    },
+    "/archived_learners/{learnerId}": {
+      "schema": {
+        "$ref": "#/entities/ArchivedRecord"
+      },
+      "description": "Archived learner profiles"
+    },
+    "/exited_learners/{learnerId}": {
+      "schema": {
+        "$ref": "#/entities/ExitedLearner"
+      },
+      "description": "Flat cohort of graduated and transferred learners"
+    },
+    "/schemes_of_work/{strandId}": {
+      "schema": {
+        "$ref": "#/entities/SchemeOfWork"
+      },
+      "description": "Year-independent CBE strand documents with embedded substrands"
+    },
+    "/learning_resources/{resourceId}": {
+      "schema": {
+        "$ref": "#/entities/LearningResource"
+      },
+      "description": "Shared learning resource catalog"
+    },
+    "/assessment_methods/{methodId}": {
+      "schema": {
+        "$ref": "#/entities/AssessmentMethod"
+      },
+      "description": "Shared assessment method catalog"
+    },
+    "/curriculum_tags/{tagId}": {
+      "schema": {
+        "$ref": "#/entities/CurriculumTag"
+      },
+      "description": "Shared competencies, core values, and PCI catalog"
+    },
+    "/rubric_descriptors/{rubricId}": {
+      "schema": {
+        "$ref": "#/entities/RubricDescriptor"
+      },
+      "description": "Shared mastery rubric catalog"
+    },
+    "/diary_entries/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/DiaryEntry"
+      },
+      "description": "Flat collection of learner daily diary entries"
+    },
+    "/assessment_entries/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/AssessmentEntry"
+      },
+      "description": "Flat collection of CBE assessment records"
+    },
+    "/lesson_plans/{planId}": {
+      "schema": {
+        "$ref": "#/entities/LessonPlan"
+      },
+      "description": "Flat collection of teacher lesson delivery plans"
+    },
+    "/timetable_slots/{slotId}": {
+      "schema": {
+        "$ref": "#/entities/TimetableSlot"
+      },
+      "description": "Flat collection of timetable lesson slots"
+    },
+    "/schedule_days/{dayId}": {
+      "schema": {
+        "$ref": "#/entities/ScheduleDay"
+      },
+      "description": "Active timetable schedule day configuration"
+    },
+    "/attendance_records/{recordId}": {
+      "schema": {
+        "$ref": "#/entities/AttendanceRecord"
+      },
+      "description": "Flat collection of daily register attendance records"
+    },
+    "/school_events/{eventId}": {
+      "schema": {
+        "$ref": "#/entities/SchoolEvent"
+      },
+      "description": "Flat collection of school and classroom calendar events"
+    },
+    "/academic_years/{year}": {
+      "schema": {
+        "$ref": "#/entities/AcademicYear"
+      },
+      "description": "Academic year lifecycle metadata"
+    },
+    "/academic_terms/{termId}": {
+      "schema": {
+        "$ref": "#/entities/ConfigurationRecord"
+      },
+      "description": "Academic term configuration records"
+    },
+    "/school_settings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/ConfigurationRecord"
+      },
+      "description": "Global school configuration settings"
+    },
+    "/component_schemas/{schemaId}": {
+      "schema": {
+        "$ref": "#/entities/ComponentSchema"
+      },
+      "description": "Custom dynamic field definitions"
+    },
+    "/page_widgets/{widgetId}": {
+      "schema": {
+        "$ref": "#/entities/PageWidget"
+      },
+      "description": "Learner profile widget permissions and order"
+    },
+    "/annual_rollovers/{rolloverId}": {
+      "schema": {
+        "$ref": "#/entities/AnnualRollover"
+      },
+      "description": "Annual progression and graduation audit batches"
+    },
+    "/audits/{year}": {
+      "schema": {
+        "$ref": "#/entities/AuditYearPartition"
+      },
+      "description": "Year-partitioned audit root documents"
+    },
+    "/audits/{year}/{auditCategory}/{logId}": {
+      "schema": {
+        "$ref": "#/entities/AuditLogEntry"
+      },
+      "description": "Workflow-categorized chronological audit logs (register_audits, diary_audits, assessment_audits, lesson_audits, scheme_audits, learner_audits, timetable_audits, calendar_audits, admin_audits)"
+    }
+  }
+}

@@ -865,6 +865,187 @@ class AssessmentMethodEntity {
       };
 }
 
+
+/// The three CBE curriculum tag families that share one reusable catalog.
+enum CurriculumTagKind {
+  competency('competency', 'Core Competency', 'Core Competencies', 'CC'),
+  coreValue('value', 'Core Value', 'Core Values', 'CV'),
+  pci('pci', 'PCI', 'PCIs', 'PCI');
+
+  const CurriculumTagKind(
+    this.key,
+    this.label,
+    this.pluralLabel,
+    this.codePrefix,
+  );
+
+  final String key;
+  final String label;
+  final String pluralLabel;
+  final String codePrefix;
+
+  static CurriculumTagKind fromKey(String? raw) {
+    return CurriculumTagKind.values.firstWhere(
+      (k) => k.key == raw,
+      orElse: () => CurriculumTagKind.competency,
+    );
+  }
+}
+
+/// A reusable Core Competency, Core Value or Pertinent & Contemporary Issue.
+/// Schemes and diary entries reference these by [code] so a rename is made
+/// once here and shows everywhere.
+class CurriculumTagEntity {
+  const CurriculumTagEntity({
+    required this.id,
+    required this.kind,
+    required this.code,
+    required this.name,
+    this.description = '',
+    this.updatedBy,
+    this.updatedAt,
+  });
+
+  final String id;
+  final CurriculumTagKind kind;
+  final String code;
+  final String name;
+  final String description;
+  final String? updatedBy;
+  final String? updatedAt;
+
+  CurriculumTagEntity copyWith({
+    String? code,
+    String? name,
+    String? description,
+    String? updatedBy,
+    String? updatedAt,
+  }) {
+    return CurriculumTagEntity(
+      id: id,
+      kind: kind,
+      code: code ?? this.code,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      updatedBy: updatedBy ?? this.updatedBy,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  factory CurriculumTagEntity.fromMap(String id, Map<String, dynamic> map) {
+    final rawCode = map['code'] as String? ?? '';
+    return CurriculumTagEntity(
+      id: id,
+      kind: CurriculumTagKind.fromKey(map['kind'] as String?),
+      code: rawCode.trim().isNotEmpty
+          ? normalizeCatalogCode(rawCode)
+          : id.toUpperCase(),
+      name: map['name'] as String? ?? '',
+      description: map['description'] as String? ?? '',
+      updatedBy: map['updatedBy'] as String?,
+      updatedAt: map['updatedAt'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'kind': kind.key,
+        'code': normalizeCatalogCode(code),
+        'name': name.trim(),
+        if (description.trim().isNotEmpty) 'description': description.trim(),
+        if (updatedBy != null) 'updatedBy': updatedBy,
+        if (updatedAt != null) 'updatedAt': updatedAt,
+      };
+}
+
+enum RubricLevel {
+  ee('EE', 'Exceeding Expectations', 'RUB-EE'),
+  me('ME', 'Meeting Expectations', 'RUB-ME'),
+  ae('AE', 'Approaching Expectations', 'RUB-AE'),
+  be('BE', 'Below Expectations', 'RUB-BE');
+
+  const RubricLevel(this.shortCode, this.label, this.codePrefix);
+
+  final String shortCode;
+  final String label;
+  final String codePrefix;
+
+  static RubricLevel fromKey(String? raw) {
+    final upper = (raw ?? '').trim().toUpperCase();
+    return RubricLevel.values.firstWhere(
+      (l) => l.shortCode == upper,
+      orElse: () => RubricLevel.ee,
+    );
+  }
+}
+
+/// Reusable mastery rubric descriptor for Schemes of Work and Assessment Books.
+/// Substrands store [code] inside their `rubrics` map so shared phrasing is
+/// authored once and updated everywhere from this catalog.
+class RubricDescriptorEntity {
+  const RubricDescriptorEntity({
+    required this.id,
+    required this.level,
+    required this.code,
+    required this.description,
+    this.title = '',
+    this.updatedBy,
+    this.updatedAt,
+  });
+
+  final String id;
+  final RubricLevel level;
+  final String code;
+  final String title;
+  final String description;
+  final String? updatedBy;
+  final String? updatedAt;
+
+  String get displayHeading =>
+      title.trim().isNotEmpty ? title.trim() : description.trim();
+
+  RubricDescriptorEntity copyWith({
+    String? code,
+    String? title,
+    String? description,
+    String? updatedBy,
+    String? updatedAt,
+  }) {
+    return RubricDescriptorEntity(
+      id: id,
+      level: level,
+      code: code ?? this.code,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      updatedBy: updatedBy ?? this.updatedBy,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  factory RubricDescriptorEntity.fromMap(String id, Map<String, dynamic> map) {
+    final rawCode = map['code'] as String? ?? '';
+    return RubricDescriptorEntity(
+      id: id,
+      level: RubricLevel.fromKey(map['level'] as String?),
+      code: rawCode.trim().isNotEmpty
+          ? normalizeCatalogCode(rawCode)
+          : id.toUpperCase(),
+      title: (map['title'] as String? ?? '').trim(),
+      description: (map['description'] as String? ?? '').trim(),
+      updatedBy: map['updatedBy'] as String?,
+      updatedAt: map['updatedAt'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'level': level.shortCode,
+        'code': normalizeCatalogCode(code),
+        if (title.trim().isNotEmpty) 'title': title.trim(),
+        'description': description.trim(),
+        if (updatedBy != null) 'updatedBy': updatedBy,
+        if (updatedAt != null) 'updatedAt': updatedAt,
+      };
+}
+
 const List<LearningResourceEntity> defaultLearningResources = [
   LearningResourceEntity(
     id: 'lr_txt',
@@ -986,6 +1167,174 @@ const List<AssessmentMethodEntity> defaultAssessmentMethods = [
     code: 'RUB',
     name: 'Rubric Rating',
     description: 'Criterion-referenced EE/ME/AE/BE mastery rubric scoring.',
+  ),
+];
+
+
+/// Built-in KICD / BECF tags. They are always present in the catalog; a school
+/// can edit their wording (the code stays fixed) and add its own tags.
+const List<CurriculumTagEntity> defaultCurriculumTags = [
+  // 7 Core Competencies
+  CurriculumTagEntity(id: 'cc_com', kind: CurriculumTagKind.competency, code: 'CC-COM', name: 'Communication & Collaboration'),
+  CurriculumTagEntity(id: 'cc_ctp', kind: CurriculumTagKind.competency, code: 'CC-CTP', name: 'Critical Thinking & Problem Solving'),
+  CurriculumTagEntity(id: 'cc_imc', kind: CurriculumTagKind.competency, code: 'CC-IMC', name: 'Imagination & Creativity'),
+  CurriculumTagEntity(id: 'cc_cit', kind: CurriculumTagKind.competency, code: 'CC-CIT', name: 'Citizenship'),
+  CurriculumTagEntity(id: 'cc_dig', kind: CurriculumTagKind.competency, code: 'CC-DIG', name: 'Digital Literacy'),
+  CurriculumTagEntity(id: 'cc_l2l', kind: CurriculumTagKind.competency, code: 'CC-L2L', name: 'Learning to Learn'),
+  CurriculumTagEntity(id: 'cc_sef', kind: CurriculumTagKind.competency, code: 'CC-SEF', name: 'Self-Efficacy'),
+  // 11 Core Values
+  CurriculumTagEntity(id: 'cv_lov', kind: CurriculumTagKind.coreValue, code: 'CV-LOV', name: 'Love'),
+  CurriculumTagEntity(id: 'cv_rsp', kind: CurriculumTagKind.coreValue, code: 'CV-RSP', name: 'Responsibility'),
+  CurriculumTagEntity(id: 'cv_res', kind: CurriculumTagKind.coreValue, code: 'CV-RES', name: 'Respect'),
+  CurriculumTagEntity(id: 'cv_uni', kind: CurriculumTagKind.coreValue, code: 'CV-UNI', name: 'Unity'),
+  CurriculumTagEntity(id: 'cv_pea', kind: CurriculumTagKind.coreValue, code: 'CV-PEA', name: 'Peace'),
+  CurriculumTagEntity(id: 'cv_pat', kind: CurriculumTagKind.coreValue, code: 'CV-PAT', name: 'Patriotism'),
+  CurriculumTagEntity(id: 'cv_sju', kind: CurriculumTagKind.coreValue, code: 'CV-SJU', name: 'Social Justice'),
+  CurriculumTagEntity(id: 'cv_int', kind: CurriculumTagKind.coreValue, code: 'CV-INT', name: 'Integrity'),
+  CurriculumTagEntity(id: 'cv_car', kind: CurriculumTagKind.coreValue, code: 'CV-CAR', name: 'Care'),
+  CurriculumTagEntity(id: 'cv_exc', kind: CurriculumTagKind.coreValue, code: 'CV-EXC', name: 'Excellence'),
+  CurriculumTagEntity(id: 'cv_dgn', kind: CurriculumTagKind.coreValue, code: 'CV-DGN', name: 'Dignity'),
+  // Pertinent & Contemporary Issues
+  CurriculumTagEntity(id: 'pci_env', kind: CurriculumTagKind.pci, code: 'PCI-ENV', name: 'Environmental Conservation'),
+  CurriculumTagEntity(id: 'pci_hhn', kind: CurriculumTagKind.pci, code: 'PCI-HHN', name: 'Health, Hygiene & Nutrition'),
+  CurriculumTagEntity(id: 'pci_fin', kind: CurriculumTagKind.pci, code: 'PCI-FIN', name: 'Financial Literacy'),
+  CurriculumTagEntity(id: 'pci_lsv', kind: CurriculumTagKind.pci, code: 'PCI-LSV', name: 'Life Skills & Values Education'),
+  CurriculumTagEntity(id: 'pci_sdr', kind: CurriculumTagKind.pci, code: 'PCI-SDR', name: 'Safety & Disaster Risk Reduction'),
+  CurriculumTagEntity(id: 'pci_dgc', kind: CurriculumTagKind.pci, code: 'PCI-DGC', name: 'Digital Citizenship'),
+  CurriculumTagEntity(id: 'pci_csr', kind: CurriculumTagKind.pci, code: 'PCI-CSR', name: 'Civic & Social Responsibility'),
+];
+
+/// Built-in reusable CBE rubric descriptors across EE, ME, AE, and BE.
+/// Built-ins can have their wording refined while keeping fixed codes, and
+/// schools can register their own subject or strand rubric codes.
+const List<RubricDescriptorEntity> defaultRubricDescriptors = [
+  RubricDescriptorEntity(
+    id: 'rub_ee_gen',
+    level: RubricLevel.ee,
+    code: 'RUB-EE-GEN',
+    title: 'Independent Task Mastery',
+    description:
+        'Completes complex tasks accurately and independently, justifying steps and transferring concepts to new problems.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ee_num',
+    level: RubricLevel.ee,
+    code: 'RUB-EE-NUM',
+    title: 'Multi-Step Mathematical Reasoning',
+    description:
+        'Solves multi-step problems fluently across representations and explains reasoning accurately without support.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ee_lit',
+    level: RubricLevel.ee,
+    code: 'RUB-EE-LIT',
+    title: 'Fluent & Persuasive Communication',
+    description:
+        'Produces well-structured work with rich vocabulary, accurate conventions, and strong textual or cited evidence.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ee_prj',
+    level: RubricLevel.ee,
+    code: 'RUB-EE-PRJ',
+    title: 'Safe Inquiry & Design Excellence',
+    description:
+        'Plans and executes practical investigations safely, records precise observations, and draws insightful conclusions.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_me_gen',
+    level: RubricLevel.me,
+    code: 'RUB-ME-GEN',
+    title: 'Consistent Outcome Mastery',
+    description:
+        'Demonstrates target learning outcomes accurately and consistently with minimal teacher guidance.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_me_num',
+    level: RubricLevel.me,
+    code: 'RUB-ME-NUM',
+    title: 'Accurate Standard Calculation',
+    description:
+        'Applies taught procedures and visual models accurately to solve standard curriculum problems.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_me_lit',
+    level: RubricLevel.me,
+    code: 'RUB-ME-LIT',
+    title: 'Clear Structured Expression',
+    description:
+        'Communicates core ideas clearly using expected structure, relevant details, and mostly accurate conventions.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_me_prj',
+    level: RubricLevel.me,
+    code: 'RUB-ME-PRJ',
+    title: 'Reliable Practical Execution',
+    description:
+        'Follows apparatus and safety instructions properly to complete practical tasks and record accurate observations.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ae_gen',
+    level: RubricLevel.ae,
+    code: 'RUB-AE-GEN',
+    title: 'Developing with Occasional Prompts',
+    description:
+        'Demonstrates partial mastery of core steps and requires occasional teacher or peer prompts to complete tasks.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ae_num',
+    level: RubricLevel.ae,
+    code: 'RUB-AE-NUM',
+    title: 'Guided Basic Computation',
+    description:
+        'Completes routine single-step items correctly but needs guided prompts on multi-step or unfamiliar variations.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ae_lit',
+    level: RubricLevel.ae,
+    code: 'RUB-AE-LIT',
+    title: 'Emerging Structure & Mechanics',
+    description:
+        'Includes main ideas with minor gaps in organization, supporting detail, or language conventions.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_ae_prj',
+    level: RubricLevel.ae,
+    code: 'RUB-AE-PRJ',
+    title: 'Guided Practical Participation',
+    description:
+        'Participates in setting up materials with partner support and names basic observations when prompted.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_be_gen',
+    level: RubricLevel.be,
+    code: 'RUB-BE-GEN',
+    title: 'Intensive Guided Support',
+    description:
+        'Requires step-by-step teacher modeling and concrete support to initiate or complete foundational tasks.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_be_num',
+    level: RubricLevel.be,
+    code: 'RUB-BE-NUM',
+    title: 'Concrete Step-by-Step Modeling',
+    description:
+        'Needs concrete manipulatives and direct step-by-step teacher guidance to identify quantities or perform basic operations.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_be_lit',
+    level: RubricLevel.be,
+    code: 'RUB-BE-LIT',
+    title: 'Scaffolded Frame Assistance',
+    description:
+        'Requires structured writing frames and direct modeling to organize sentences or identify simple ideas.',
+  ),
+  RubricDescriptorEntity(
+    id: 'rub_be_prj',
+    level: RubricLevel.be,
+    code: 'RUB-BE-PRJ',
+    title: 'Direct Hands-On Supervision',
+    description:
+        'Requires close teacher supervision and step-by-step demonstration to handle tools safely and record simple findings.',
   ),
 ];
 
@@ -1199,6 +1548,343 @@ List<String> resolveAssessmentMethodDisplays(
         .map((t) => formatAssessmentMethodLabel(t, catalog))
         .where((s) => s.isNotEmpty)
         .toList();
+
+
+// ---------------------------------------------------------------------------
+// Curriculum tag catalog helpers (Core Competencies, Core Values, PCIs)
+// ---------------------------------------------------------------------------
+
+int compareCurriculumTags(CurriculumTagEntity a, CurriculumTagEntity b) {
+  final byKind = a.kind.index.compareTo(b.kind.index);
+  return byKind != 0 ? byKind : a.code.compareTo(b.code);
+}
+
+bool isBuiltInCurriculumTagId(String id) =>
+    defaultCurriculumTags.any((d) => d.id == id);
+
+/// Built-in tags are always present; stored documents with the same id replace
+/// the built-in wording, and any extra documents are the school's own tags.
+List<CurriculumTagEntity> mergeCurriculumTagsWithDefaults(
+  Iterable<CurriculumTagEntity> stored,
+) {
+  final byId = <String, CurriculumTagEntity>{
+    for (final d in defaultCurriculumTags) d.id: d,
+  };
+  for (final s in stored) {
+    byId[s.id] = s;
+  }
+  return byId.values.toList()..sort(compareCurriculumTags);
+}
+
+List<CurriculumTagEntity> curriculumTagsOfKind(
+  Iterable<CurriculumTagEntity> catalog,
+  CurriculumTagKind kind,
+) =>
+    [
+      for (final t in catalog)
+        if (t.kind == kind) t,
+    ];
+
+List<CurriculumTagEntity> effectiveCurriculumTags(
+  List<CurriculumTagEntity> catalog,
+  CurriculumTagKind kind,
+) {
+  final live = curriculumTagsOfKind(catalog, kind);
+  return live.isNotEmpty
+      ? live
+      : curriculumTagsOfKind(defaultCurriculumTags, kind);
+}
+
+/// Wording people commonly type that should still land on the right code.
+const Map<String, String> _curriculumTagAliasToCode = {
+  'criticalthinking': 'CC-CTP',
+  'problemsolving': 'CC-CTP',
+  'criticalthinkingandproblemsolving': 'CC-CTP',
+  'communication': 'CC-COM',
+  'collaboration': 'CC-COM',
+  'communicationandcollaboration': 'CC-COM',
+  'creativity': 'CC-IMC',
+  'imagination': 'CC-IMC',
+  'creativityandimagination': 'CC-IMC',
+  'creativityimagination': 'CC-IMC',
+  'imaginationandcreativity': 'CC-IMC',
+  'environmentaleducation': 'PCI-ENV',
+  'healtheducation': 'PCI-HHN',
+  'healthhygieneandnutrition': 'PCI-HHN',
+  'lifeskills': 'PCI-LSV',
+  'lifeskillsandvalueseducation': 'PCI-LSV',
+  'safetyanddisasterriskreduction': 'PCI-SDR',
+  'civicandsocialresponsibility': 'PCI-CSR',
+};
+
+CurriculumTagEntity? findCurriculumTagByToken(
+  List<CurriculumTagEntity> catalog,
+  CurriculumTagKind kind,
+  String token,
+) {
+  final clean = token.trim();
+  if (clean.isEmpty) return null;
+  final pool = effectiveCurriculumTags(catalog, kind);
+  final lower = clean.toLowerCase();
+  final compact = _catalogLookupKey(clean);
+  for (final item in pool) {
+    if (item.id.toLowerCase() == lower ||
+        item.code.toLowerCase() == lower ||
+        item.name.toLowerCase() == lower ||
+        _catalogLookupKey(item.code) == compact ||
+        _catalogLookupKey(item.name) == compact) {
+      return item;
+    }
+  }
+  final aliasCode = _curriculumTagAliasToCode[compact];
+  if (aliasCode != null) {
+    for (final item in pool) {
+      if (item.code.toUpperCase() == aliasCode) return item;
+    }
+  }
+  return null;
+}
+
+/// Maps typed names, ids or codes to catalog codes. Names that contain a comma
+/// (for example "Health, Hygiene & Nutrition") are kept whole; a cell like
+/// "CC-CTP, CC-COM" is split when every part is a known tag.
+({List<String> canonical, List<String> unmatched})
+    canonicalizeCurriculumTagTokens(
+  List<CurriculumTagEntity> catalog,
+  CurriculumTagKind kind,
+  Iterable<String> tokens,
+) {
+  final expanded = <String>[];
+  for (final raw in tokens) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) continue;
+    if (findCurriculumTagByToken(catalog, kind, trimmed) == null &&
+        trimmed.contains(',')) {
+      final parts = trimmed
+          .split(',')
+          .map((p) => p.trim())
+          .where((p) => p.isNotEmpty)
+          .toList();
+      if (parts.isNotEmpty &&
+          parts.every(
+            (p) => findCurriculumTagByToken(catalog, kind, p) != null,
+          )) {
+        expanded.addAll(parts);
+        continue;
+      }
+    }
+    expanded.add(trimmed);
+  }
+
+  final out = <String>[];
+  final seen = <String>{};
+  final unmatched = <String>[];
+  for (final token in expanded) {
+    final match = findCurriculumTagByToken(catalog, kind, token);
+    final value = match != null ? match.code : token;
+    if (seen.add(value.toLowerCase())) {
+      out.add(value);
+    }
+    if (match == null) {
+      unmatched.add(token);
+    }
+  }
+  return (canonical: out, unmatched: unmatched);
+}
+
+/// Single-value form used by diary entries: returns the catalog code, or the
+/// trimmed input when it is not a registered tag (legacy free text).
+String curriculumTagCodeFor(
+  List<CurriculumTagEntity> catalog,
+  CurriculumTagKind kind,
+  String? token,
+) {
+  final clean = (token ?? '').trim();
+  if (clean.isEmpty) return '';
+  final match = findCurriculumTagByToken(catalog, kind, clean);
+  return match != null ? match.code : clean;
+}
+
+String formatCurriculumTagLabel(
+  String token,
+  List<CurriculumTagEntity> catalog,
+  CurriculumTagKind kind,
+) {
+  final match = findCurriculumTagByToken(catalog, kind, token);
+  if (match == null) return token.trim();
+  return '${match.code} · ${match.name}';
+}
+
+/// Display name for a stored code (or legacy name). Falls back to the raw text.
+String formatCurriculumTagName(
+  String? token,
+  List<CurriculumTagEntity> catalog,
+  CurriculumTagKind kind,
+) {
+  final clean = (token ?? '').trim();
+  if (clean.isEmpty) return '';
+  final match = findCurriculumTagByToken(catalog, kind, clean);
+  return match?.name ?? clean;
+}
+
+List<String> resolveCurriculumTagNames(
+  Iterable<String> tokens,
+  List<CurriculumTagEntity> catalog,
+  CurriculumTagKind kind,
+) =>
+    tokens
+        .map((t) => formatCurriculumTagName(t, catalog, kind))
+        .where((s) => s.isNotEmpty)
+        .toList();
+
+/// Picks a sensible default code for dropdowns.
+String defaultCurriculumTagCode(
+  List<CurriculumTagEntity> catalog,
+  CurriculumTagKind kind, {
+  String? preferCode,
+}) {
+  final pool = effectiveCurriculumTags(catalog, kind);
+  if (pool.isEmpty) return '';
+  if (preferCode != null) {
+    final hit = pool
+        .where((t) => t.code.toUpperCase() == preferCode.toUpperCase())
+        .firstOrNull;
+    if (hit != null) return hit.code;
+  }
+  return pool.first.code;
+}
+
+// ---------------------------------------------------------------------------
+// Reusable Rubric Descriptor catalog helpers (EE, ME, AE, BE)
+// ---------------------------------------------------------------------------
+
+int compareRubricDescriptors(
+  RubricDescriptorEntity a,
+  RubricDescriptorEntity b,
+) {
+  final byLevel = a.level.index.compareTo(b.level.index);
+  return byLevel != 0 ? byLevel : a.code.compareTo(b.code);
+}
+
+bool isBuiltInRubricDescriptorId(String id) =>
+    defaultRubricDescriptors.any((d) => d.id == id);
+
+List<RubricDescriptorEntity> mergeRubricDescriptorsWithDefaults(
+  Iterable<RubricDescriptorEntity> stored,
+) {
+  final byId = <String, RubricDescriptorEntity>{
+    for (final d in defaultRubricDescriptors) d.id: d,
+  };
+  for (final s in stored) {
+    byId[s.id] = s;
+  }
+  return byId.values.toList()..sort(compareRubricDescriptors);
+}
+
+List<RubricDescriptorEntity> rubricDescriptorsForLevel(
+  Iterable<RubricDescriptorEntity> catalog,
+  RubricLevel level,
+) =>
+    [
+      for (final r in catalog)
+        if (r.level == level) r,
+    ];
+
+List<RubricDescriptorEntity> effectiveRubricDescriptors(
+  List<RubricDescriptorEntity> catalog,
+  RubricLevel level,
+) {
+  final live = rubricDescriptorsForLevel(catalog, level);
+  return live.isNotEmpty
+      ? live
+      : rubricDescriptorsForLevel(defaultRubricDescriptors, level);
+}
+
+RubricDescriptorEntity? findRubricDescriptorByToken(
+  List<RubricDescriptorEntity> catalog,
+  RubricLevel level,
+  String token,
+) {
+  final clean = token.trim();
+  if (clean.isEmpty) return null;
+  final pool = effectiveRubricDescriptors(catalog, level);
+  final lower = clean.toLowerCase();
+  final compact = _catalogLookupKey(clean);
+  for (final item in pool) {
+    if (item.id.toLowerCase() == lower ||
+        item.code.toLowerCase() == lower ||
+        (item.title.trim().isNotEmpty && item.title.toLowerCase() == lower) ||
+        item.description.toLowerCase() == lower ||
+        _catalogLookupKey(item.code) == compact ||
+        (item.title.trim().isNotEmpty &&
+            _catalogLookupKey(item.title) == compact) ||
+        _catalogLookupKey(item.description) == compact) {
+      return item;
+    }
+  }
+  return null;
+}
+
+bool _looksLikeUnregisteredRubricCode(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty || trimmed.contains(' ')) return false;
+  return RegExp(r'^(RUB-|[A-Z]{2}-[A-Z0-9-]+$)', caseSensitive: false)
+          .hasMatch(trimmed) &&
+      trimmed.length <= 32;
+}
+
+({String canonical, bool matched, bool looksLikeCode}) canonicalizeRubricToken(
+  List<RubricDescriptorEntity> catalog,
+  RubricLevel level,
+  String raw,
+) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return (canonical: '', matched: true, looksLikeCode: false);
+  }
+  final match = findRubricDescriptorByToken(catalog, level, trimmed);
+  if (match != null) {
+    return (canonical: match.code, matched: true, looksLikeCode: false);
+  }
+  return (
+    canonical: trimmed,
+    matched: false,
+    looksLikeCode: _looksLikeUnregisteredRubricCode(trimmed),
+  );
+}
+
+String? resolveRubricDescription(
+  String? token,
+  List<RubricDescriptorEntity> catalog,
+  RubricLevel level,
+) {
+  final clean = (token ?? '').trim();
+  if (clean.isEmpty) return null;
+  final match = findRubricDescriptorByToken(catalog, level, clean);
+  if (match != null) {
+    final desc = match.description.trim();
+    return desc.isNotEmpty ? desc : match.displayHeading;
+  }
+  return clean;
+}
+
+bool isRegisteredRubricToken(
+  String? token,
+  List<RubricDescriptorEntity> catalog,
+  RubricLevel level,
+) {
+  final clean = (token ?? '').trim();
+  if (clean.isEmpty) return false;
+  return findRubricDescriptorByToken(catalog, level, clean) != null;
+}
+
+String formatRubricDescriptorOptionLabel(RubricDescriptorEntity item) {
+  final heading = item.title.trim();
+  if (heading.isNotEmpty) {
+    return '${item.code} · $heading';
+  }
+  return '${item.code} · ${item.description}';
+}
 
 extension IterableFirstOrNull<T> on Iterable<T> {
   T? get firstOrNull => isEmpty ? null : first;

@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Schola User Guide</title>
+<style>
+  :root {
+    --ink: #0F172A;
+    --ink-soft: #334155;
+    --muted: #64748B;
+    --line: #CBD5E1;
+    --line-light: #E2E8F0;
+    --bg: #F1F5F9;
+    --paper: #FFFFFF;
+    --subtle: #F8FAFC;
+    --accent: #1D4ED8;
+    --accent-dark: #1E3A8A;
+    --accent-soft: #EFF6FF;
+    --accent-line: #BFDBFE;
+    --tip-bg: #ECFDF5;
+    --tip-line: #A7F3D0;
+    --tip-ink: #065F46;
+    --note-bg: #FFFBEB;
+    --note-line: #FDE68A;
+    --note-ink: #92400E;
+  }
+
+  * { box-sizing: border-box; }
+
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 72px;
+  }
+
+  body {
+    margin: 0;
+    color: var(--ink);
+    background: var(--bg);
+    font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+
+  /* Top web utility bar (hidden in print/PDF) */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line-light);
+    padding: 10px 20px;
+  }
+
+  .topbar-inner {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    color: var(--ink);
+  }
+
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    background: var(--ink);
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 14px;
+    letter-spacing: -0.02em;
+  }
+
+  .brand-title {
+    font-weight: 700;
+    font-size: 14.5px;
+    letter-spacing: -0.01em;
+  }
+
+  .brand-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  .topbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .search-box {
+    width: 240px;
+    padding: 7px 11px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    font-size: 12.5px;
+    color: var(--ink);
+    background: #FFFFFF;
+  }
+
+  .search-box:focus {
+    outline: 2px solid var(--accent-line);
+    border-color: var(--accent);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 13px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: #FFFFFF;
+    color: var(--ink);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .btn:hover { background: var(--subtle); }
+
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFFFFF;
+  }
+
+  .btn.primary:hover { background: var(--accent-dark); }
+
+  /* Two-column editorial workspace on web */
+  .layout {
+    max-width: 1180px;
+    margin: 24px auto 64px;
+    padding: 0 20px;
+    display: grid;
+    grid-template-columns: 265px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+
+  .rail {
+    position: sticky;
+    top: 72px;
+    background: var(--paper);
+    border: 1px solid var(--line-light);
+    border-radius: 10px;
+    padding: 16px 14px;
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+  }
+
+  .rail-title {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding: 0 8px 10px;
+    border-bottom: 1px solid var(--line-light);
+    margin-bottom: 10px;
+  }
+
+  .rail-link {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    text-decoration: none;
+    color: var(--ink-soft);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+
+  .rail-link:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .rail-link.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  .rail-num {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    min-width: 18px;
+  }
+
+  .rail-sub {
+    display: block;
+    padding: 3px 8px 3px 34px;
+    font-size: 11.5px;
+    color: var(--muted);
+    text-decoration: none;
+    border-radius: 5px;
+  }
+
+  .rail-sub:hover {
+    color: var(--accent);
+    background: var(--subtle);
+  }
+
+  /* Main document sheets */
+  .manual {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .sheet {
+    background: var(--paper);
+    border: 1px solid var(--line-light);
+    border-radius: 10px;
+    padding: 36px 40px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+  }
+
+  /* Adobe-style Cover Sheet */
+  .cover {
+    border-top: 6px solid var(--ink);
+    padding-top: 40px;
+  }
+
+  .eyebrow {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 10px;
+  }
+
+  .cover h1 {
+    margin: 0 0 10px;
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    color: var(--ink);
+  }
+
+  .cover-lead {
+    margin: 0 0 24px;
+    font-size: 15.5px;
+    color: var(--ink-soft);
+    max-width: 680px;
+  }
+
+  .doc-meta {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    padding: 14px 16px;
+    background: var(--subtle);
+    border: 1px solid var(--line-light);
+    border-radius: 8px;
+    margin-bottom: 24px;
+  }
+
+  .meta-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+
+  .meta-val {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    margin-top: 2px;
+  }
+
+  .role-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .role-card {
+    border: 1px solid var(--line-light);
+    border-radius: 8px;
+    padding: 14px;
+    background: #FFFFFF;
+  }
+
+  .role-card h3 {
+    margin: 0 0 6px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .role-card p {
+    margin: 0 0 10px;
+    font-size: 12.5px;
+    color: var(--ink-soft);
+  }
+
+  .role-card a {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .role-card a:hover { text-decoration: underline; }
+
+  /* Table of Contents Sheet */
+  .toc-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 2px solid var(--ink);
+    padding-bottom: 10px;
+    margin-bottom: 18px;
+  }
+
+  .toc-head h2 {
+    margin: 0;
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+
+  .toc-head span {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+
+  .toc-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .toc-item {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line-light);
+  }
+
+  .toc-item:last-child { border-bottom: none; }
+
+  .toc-row {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .toc-num {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--accent);
+    min-width: 24px;
+  }
+
+  .toc-link {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--ink);
+    text-decoration: none;
+  }
+
+  .toc-link:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+
+  .toc-leader {
+    flex: 1;
+    border-bottom: 1.5px dotted var(--line);
+    margin: 0 6px;
+    transform: translateY(-3px);
+  }
+
+  .toc-tag {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .toc-desc {
+    margin: 3px 0 0 34px;
+    font-size: 12.5px;
+    color: var(--ink-soft);
+  }
+
+  .toc-subs {
+    margin: 6px 0 0 34px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+  }
+
+  .toc-sublink {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .toc-sublink:hover { text-decoration: underline; }
+
+  /* Section Styling */
+  .sec-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    border-bottom: 2px solid var(--ink);
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+  }
+
+  .sec-kicker {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 3px;
+  }
+
+  .sec-header h2 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+
+  .audience-badge {
+    padding: 4px 10px;
+    border-radius: 5px;
+    border: 1px solid var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .sec-summary {
+    margin: 0 0 18px;
+    font-size: 14.5px;
+    color: var(--ink-soft);
+  }
+
+  .subsec {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line-light);
+    break-inside: avoid;
+  }
+
+  .subsec:first-of-type {
+    margin-top: 8px;
+    padding-top: 0;
+    border-top: none;
+  }
+
+  .subsec h3 {
+    margin: 0 0 6px;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .subsec p {
+    margin: 0 0 10px;
+    color: var(--ink-soft);
+    font-size: 13.5px;
+  }
+
+  ol.steps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step-counter;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  ol.steps li {
+    counter-increment: step-counter;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background: var(--subtle);
+    border: 1px solid var(--line-light);
+    border-radius: 7px;
+    padding: 10px 12px;
+    font-size: 13.5px;
+    color: var(--ink);
+  }
+
+  ol.steps li::before {
+    content: counter(step-counter);
+    flex: 0 0 22px;
+    height: 22px;
+    border-radius: 5px;
+    background: var(--ink);
+    color: #FFFFFF;
+    font-size: 11.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 1px;
+  }
+
+  ul.bullets {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  ul.bullets li {
+    font-size: 13.5px;
+    color: var(--ink-soft);
+  }
+
+  ul.bullets li strong { color: var(--ink); }
+
+  .table-wrap {
+    overflow-x: auto;
+    margin-top: 12px;
+    border: 1px solid var(--line-light);
+    border-radius: 8px;
+    break-inside: avoid;
+  }
+
+  .table-caption {
+    padding: 9px 12px;
+    background: var(--subtle);
+    border-bottom: 1px solid var(--line-light);
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  th, td {
+    text-align: left;
+    vertical-align: top;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line-light);
+  }
+
+  th {
+    background: var(--subtle);
+    color: var(--ink);
+    font-weight: 700;
+    font-size: 12px;
+  }
+
+  tr:last-child td { border-bottom: none; }
+
+  .callout {
+    margin-top: 18px;
+    border-radius: 8px;
+    padding: 12px 14px;
+    border: 1px solid var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent-dark);
+    font-size: 13px;
+    break-inside: avoid;
+  }
+
+  .callout.tip {
+    border-color: var(--tip-line);
+    background: var(--tip-bg);
+    color: var(--tip-ink);
+  }
+
+  .callout.note {
+    border-color: var(--note-line);
+    background: var(--note-bg);
+    color: var(--note-ink);
+  }
+
+  .callout-title {
+    font-weight: 800;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 4px;
+  }
+
+  /* Section Bottom Navigation Links (Adobe PDF style) */
+  .sec-nav {
+    margin-top: 22px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line-light);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+  }
+
+  .sec-nav a {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 600;
+  }
+
+  .sec-nav a:hover { text-decoration: underline; }
+
+  .sec-nav-mid {
+    padding: 4px 10px;
+    border-radius: 5px;
+    border: 1px solid var(--line-light);
+    background: var(--subtle);
+    color: var(--ink-soft) !important;
+  }
+
+  .manual-footer {
+    text-align: center;
+    padding: 12px 0 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .hidden-sec { display: none !important; }
+
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; }
+    .rail { display: none; }
+    .sheet { padding: 24px 20px; }
+    .doc-meta, .role-strip { grid-template-columns: 1fr; }
+  }
+
+  @page {
+    size: A4;
+    margin: 16mm 15mm 18mm 15mm;
+    @top-left {
+      content: "Schola User Guide";
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 9pt;
+      color: #64748B;
+    }
+    @top-right {
+      content: "School Operations Manual";
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 9pt;
+      color: #64748B;
+    }
+    @bottom-center {
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 9pt;
+      color: #64748B;
+    }
+  }
+
+  @media print {
+    body {
+      background: #FFFFFF;
+      font-size: 10.5pt;
+      line-height: 1.45;
+    }
+    .topbar, .rail { display: none !important; }
+    .layout {
+      max-width: none;
+      margin: 0;
+      padding: 0;
+      display: block;
+    }
+    .manual { gap: 0; }
+    .sheet {
+      border: none;
+      border-radius: 0;
+      box-shadow: none;
+      padding: 0;
+      margin-bottom: 18px;
+      page-break-after: always;
+    }
+    .sheet:last-of-type { page-break-after: auto; }
+    .toc-sheet { page-break-after: always; }
+    .hidden-sec { display: block !important; }
+    a { color: var(--accent-dark); }
+  }
+</style>
+</head>
+<body id="top">
+<header class="topbar">
+<div class="topbar-inner">
+<a class="brand" href="#top">
+<span class="brand-mark">S</span>
+<span><div class="brand-title">Schola User Guide</div><div class="brand-sub">Edition 2026 · School Operations Manual</div></span>
+</a>
+<div class="topbar-actions">
+<input id="guideSearch" class="search-box" type="search" placeholder="Search topics, roles, or steps..." oninput="filterGuide(this.value)">
+<a class="btn" href="#table-of-contents">Table of Contents</a>
+<button class="btn primary" type="button" onclick="window.print()">Save / Print as PDF</button>
+</div>
+</div>
+</header>
+<div class="layout">
+<nav class="rail" aria-label="Document Navigation">
+<div class="rail-title">Contents</div>
+<a class="rail-link" href="#cover"><span class="rail-num">00</span><span>Overview</span></a>
+<a class="rail-link" href="#table-of-contents"><span class="rail-num">--</span><span>Table of Contents</span></a>
+<a class="rail-link" href="#sec-01"><span class="rail-num">01</span><span>Getting Started &amp; Workspace Basics</span></a>
+<a class="rail-sub" href="#sec-01-signin">Signing In &amp; Verifying Your Account</a>
+<a class="rail-sub" href="#sec-01-navigation">Everyday Controls &amp; Shortcuts</a>
+<a class="rail-link" href="#sec-02"><span class="rail-num">02</span><span>Roles &amp; What You Can See</span></a>
+<a class="rail-link" href="#sec-03"><span class="rail-num">03</span><span>Home Dashboard &amp; School Calendar</span></a>
+<a class="rail-sub" href="#sec-03-home">Daily Overview &amp; Attention Checklist</a>
+<a class="rail-sub" href="#sec-03-calendar">Using the School Calendar</a>
+<a class="rail-link" href="#sec-04"><span class="rail-num">04</span><span>Timetable &amp; Daily Attendance</span></a>
+<a class="rail-sub" href="#sec-04-timetable">Weekly Timetable, My Teaching Matrix &amp; Day Mapping</a>
+<a class="rail-sub" href="#sec-04-register">Taking the Daily Class Register</a>
+<a class="rail-link" href="#sec-05"><span class="rail-num">05</span><span>Learners Directory, Profiles &amp; Official Reports</span></a>
+<a class="rail-sub" href="#sec-05-directory">Enrolled, Graduated &amp; Transferred Learners</a>
+<a class="rail-sub" href="#sec-05-profile">Learner Details &amp; Printable PDF Report</a>
+<a class="rail-link" href="#sec-06"><span class="rail-num">06</span><span>School Diary &amp; Assessment Books</span></a>
+<a class="rail-sub" href="#sec-06-diary">CBE School Diary &amp; Parent Sign-Off</a>
+<a class="rail-sub" href="#sec-06-assessments">Assessment Books &amp; Mastery Rubrics</a>
+<a class="rail-link" href="#sec-07"><span class="rail-num">07</span><span>Schemes of Work &amp; Lesson Plans</span></a>
+<a class="rail-sub" href="#sec-07-schemes">Organizing Schemes of Work</a>
+<a class="rail-sub" href="#sec-07-lessons">Creating &amp; Tracking Lesson Plans</a>
+<a class="rail-link" href="#sec-08"><span class="rail-num">08</span><span>Administration, Analytics &amp; Families</span></a>
+<a class="rail-sub" href="#sec-08-coverage">Coverage, Classrooms &amp; Families</a>
+<a class="rail-sub" href="#sec-08-access">Staff &amp; Guardian Access &amp; Custom Fields</a>
+<a class="rail-link" href="#sec-09"><span class="rail-num">09</span><span>School Setup, Spreadsheets &amp; Annual Rollover</span></a>
+<a class="rail-sub" href="#sec-09-setup">School Setup &amp; Readiness Checklist</a>
+<a class="rail-sub" href="#sec-09-spreadsheets">Spreadsheet Templates &amp; Upload Support Guide</a>
+<a class="rail-sub" href="#sec-09-rollover">Running the Annual Year Rollover</a>
+<a class="rail-link" href="#sec-10"><span class="rail-num">10</span><span>Quick Reference &amp; Common Questions</span></a>
+</nav>
+<main class="manual">
+<section id="cover" class="sheet cover">
+<div class="eyebrow">Schola School Portal · Official Handbook</div>
+<h1>Schola User Guide</h1>
+<p class="cover-lead">A direct, practical reference for Administrators, Teachers, and Parents or Guardians. Use the clickable Table of Contents to jump to any section, or save a PDF copy with working links.</p>
+<div class="doc-meta">
+<div><div class="meta-label">Audience</div><div class="meta-val">Administrators, Teachers &amp; Parents</div></div>
+<div><div class="meta-label">Edition</div><div class="meta-val">Edition 2026 · School Operations Manual</div></div>
+<div><div class="meta-label">Navigation</div><div class="meta-val">Linked Table of Contents &amp; Section Links</div></div>
+</div>
+<div class="role-strip">
+<div class="role-card"><h3>For Administrators</h3><p>Configure subjects, classrooms, staff and parent access, bulk spreadsheets, annual rollovers, and archives.</p><a href="#sec-09">Go to School Setup &rarr;</a></div>
+<div class="role-card"><h3>For Teachers</h3><p>Manage schemes of work, lesson plans, daily class registers, school diary notes, and assessment books.</p><a href="#sec-04">Go to Daily Teaching &rarr;</a></div>
+<div class="role-card"><h3>For Parents &amp; Guardians</h3><p>Check school calendar dates, switch child profiles, sign off homework diaries, and print progress reports.</p><a href="#sec-05">Go to Child Details &rarr;</a></div>
+</div>
+</section>
+<section id="table-of-contents" class="sheet toc-sheet">
+<div class="toc-head"><h2>Table of Contents</h2><span>Select Any Section to Jump</span></div>
+<ul class="toc-list">
+<li class="toc-item"><div class="toc-row">
+<span class="toc-num">01</span>
+<a class="toc-link" href="#sec-01">Getting Started &amp; Workspace Basics</a>
+<span class="toc-leader"></span>
+<span class="toc-tag">All Users</span></div>
+<p class="toc-desc">Sign in with your school email or Google account, stay signed in automatically, and move cleanly between pages.</p>
+<div class="toc-subs">
+<a class="toc-sublink" href="#sec-01-signin">Signing In &amp; Verifying Your Account</a>
+<a class="toc-sublink" href="#sec-01-navigation">Everyday Controls &amp; Shortcuts</a>
+</div>
+</li>
+<li class="toc-item"><div class="toc-row">
+<span class="toc-num">02</span>
+<a class="toc-link" href="#sec-02">Roles &amp; What You Can See</a>
+<span class="toc-leader"></span>
+<span class="toc-tag">All Users</span></div>
+<p class="toc-desc">Each person sees only the workspaces and records appropriate for their school role.</p>
+</li>
+<li class="toc-item"><div class="toc-row">
+<span class="toc-num">03</span>
+<a class="toc-link" href="#sec-03">Home Dashboard &amp; School Calendar</a>
+<span class="toc-leader"></span>
+<span class="toc-tag">All Users</span></div>
+<p class="toc-desc">Start each morning with a clear summary strip, prioritized tasks, and a shared school calendar.</p>
+<div class="toc-subs">
+<a class="toc-sublink" href="#sec-03-home">Daily Overview &amp; Attention Checklist</a>
+<a class="toc-sublink" href="#sec-03-calendar">Using the School Calendar</a>
+</div>
+</li>
+<li class="toc-item"><div class="toc-row">
+<span class="toc-num">04</span>
+<a class="toc-link" href="#sec-04">Timetable &amp; Daily Attendance</a>
+<span class="toc-leader"></span>
+<span class="toc-tag">Administrators &amp; Teachers</span></div>
+<p class="toc-desc">Organize weekly class periods and mark daily attendance in seconds.</p>
+<div class="toc-subs">
+<a class="toc-sublink" href="#sec-04-timetable">Weekly Timetable, My Teaching Matrix &amp; Day Mapping</a>
+<a class="toc-sublink" href="#sec-04-register">Taking the Daily Class Register</a>
+</div>
+</li>
+<li class="toc-item"><div class="toc-row">
+<span class="toc-num">05</span>
+<a class="toc-link" href="#sec-05">Learners Directory, Profiles &amp; Official Reports</a>
+<span class="toc-leader"></span>
+<span class="toc-tag">All Users</span></div>
+<p class="toc-desc">Browse enrolled learners, review historical graduate and transfer cohorts, and print clean PDF student reports.</p>
+<div class="toc-subs">
+<a class="toc-sublink" href="#sec-05-directory">Enrolled, Graduated &amp; Transferred Learners</a>
+<a class="toc-sublink" href="#sec-05-profile">Learner Details &amp; Printable PDF Report</a>
+</div>
+</li>
+<li class="toc-item"><div class="toc-row">
+<span class="toc-num">06</span>
+<a class="toc-link" href="#sec-06">School Diary &amp; Assessment Books</a>
+<span class="toc-leader"></span>
+<span class="toc-tag">All Users</span></div>
+<p class="toc-desc">Connect classroom learning with families through daily diary sign-offs and competency-based mastery tracking.</p>
+<div class="toc-subs">
+<a class="toc-sublink" href="#sec-06-diary">CBE School Diary &amp; Parent Sign-Off</a>
+<a class="toc-sublink" href="#sec-06-assessments">Assessment Books &amp; Mastery Rubrics</a>
+</div>
+</li>
+<li class="toc-item"><div class="toc-row">
+<span class="toc-num">07</span>
+<a class="toc-link" href="#sec-07">Schemes of Work &amp; Lesson Plans</a>
+<span class="toc-leader"></span>
+<span class="toc-tag">Administrators &amp; Teachers</span></div>
+<p class="toc-desc">Plan term-by-term curriculum coverage and track lesson delivery against target periods.</p>
+<div class="toc-subs">
+<a class="toc-sublink" href="#sec-07-schemes">Organizing Schemes of Work</a>
+<a class="toc-sublink" href="#sec-07-lessons">Creating &amp; Tracking Lesson Plans</a>
+</div>
+</li>
+<li class="toc-item"><div class="toc-row">
+<span class="toc-num">08</span>
+<a class="toc-link" href="#sec-08">Administration, Analytics &amp; Families</a>
+<span class="toc-leader"></span>
+<span class="toc-tag">Administrators</span></div>
+<p class="toc-desc">Monitor curriculum pacing, staff workload, household links, user accounts, and custom profile fields.</p>
+<div class="toc-subs">
+<a class="toc-sublink" href="#sec-08-coverage">Coverage, Classrooms &amp; Families</a>
+<a class="toc-sublink" href="#sec-08-access">Staff &amp; Guardian Access &amp; Custom Fields</a>
+</div>
+</li>
+<li class="toc-item"><div class="toc-row">
+<span class="toc-num">09</span>
+<a class="toc-link" href="#sec-09">School Setup, Spreadsheets &amp; Annual Rollover</a>
+<span class="toc-leader"></span>
+<span class="toc-tag">Administrators</span></div>
+<p class="toc-desc">Configure core school structures, bulk-edit spreadsheets safely with live codes, and transition cleanly between school years.</p>
+<div class="toc-subs">
+<a class="toc-sublink" href="#sec-09-setup">School Setup &amp; Readiness Checklist</a>
+<a class="toc-sublink" href="#sec-09-spreadsheets">Spreadsheet Templates &amp; Upload Support Guide</a>
+<a class="toc-sublink" href="#sec-09-rollover">Running the Annual Year Rollover</a>
+</div>
+</li>
+<li class="toc-item"><div class="toc-row">
+<span class="toc-num">10</span>
+<a class="toc-link" href="#sec-10">Quick Reference &amp; Common Questions</a>
+<span class="toc-leader"></span>
+<span class="toc-tag">All Users</span></div>
+<p class="toc-desc">Direct answers to the questions school staff and parents ask most often.</p>
+</li>
+</ul>
+</section>
+<section id="sec-01" class="sheet guide-section" data-search="getting started &amp; workspace basics all users sign in with your school email or google account, stay signed in automatically, and move cleanly between pages.">
+<div class="sec-header"><div><div class="sec-kicker">Section 01</div><h2>Getting Started &amp; Workspace Basics</h2></div><span class="audience-badge">All Users</span></div>
+<p class="sec-summary">Sign in with your school email or Google account, stay signed in automatically, and move cleanly between pages.</p>
+<div id="sec-01-signin" class="subsec"><h3>Signing In &amp; Verifying Your Account</h3><p>Your school administrator registers your email address before your first visit. Sign in using either your email and password or Google.</p>
+<ol class="steps">
+<li><span>Open the Schola portal in your browser and enter your registered school email address and password, or select Continue with Google.</span></li>
+<li><span>If this is your first email sign-in, open the verification link sent to your inbox, then select &quot;I&#39;ve Verified — Continue&quot; to enter your dashboard.</span></li>
+<li><span>Once verified and signed in, future visits open your dashboard automatically without asking you to sign in again.</span></li>
+<li><span>To reset a forgotten password before signing in, choose &quot;Forgot / reset password?&quot; on the sign-in card. Once signed in, use Settings &gt; Update Password anytime.</span></li>
+</ol>
+</div>
+<div id="sec-01-navigation" class="subsec"><h3>Everyday Controls &amp; Shortcuts</h3><p>Key tools stay anchored along the top bar and side menu across desktop, tablet, and phone screens.</p>
+<ul class="bullets">
+<li><strong>Left Navigation Menu:</strong> Organized into Daily Operations, Learner Progress, Curriculum &amp; Lessons, and Administration &amp; Mapping. Collapse or expand it using the sidebar button at the top left.</li>
+<li><strong>Quick Jump (Ctrl + K / Cmd + K):</strong> Press the keyboard shortcut or click Quick Jump in the top bar to search pages, learners, or classrooms immediately.</li>
+<li><strong>Academic Year Switcher:</strong> Switch between Planned, Active, and Archived school years at the top right to review timetables, schemes, lessons, and assessments for that year.</li>
+<li><strong>Theme &amp; Language:</strong> Switch between Light and Dark appearance under Settings, and toggle English or Kiswahili on the sign-in screen.</li>
+</ul>
+</div>
+<div class="callout tip"><div class="callout-title">Good to Know</div><div>Teachers and parents do not self-register. If your email is not recognized, ask your school administrator to add it under Staff &amp; Guardian Access.</div></div>
+<div class="sec-nav">
+<a href="#cover">&larr; Cover Overview</a>
+<a class="sec-nav-mid" href="#table-of-contents">Back to Table of Contents</a>
+<a href="#sec-02">02. Roles &amp; What You Can See &rarr;</a>
+</div></section>
+<section id="sec-02" class="sheet guide-section" data-search="roles &amp; what you can see all users each person sees only the workspaces and records appropriate for their school role.">
+<div class="sec-header"><div><div class="sec-kicker">Section 02</div><h2>Roles &amp; What You Can See</h2></div><span class="audience-badge">All Users</span></div>
+<p class="sec-summary">Each person sees only the workspaces and records appropriate for their school role.</p>
+<div class="table-wrap">
+<div class="table-caption">Access Summary by School Role</div>
+<table><thead><tr><th>Workspace Area</th><th>Administrator</th><th>Teacher</th><th>Parent / Guardian</th></tr></thead><tbody>
+<tr><td><strong>Home &amp; Calendar</strong></td><td>Full school events, daily alerts, and priority summary</td><td>Class events, teaching checklist, and schedule</td><td>School &amp; child calendar events and daily summary</td></tr>
+<tr><td><strong>Timetable &amp; Class Register</strong></td><td>Configure days, streams, periods, and take roll call</td><td>View schedules and record daily class attendance</td><td>View linked child timetable &amp; attendance on Child Details</td></tr>
+<tr><td><strong>Learners &amp; Reports</strong></td><td>All enrolled, graduated, and transferred cohorts</td><td>All learner profiles, growth charts, and PDF reports</td><td>Linked children only (switch children in sidebar)</td></tr>
+<tr><td><strong>Diary &amp; Assessment Books</strong></td><td>Write notes, review sign-offs, and record/audit scores</td><td>Send daily diary entries and grade mastery levels</td><td>Read diary notes, sign off homework, and view mastery</td></tr>
+<tr><td><strong>Schemes &amp; Lesson Plans</strong></td><td>Manage school-wide schemes, rubrics, and lesson plans</td><td>Author and update schemes and taught lessons</td><td>Not shown</td></tr>
+<tr><td><strong>Setup, Users &amp; Rollover</strong></td><td>Full setup, spreadsheet imports, rollover, and archives</td><td>Not shown</td><td>Not shown</td></tr>
+</tbody></table></div>
+<div class="callout"><div class="callout-title">Multiple Children in One Family</div><div>Parents with more than one child at the school can switch between children from the Active Child Profile selector at the top of the left sidebar.</div></div>
+<div class="sec-nav">
+<a href="#sec-01">&larr; 01. Getting Started &amp; Workspace Basics</a>
+<a class="sec-nav-mid" href="#table-of-contents">Back to Table of Contents</a>
+<a href="#sec-03">03. Home Dashboard &amp; School Calendar &rarr;</a>
+</div></section>
+<section id="sec-03" class="sheet guide-section" data-search="home dashboard &amp; school calendar all users start each morning with a clear summary strip, prioritized tasks, and a shared school calendar.">
+<div class="sec-header"><div><div class="sec-kicker">Section 03</div><h2>Home Dashboard &amp; School Calendar</h2></div><span class="audience-badge">All Users</span></div>
+<p class="sec-summary">Start each morning with a clear summary strip, prioritized tasks, and a shared school calendar.</p>
+<div id="sec-03-home" class="subsec"><h3>Daily Overview &amp; Attention Checklist</h3><p>The Home screen highlights what matters most for your role today.</p>
+<ul class="bullets">
+<li><strong>Summary Cards:</strong> See today&#39;s attendance status, active lessons, upcoming events, and mastery highlights at a glance.</li>
+<li><strong>What Needs Attention Today:</strong> Direct action items such as unmarked registers, pending parent diary sign-offs, or upcoming lessons.</li>
+<li><strong>Priority School Insights (Administrators):</strong> Highlights pacing gaps, class averages, and operational priorities across the school.</li>
+</ul>
+</div>
+<div id="sec-03-calendar" class="subsec"><h3>Using the School Calendar</h3><p>Keep track of exams, term holidays, meetings, sports days, and classroom activities in one view.</p>
+<ol class="steps">
+<li><span>Select any category filter (All, Holiday, Exam, Meeting, Sports, Event) to focus the calendar.</span></li>
+<li><span>Click any date cell on the calendar to open the Day Events window and read full event details.</span></li>
+<li><span>Administrators and Teachers can select Add Event inside the calendar dialog to publish school-wide or class-specific dates.</span></li>
+</ol>
+</div>
+<div class="sec-nav">
+<a href="#sec-02">&larr; 02. Roles &amp; What You Can See</a>
+<a class="sec-nav-mid" href="#table-of-contents">Back to Table of Contents</a>
+<a href="#sec-04">04. Timetable &amp; Daily Attendance &rarr;</a>
+</div></section>
+<section id="sec-04" class="sheet guide-section" data-search="timetable &amp; daily attendance administrators &amp; teachers organize weekly class periods and mark daily attendance in seconds.">
+<div class="sec-header"><div><div class="sec-kicker">Section 04</div><h2>Timetable &amp; Daily Attendance</h2></div><span class="audience-badge">Administrators &amp; Teachers</span></div>
+<p class="sec-summary">Organize weekly class periods and mark daily attendance in seconds.</p>
+<div id="sec-04-timetable" class="subsec"><h3>Weekly Timetable, My Teaching Matrix &amp; Day Mapping</h3><p>Teachers open straight to a green-highlighted Days by Classes and Learning Areas table, and can switch to Single Class or School-Wide views.</p>
+<ol class="steps">
+<li><span>Open Timetable &amp; Days from Daily Operations. Teachers automatically see My Teaching Matrix, showing classes/streams as rows, mapped days as columns, and every scheduled period and learning area highlighted in green.</span></li>
+<li><span>Filter My Teaching Matrix by a specific learning area or toggle between My Classes and All Streams. Click any green cell to open the lesson plan or update its delivery status.</span></li>
+<li><span>Switch to Single Class Schedule to inspect one stream, or School-Wide Day Matrix to compare all classrooms on a selected day. Administrators can also inspect any teacher or configure Day Mapping, Class Streams, and Period Slots.</span></li>
+</ol>
+</div>
+<div id="sec-04-register" class="subsec"><h3>Taking the Daily Class Register</h3><p>Record attendance statuses accurately with fast one-click shortcuts.</p>
+<ol class="steps">
+<li><span>Open Class Register, pick the date and classroom, and review the learner list.</span></li>
+<li><span>Mark each learner as Present, Late, Absent, or Excused.</span></li>
+<li><span>Use Mark All Present to start from a full class, or Same as Yesterday to carry forward the previous school day&#39;s statuses and adjust exceptions.</span></li>
+<li><span>Staff members can optionally check the Uniform Check box during morning roll call.</span></li>
+</ol>
+</div>
+<div class="callout note"><div class="callout-title">Attendance Privacy</div><div>Parents see their child&#39;s daily attendance history on the Child Details page, while internal staff uniform notes remain visible only to teachers and administrators.</div></div>
+<div class="sec-nav">
+<a href="#sec-03">&larr; 03. Home Dashboard &amp; School Calendar</a>
+<a class="sec-nav-mid" href="#table-of-contents">Back to Table of Contents</a>
+<a href="#sec-05">05. Learners Directory, Profiles &amp; Official Reports &rarr;</a>
+</div></section>
+<section id="sec-05" class="sheet guide-section" data-search="learners directory, profiles &amp; official reports all users browse enrolled learners, review historical graduate and transfer cohorts, and print clean pdf student reports.">
+<div class="sec-header"><div><div class="sec-kicker">Section 05</div><h2>Learners Directory, Profiles &amp; Official Reports</h2></div><span class="audience-badge">All Users</span></div>
+<p class="sec-summary">Browse enrolled learners, review historical graduate and transfer cohorts, and print clean PDF student reports.</p>
+<div id="sec-05-directory" class="subsec"><h3>Enrolled, Graduated &amp; Transferred Learners</h3><p>Currently enrolled learners always stay visible regardless of which Academic Year you are inspecting.</p>
+<ul class="bullets">
+<li><strong>Enrolled Tab:</strong> Shows every active student across all classrooms. Filter by classroom or search by learner name or admission number.</li>
+<li><strong>Graduated &amp; Transferred Tabs:</strong> Displays learners who exited the school, neatly grouped by Cohort Year (for example, Class of 2026) so historical records never clutter current classes.</li>
+<li><strong>Re-Enroll &amp; Export:</strong> Administrators can re-enroll a previously exited learner back into an active class or click Export CSV for a spreadsheet roster.</li>
+</ul>
+</div>
+<div id="sec-05-profile" class="subsec"><h3>Learner Details &amp; Printable PDF Report</h3><p>Click any learner card to open their complete longitudinal profile.</p>
+<ol class="steps">
+<li><span>Filter the profile by timeframe (This Week, This Month, Full Year, or All Time) to inspect subject mastery progress, growth charts, attendance breakdown, and diary history.</span></li>
+<li><span>Click Print / Save PDF to generate an official formatted learner report ready to print or save as a PDF.</span></li>
+<li><span>Administrators and Teachers can edit learner details (name, guardian contact, transport zone, or enrollment status including Graduation or Transfer) using the Edit Profile action.</span></li>
+</ol>
+</div>
+<div class="sec-nav">
+<a href="#sec-04">&larr; 04. Timetable &amp; Daily Attendance</a>
+<a class="sec-nav-mid" href="#table-of-contents">Back to Table of Contents</a>
+<a href="#sec-06">06. School Diary &amp; Assessment Books &rarr;</a>
+</div></section>
+<section id="sec-06" class="sheet guide-section" data-search="school diary &amp; assessment books all users connect classroom learning with families through daily diary sign-offs and competency-based mastery tracking.">
+<div class="sec-header"><div><div class="sec-kicker">Section 06</div><h2>School Diary &amp; Assessment Books</h2></div><span class="audience-badge">All Users</span></div>
+<p class="sec-summary">Connect classroom learning with families through daily diary sign-offs and competency-based mastery tracking.</p>
+<div id="sec-06-diary" class="subsec"><h3>CBE School Diary &amp; Parent Sign-Off</h3><p>Teachers send structured daily notes and homework reminders; guardians confirm they have reviewed them.</p>
+<ol class="steps">
+<li><span>Open School Diary and choose Add Entry for an individual learner, or Class Broadcast to notify an entire classroom at once.</span></li>
+<li><span>Pick a ready-made CBE template to auto-fill competency, core values, and reflection prompts, or write a custom note.</span></li>
+<li><span>Parents open their child&#39;s profile or diary feed and click Sign Off Diary to confirm receipt. Teachers can filter Pending Sign-Off vs Signed to follow up.</span></li>
+</ol>
+</div>
+<div id="sec-06-assessments" class="subsec"><h3>Assessment Books &amp; Mastery Rubrics</h3><p>Evaluate learner performance across four standard CBE mastery levels.</p>
+<ul class="bullets">
+<li><strong>Mastery Scale:</strong> EE = Exceeding Expectations (75–100%), ME = Meeting Expectations (50–74%), AE = Approaching Expectations (25–49%), BE = Below Expectations (0–24%).</li>
+<li><strong>Class Matrix:</strong> Record scores across an entire class and substrand side by side.</li>
+<li><strong>Student Book:</strong> Inspect an individual learner&#39;s portfolio and print their Official CBE Report Card.</li>
+<li><strong>Scheme Audit &amp; Evaluations Log:</strong> Verify which substrands have been assessed and review or filter every logged evaluation.</li>
+</ul>
+</div>
+<div class="sec-nav">
+<a href="#sec-05">&larr; 05. Learners Directory, Profiles &amp; Official Reports</a>
+<a class="sec-nav-mid" href="#table-of-contents">Back to Table of Contents</a>
+<a href="#sec-07">07. Schemes of Work &amp; Lesson Plans &rarr;</a>
+</div></section>
+<section id="sec-07" class="sheet guide-section" data-search="schemes of work &amp; lesson plans administrators &amp; teachers plan term-by-term curriculum coverage and track lesson delivery against target periods.">
+<div class="sec-header"><div><div class="sec-kicker">Section 07</div><h2>Schemes of Work &amp; Lesson Plans</h2></div><span class="audience-badge">Administrators &amp; Teachers</span></div>
+<p class="sec-summary">Plan term-by-term curriculum coverage and track lesson delivery against target periods.</p>
+<div id="sec-07-schemes" class="subsec"><h3>Organizing Schemes of Work</h3><p>Build clear term structures for each classroom and subject.</p>
+<ul class="bullets">
+<li>Select the Classroom, Subject, and Term (Term 1, Term 2, or Term 3).</li>
+<li>Create Strands (broad topic headings) and Substrands (specific units with a unique substrand code, week range, learning outcomes, target lessons, teaching resources, assessment methods, and EE/ME/AE/BE rubrics).</li>
+<li>To upload many rows at once, download the Schemes template and Upload Support Guide from Templates.</li>
+</ul>
+</div>
+<div id="sec-07-lessons" class="subsec"><h3>Creating &amp; Tracking Lesson Plans</h3><p>Link each daily lesson directly to a Scheme Substrand so syllabus coverage updates automatically.</p>
+<ol class="steps">
+<li><span>Open Lesson Plans and click New Lesson Plan (or upload multiple plans via spreadsheet).</span></li>
+<li><span>Pick the classroom, subject, and matching substrand. Instructional fields from the scheme carry over automatically so you only adjust what is specific to that day.</span></li>
+<li><span>Update lesson status from Planned to In Progress or Taught once delivered so school pacing reflects real classroom progress.</span></li>
+</ol>
+</div>
+<div class="sec-nav">
+<a href="#sec-06">&larr; 06. School Diary &amp; Assessment Books</a>
+<a class="sec-nav-mid" href="#table-of-contents">Back to Table of Contents</a>
+<a href="#sec-08">08. Administration, Analytics &amp; Families &rarr;</a>
+</div></section>
+<section id="sec-08" class="sheet guide-section" data-search="administration, analytics &amp; families administrators monitor curriculum pacing, staff workload, household links, user accounts, and custom profile fields.">
+<div class="sec-header"><div><div class="sec-kicker">Section 08</div><h2>Administration, Analytics &amp; Families</h2></div><span class="audience-badge">Administrators</span></div>
+<p class="sec-summary">Monitor curriculum pacing, staff workload, household links, user accounts, and custom profile fields.</p>
+<div id="sec-08-coverage" class="subsec"><h3>Coverage, Classrooms &amp; Families</h3><p>Turn daily teaching and attendance records into clear operational visibility.</p>
+<ul class="bullets">
+<li><strong>Coverage &amp; Attribution:</strong> Inspect Classrooms &amp; Teachers pacing, Teacher Workload (delivered lessons vs logged assessments), Substrand Pacing, Performance Trends, and the year-grouped Activity Trail.</li>
+<li><strong>Classrooms &amp; Teachers:</strong> Drill down into any stream to view room codes, homeroom class teachers, enrollment counts, and subject coverage.</li>
+<li><strong>Families &amp; Bus Zones:</strong> Group learners by guardian household, assign transport catchment zones, and monitor guardian diary sign-off rates.</li>
+</ul>
+</div>
+<div id="sec-08-access" class="subsec"><h3>Staff &amp; Guardian Access &amp; Custom Fields</h3><p>Control who can sign in and tailor learner or staff profiles to fit your school.</p>
+<ol class="steps">
+<li><span>Open Staff &amp; Guardian Access to add administrator, teacher, or parent email accounts and link parents directly to their children.</span></li>
+<li><span>Open Custom Fields &amp; Layout to add extra school-specific fields (for example, medical notes, house/team, or transport card number) to Learner, Teacher, or Classroom forms.</span></li>
+</ol>
+</div>
+<div class="sec-nav">
+<a href="#sec-07">&larr; 07. Schemes of Work &amp; Lesson Plans</a>
+<a class="sec-nav-mid" href="#table-of-contents">Back to Table of Contents</a>
+<a href="#sec-09">09. School Setup, Spreadsheets &amp; Annual Rollover &rarr;</a>
+</div></section>
+<section id="sec-09" class="sheet guide-section" data-search="school setup, spreadsheets &amp; annual rollover administrators configure core school structures, bulk-edit spreadsheets safely with live codes, and transition cleanly between school years.">
+<div class="sec-header"><div><div class="sec-kicker">Section 09</div><h2>School Setup, Spreadsheets &amp; Annual Rollover</h2></div><span class="audience-badge">Administrators</span></div>
+<p class="sec-summary">Configure core school structures, bulk-edit spreadsheets safely with live codes, and transition cleanly between school years.</p>
+<div id="sec-09-setup" class="subsec"><h3>School Setup &amp; Readiness Checklist</h3><p>Work through the 5-step checklist in School Setup when onboarding your school or starting a new term.</p>
+<ul class="bullets">
+<li>Manage Subjects, Classrooms, Teachers, Learners, Learning Resources &amp; Assessment Methods, and Academic Years (Planned, Active, or Archived) from dedicated tabs.</li>
+<li>Use the Archive Vault tab to inspect or restore deleted or archived records whenever needed.</li>
+</ul>
+</div>
+<div id="sec-09-spreadsheets" class="subsec"><h3>Spreadsheet Templates &amp; Upload Support Guide</h3><p>Always follow the recommended upload order and export the Upload Support Guide so every code matches your school setup.</p>
+<ol class="steps">
+<li><span>Recommended Import Order: (1) Subjects, Classrooms &amp; Teachers -&gt; (2) Learners Roster -&gt; (3) Schemes of Work -&gt; (4) Lesson Plans -&gt; (5) Assessment Scores.</span></li>
+<li><span>Open Templates in School Setup (or Schemes / Lessons / Assessments) and download the Upload Support Guide (.html or PDF) alongside your template.</span></li>
+<li><span>Copy exact subject codes, classroom names, substrand codes, resource codes, and admission numbers directly from the guide into your spreadsheet before uploading.</span></li>
+</ol>
+</div>
+<div id="sec-09-rollover" class="subsec"><h3>Running the Annual Year Rollover</h3><p>Advance all enrolled classes smoothly at the end of an academic year without losing past records.</p>
+<ol class="steps">
+<li><span>Open School Setup &gt; Academic Years and select Run Annual Rollover.</span></li>
+<li><span>Confirm the source year and target year, review each class&#39;s promotion mapping (for example, Grade 4 moves to Grade 5, and final-year learners graduate into Class of YYYY), and optionally copy or carry forward scheme templates.</span></li>
+<li><span>Run the rollover. If anything needs adjustment afterward, a safe rollback option is available in the Academic Years history.</span></li>
+</ol>
+</div>
+<div class="callout tip"><div class="callout-title">Why Active Learners Stay Visible Across Years</div><div>Switching the Academic Year selector changes year-specific curriculum, timetables, lessons, and assessments. Active students remain in the Enrolled roster at all times, while graduates and transfers are organized neatly by their exit cohort year.</div></div>
+<div class="sec-nav">
+<a href="#sec-08">&larr; 08. Administration, Analytics &amp; Families</a>
+<a class="sec-nav-mid" href="#table-of-contents">Back to Table of Contents</a>
+<a href="#sec-10">10. Quick Reference &amp; Common Questions &rarr;</a>
+</div></section>
+<section id="sec-10" class="sheet guide-section" data-search="quick reference &amp; common questions all users direct answers to the questions school staff and parents ask most often.">
+<div class="sec-header"><div><div class="sec-kicker">Section 10</div><h2>Quick Reference &amp; Common Questions</h2></div><span class="audience-badge">All Users</span></div>
+<p class="sec-summary">Direct answers to the questions school staff and parents ask most often.</p>
+<div class="table-wrap">
+<div class="table-caption">Frequently Asked Questions</div>
+<table><thead><tr><th>Question</th><th>Direct Answer</th></tr></thead><tbody>
+<tr><td><strong>How do I save this guide or a student report as a PDF?</strong></td><td>Click Print / Save PDF (or Save / Print as PDF), then choose &quot;Save as PDF&quot; as the printer destination. All Table of Contents and navigation links stay clickable inside the PDF.</td></tr>
+<tr><td><strong>Why did my Google Sign-In window not appear?</strong></td><td>Your browser blocked the sign-in pop-up. Allow pop-ups for the Schola web address in your browser bar and click Continue with Google again.</td></tr>
+<tr><td><strong>My email verification link was clicked, why am I still on the verification card?</strong></td><td>Click &quot;I&#39;ve Verified — Continue&quot; on the verification card so Schola refreshes your verification status and opens your dashboard.</td></tr>
+<tr><td><strong>Where do I find exact codes before editing Lesson Plan or Score spreadsheets?</strong></td><td>Open Templates in School Setup and download the Upload Field &amp; Code Guide (.html) or School Reference Codes (.csv). It lists every live subject, classroom, strand, and substrand code.</td></tr>
+<tr><td><strong>How do parents view another child if they have two children enrolled?</strong></td><td>Open the left sidebar and pick the other child from the Active Child Profile dropdown at the top.</td></tr>
+<tr><td><strong>What happens to a learner&#39;s past grades after they graduate or transfer?</strong></td><td>Their entire assessment, attendance, and diary history stays intact under Learners Directory &gt; Graduated (or Transferred), grouped by cohort year.</td></tr>
+</tbody></table></div>
+<div class="sec-nav">
+<a href="#sec-09">&larr; 09. School Setup, Spreadsheets &amp; Annual Rollover</a>
+<a class="sec-nav-mid" href="#table-of-contents">Back to Table of Contents</a>
+<a href="#top">Return to Top &uarr;</a>
+</div></section>
+<footer class="manual-footer">Schola School Portal · User Guide · Use Print / Save as PDF to export with clickable links.</footer>
+</main></div>
+<script>
+  function filterGuide(query) {
+    var q = (query || '').trim().toLowerCase();
+    var sections = document.querySelectorAll('.guide-section');
+    sections.forEach(function(sec) {
+      if (!q) {
+        sec.classList.remove('hidden-sec');
+        return;
+      }
+      var text = (sec.innerText || '').toLowerCase();
+      sec.classList.toggle('hidden-sec', text.indexOf(q) === -1);
+    });
+  }
+</script>
+</body></html>

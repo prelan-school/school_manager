@@ -123,8 +123,9 @@ class LearnerLongitudinalSystem {
     SchoolEcsState state,
     String learnerId,
     PortalRole role,
-    LearnerTimeframe timeframe,
-  ) {
+    LearnerTimeframe timeframe, {
+    Set<String>? allowedSubjectIds,
+  }) {
     final learner = state.findAnyLearnerById(learnerId);
     if (learner == null) {
       return null;
@@ -142,7 +143,11 @@ class LearnerLongitudinalSystem {
       if (d.learnerId == learnerId) trackDate(d.date);
     }
     for (final a in state.assessments) {
-      if (a.learnerId == learnerId) trackDate(a.date);
+      if (a.learnerId == learnerId &&
+          (allowedSubjectIds == null ||
+              allowedSubjectIds.contains(a.subjectId))) {
+        trackDate(a.date);
+      }
     }
     for (final r in state.attendanceRecords) {
       if (r.learnerId == learnerId) trackDate(r.date);
@@ -164,7 +169,13 @@ class LearnerLongitudinalSystem {
       ..sort((a, b) => b.date.compareTo(a.date));
 
     final assessments = state.assessments
-        .where((a) => a.learnerId == learnerId && inWindow(a.date))
+        .where(
+          (a) =>
+              a.learnerId == learnerId &&
+              inWindow(a.date) &&
+              (allowedSubjectIds == null ||
+                  allowedSubjectIds.contains(a.subjectId)),
+        )
         .toList()
       ..sort((a, b) => b.date.compareTo(a.date));
 
@@ -216,8 +227,14 @@ class LearnerLongitudinalSystem {
           ? null
           : state.subjects.where((s) => s.id == d.subjectId).firstOrNull;
       final cbeTags = [
-        if (d.coreCompetency != null) d.coreCompetency!,
-        if (d.coreValue != null) 'Value: ${d.coreValue}',
+        if (d.coreCompetency != null)
+          formatCurriculumTagName(
+            d.coreCompetency,
+            state.curriculumTags,
+            CurriculumTagKind.competency,
+          ),
+        if (d.coreValue != null)
+          'Value: ${formatCurriculumTagName(d.coreValue, state.curriculumTags, CurriculumTagKind.coreValue)}',
         if (award != null && award.toString().trim().isNotEmpty) 'Award: $award',
       ].join(' · ');
       timeline.add(
@@ -286,13 +303,16 @@ class LearnerLongitudinalSystem {
     SchoolEcsState state,
     String learnerId,
     String fromDate,
-    String toDate,
-  ) {
+    String toDate, {
+    Set<String>? allowedSubjectIds,
+  }) {
     final assessments = state.assessments
         .where((a) =>
             a.learnerId == learnerId &&
             a.date.compareTo(fromDate) >= 0 &&
-            a.date.compareTo(toDate) <= 0)
+            a.date.compareTo(toDate) <= 0 &&
+            (allowedSubjectIds == null ||
+                allowedSubjectIds.contains(a.subjectId)))
         .toList()
       ..sort((a, b) => a.date.compareTo(b.date));
 
@@ -367,8 +387,9 @@ class LearnerReportFormatter {
 
   static String toMarkdown(
     SchoolEcsState state,
-    LearnerLongitudinalReport report,
-  ) {
+    LearnerLongitudinalReport report, {
+    Set<String>? allowedSubjectIds,
+  }) {
     final classroom = state.classrooms
         .where((c) => c.id == report.learner.classroomId)
         .firstOrNull;
@@ -377,6 +398,7 @@ class LearnerReportFormatter {
       report.learner.id,
       report.fromDate,
       report.toDate,
+      allowedSubjectIds: allowedSubjectIds,
     );
 
     final buf = StringBuffer()
@@ -431,9 +453,16 @@ class LearnerReportFormatter {
             : state.subjects.where((s) => s.id == d.subjectId).firstOrNull;
         final cbeMeta = [
           if (subj != null) subj.name,
-          if (d.coreCompetency != null) d.coreCompetency!,
-          if (d.coreValue != null) 'Value: ${d.coreValue}',
-          if (d.pciFocus != null) 'PCI: ${d.pciFocus}',
+          if (d.coreCompetency != null)
+            formatCurriculumTagName(
+              d.coreCompetency,
+              state.curriculumTags,
+              CurriculumTagKind.competency,
+            ),
+          if (d.coreValue != null)
+            'Value: ${formatCurriculumTagName(d.coreValue, state.curriculumTags, CurriculumTagKind.coreValue)}',
+          if (d.pciFocus != null)
+            'PCI: ${formatCurriculumTagName(d.pciFocus, state.curriculumTags, CurriculumTagKind.pci)}',
         ].join(' · ');
         buf.writeln(
           '- ${d.date}${cbeMeta.isNotEmpty ? ' [$cbeMeta]' : ''} | Homework: ${d.homeworkSummary}${d.cslActivity != null && d.cslActivity!.isNotEmpty ? ' | CSL/Home: ${d.cslActivity}' : ''}${d.teacherNote.isNotEmpty ? ' | Note: ${d.teacherNote}' : ''}',

@@ -238,7 +238,6 @@ class LessonPlanEntity {
         'subjectId': subjectId,
         'strandId': strandId,
         'substrandId': substrandId,
-        'timetableSlotId': timetableSlotId,
         'title': title,
         'scheduledDate': scheduledDate,
         'lessonsDelivered': lessonsDelivered,

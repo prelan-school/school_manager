@@ -7,6 +7,7 @@ import '../../../core/ecs/academic_year.dart';
 import '../../../core/ecs/dynamic_field_factory.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
+import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/i18n/i18n.dart';
 import '../../../core/platform/web_io.dart';
 import '../../../core/utils/print_report.dart';
@@ -126,9 +127,14 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
 
   Future<void> _openExportReportDialog(
     SchoolEcsState ecs,
-    LearnerLongitudinalReport report,
-  ) async {
-    final markdown = LearnerReportFormatter.toMarkdown(ecs, report);
+    LearnerLongitudinalReport report, {
+    Set<String>? allowedSubjectIds,
+  }) async {
+    final markdown = LearnerReportFormatter.toMarkdown(
+      ecs,
+      report,
+      allowedSubjectIds: allowedSubjectIds,
+    );
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) {
@@ -162,6 +168,31 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
             TextButton(
               onPressed: () => Navigator.of(dialogCtx).pop(),
               child: const Text('Close'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () {
+                final cbe = buildLearnerCbeReport(
+                  ecs,
+                  report.learner.id,
+                  allowedSubjectIds: allowedSubjectIds,
+                );
+                printHtml(
+                  cbe != null
+                      ? buildCbeTermReportHtml(
+                          ecs,
+                          cbe,
+                          longitudinalReport: report,
+                          allowedSubjectIds: allowedSubjectIds,
+                        )
+                      : markdownToPrintableHtml(
+                          markdown,
+                          title:
+                              'Term Progress Report · ${report.learner.name}',
+                        ),
+                );
+              },
+              icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+              label: const Text('Print Official PDF'),
             ),
             FilledButton.icon(
               onPressed: () async {
@@ -280,8 +311,8 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                           children: [
                             Text(
                               isTransferStatus
-                                  ? 'Moves learner to transferred/{year}/students'
-                                  : 'Moves learner to graduated/{year}/students',
+                                  ? 'Moves learner to exited_learners (Transferred)'
+                                  : 'Moves learner to exited_learners (Graduated)',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
@@ -656,6 +687,10 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                 : user.linkedLearnerIds.first))
         : widget.learnerId;
 
+    final scope = TeacherScope.resolve(ecs, role: role, user: user);
+    final allowedSubjectIds =
+        role == PortalRole.teacher ? scope.assignedSubjectIds : null;
+
     final report = LearnerLongitudinalSystem.buildReport(
       ecs,
       effectiveLearnerId,
@@ -665,6 +700,7 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
         fromDate: _customFrom,
         toDate: _customTo,
       ),
+      allowedSubjectIds: allowedSubjectIds,
     );
     final activeWidgets = LearnerLongitudinalSystem.getWidgetsForRole(ecs, role);
 
@@ -694,6 +730,25 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
       );
     }
 
+    if (role == PortalRole.teacher && !scope.canViewLearner(report.learner)) {
+      return ScholaPageContainer(
+        children: [
+          ScholaEmptyState(
+            icon: Icons.lock_outline,
+            title: 'Access restricted',
+            message: scope.hasTeacherProfile
+                ? 'You can only view learner profiles for classes/streams where you are the assigned class teacher.'
+                : 'Your account is not linked to an active teacher profile.',
+            action: FilledButton.icon(
+              onPressed: () => PortalNavigator.go(context, '/learners'),
+              icon: const Icon(Icons.arrow_back, size: 15),
+              label: const Text('Return to Learners'),
+            ),
+          ),
+        ],
+      );
+    }
+
     final exitedRecord = ecs.findExitedLearnerById(report.learner.id);
     final classroom = ecs.classrooms
         .where((c) => c.id == report.learner.classroomId)
@@ -708,8 +763,9 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
         : ecs.teachers
             .where((t) => t.id == classroom!.classTeacherId)
             .firstOrNull;
-    final teacherId =
-        user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara';
+    final teacherId = role == PortalRole.teacher
+        ? (scope.resolvedTeacherId ?? '')
+        : (user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara');
     final learnerFields = ecs.dynamicFields
         .where(
           (f) => f.targetEntityType == EntityType.learner && f.isVisibleTo(role),
@@ -898,18 +954,40 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                     alignment: WrapAlignment.end,
                     children: [
                       OutlinedButton.icon(
-                        onPressed: () => _openExportReportDialog(ecs, report),
+                        onPressed: () => _openExportReportDialog(
+                          ecs,
+                          report,
+                          allowedSubjectIds: allowedSubjectIds,
+                        ),
                         icon: const Icon(Icons.description_outlined, size: 16),
                         label: Text(tr('Export Report')),
                       ),
                       OutlinedButton.icon(
-                        onPressed: () => printHtml(
-                          markdownToPrintableHtml(
-                            LearnerReportFormatter.toMarkdown(ecs, report),
-                            title:
-                                'Term Progress Report · ${report.learner.name}',
-                          ),
-                        ),
+                        onPressed: () {
+                          final cbe = buildLearnerCbeReport(
+                            ecs,
+                            report.learner.id,
+                            allowedSubjectIds: allowedSubjectIds,
+                          );
+                          printHtml(
+                            cbe != null
+                                ? buildCbeTermReportHtml(
+                                    ecs,
+                                    cbe,
+                                    longitudinalReport: report,
+                                    allowedSubjectIds: allowedSubjectIds,
+                                  )
+                                : markdownToPrintableHtml(
+                                    LearnerReportFormatter.toMarkdown(
+                                      ecs,
+                                      report,
+                                      allowedSubjectIds: allowedSubjectIds,
+                                    ),
+                                    title:
+                                        'Term Progress Report · ${report.learner.name}',
+                                  ),
+                          );
+                        },
                         icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
                         label: Text(tr('Print / Save as PDF')),
                       ),
@@ -1059,6 +1137,7 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
               ecs,
               report,
               role,
+              scope,
               teacherId,
               learnerFields,
               p,
@@ -1074,11 +1153,19 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
     SchoolEcsState ecs,
     LearnerLongitudinalReport report,
     PortalRole role,
+    TeacherScope scope,
     String teacherId,
     List<DynamicFieldDefinition> learnerFields,
     ScholaPalette p,
   ) {
-    final canLog = role == PortalRole.admin || role == PortalRole.teacher;
+    final canLog = role == PortalRole.admin ||
+        (role == PortalRole.teacher && scope.hasTeacherProfile);
+    final canAssess = role == PortalRole.admin ||
+        (role == PortalRole.teacher &&
+            scope.hasTeacherProfile &&
+            scope.assignedSubjects.isNotEmpty);
+    final allowedSubjectIds =
+        role == PortalRole.teacher ? scope.assignedSubjectIds : null;
     final diaryFields = ecs.dynamicFields
         .where(
           (f) =>
@@ -1351,7 +1438,7 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                       ),
                     ),
                   ),
-                  if (canLog) ...[
+                  if (canAssess) ...[
                     const SizedBox(width: 8),
                     FilledButton.tonalIcon(
                       onPressed: () => showAssessmentEntryDialog(
@@ -1372,10 +1459,10 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                 ScholaEmptyState(
                   icon: Icons.assessment_outlined,
                   title: 'No assessments in selected timeframe',
-                  message: canLog
+                  message: canAssess
                       ? 'Record an evaluation or adjust the time period above to inspect subject progression.'
                       : 'No assessment records match this time period yet.',
-                  action: canLog
+                  action: canAssess
                       ? OutlinedButton.icon(
                           onPressed: () => showAssessmentEntryDialog(
                             context: context,
@@ -1398,6 +1485,7 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                       report.learner.id,
                       report.fromDate,
                       report.toDate,
+                      allowedSubjectIds: allowedSubjectIds,
                     );
                     final candles =
                         SyllabusCoverageSystem.buildScoreCandlesticks(
@@ -1521,6 +1609,7 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                   report.learner.id,
                   report.fromDate,
                   report.toDate,
+                  allowedSubjectIds: allowedSubjectIds,
                 ).map((series) {
                   final deltaText = series.delta == 0
                       ? 'Steady'
@@ -1666,7 +1755,11 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
               ],
               Builder(
                 builder: (context) {
-                  final cbeReport = buildLearnerCbeReport(ecs, report.learner.id);
+                  final cbeReport = buildLearnerCbeReport(
+                    ecs,
+                    report.learner.id,
+                    allowedSubjectIds: allowedSubjectIds,
+                  );
                   if (cbeReport == null ||
                       !cbeReport.subjects.any((s) => s.strands.isNotEmpty)) {
                     return const SizedBox.shrink();
@@ -1907,11 +2000,11 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                               [
                                 if (subj != null) subj.name,
                                 if (d.coreCompetency?.isNotEmpty ?? false)
-                                  'Competency: ${d.coreCompetency}',
+                                  'Competency: ${formatCurriculumTagName(d.coreCompetency, ecs.curriculumTags, CurriculumTagKind.competency)}',
                                 if (d.coreValue?.isNotEmpty ?? false)
-                                  'Value: ${d.coreValue}',
+                                  'Value: ${formatCurriculumTagName(d.coreValue, ecs.curriculumTags, CurriculumTagKind.coreValue)}',
                                 if (d.pciFocus?.isNotEmpty ?? false)
-                                  'PCI: ${d.pciFocus}',
+                                  'PCI: ${formatCurriculumTagName(d.pciFocus, ecs.curriculumTags, CurriculumTagKind.pci)}',
                               ].join(' · '),
                               style: TextStyle(
                                 fontSize: 11,
@@ -2069,17 +2162,9 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                         final subj = ecs.subjects
                             .where((s) => s.id == slot.subjectId)
                             .firstOrNull;
-                        final plan = ecs.activeYearLessonPlans
-                            .where(
-                              (lp) =>
-                                  lp.id == slot.lessonPlanId ||
-                                  lp.timetableSlotId == slot.id,
-                            )
-                            .firstOrNull;
-                        final suffix = plan != null ? ' · ${plan.title}' : '';
                         return ScholaBadge(
                           label:
-                              '${slot.day} P${slot.period} (${slot.timeRange}): ${subj?.name ?? ''} · ${slot.room}$suffix',
+                              '${slot.day} P${slot.period} (${slot.timeRange}): ${subj?.name ?? ''} · ${slot.room}',
                           foreground: p.textPrimary,
                           background: p.surfaceSubtle,
                           borderColor: p.border,

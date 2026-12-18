@@ -39,6 +39,81 @@ String isoDate(DateTime d) =>
 
 String _plural(int n, String one, String many) => n == 1 ? one : many;
 
+class AttendanceWatchSummary {
+  const AttendanceWatchSummary({
+    required this.flaggedClassroomIds,
+    required this.flaggedClassroomNames,
+    required this.absentMarkCount,
+    required this.totalMarkCount,
+  });
+
+  final List<String> flaggedClassroomIds;
+  final List<String> flaggedClassroomNames;
+  final int absentMarkCount;
+  final int totalMarkCount;
+
+  bool get hasAlert => flaggedClassroomIds.isNotEmpty;
+  int get absencePercent => totalMarkCount == 0
+      ? 0
+      : ((absentMarkCount / totalMarkCount) * 100).round();
+}
+
+/// Identifies classrooms experiencing elevated absenteeism (>= 15% absent rate
+/// across at least 3 roll-call records, or >= 2 absent learners on their most recent date).
+AttendanceWatchSummary computeAttendanceWatchSummary(
+  SchoolEcsState state, {
+  Set<String>? restrictClassroomIds,
+}) {
+  final byClass = <String, List<AttendanceRecordEntity>>{};
+  for (final rec in state.activeYearAttendanceRecords) {
+    if (restrictClassroomIds != null &&
+        !restrictClassroomIds.contains(rec.classroomId)) {
+      continue;
+    }
+    byClass.putIfAbsent(rec.classroomId, () => []).add(rec);
+  }
+  final flaggedIds = <String>[];
+  final flaggedNames = <String>[];
+  var absentTotal = 0;
+  var markTotal = 0;
+
+  for (final cls in state.classrooms) {
+    if (restrictClassroomIds != null &&
+        !restrictClassroomIds.contains(cls.id)) {
+      continue;
+    }
+    final recs = byClass[cls.id];
+    if (recs == null || recs.isEmpty) continue;
+    markTotal += recs.length;
+    final classAbsent =
+        recs.where((r) => r.status == AttendanceStatus.absent).length;
+    absentTotal += classAbsent;
+
+    var latestDate = '';
+    for (final r in recs) {
+      if (r.date.compareTo(latestDate) > 0) latestDate = r.date;
+    }
+    final latestAbsent = recs
+        .where(
+          (r) => r.date == latestDate && r.status == AttendanceStatus.absent,
+        )
+        .length;
+
+    final rate = (classAbsent / recs.length) * 100.0;
+    if ((recs.length >= 3 && rate >= 15.0) || latestAbsent >= 2) {
+      flaggedIds.add(cls.id);
+      flaggedNames.add(cls.name);
+    }
+  }
+
+  return AttendanceWatchSummary(
+    flaggedClassroomIds: flaggedIds,
+    flaggedClassroomNames: flaggedNames,
+    absentMarkCount: absentTotal,
+    totalMarkCount: markTotal,
+  );
+}
+
 /// Role-specific "what needs me today" list. Pure function so it can be unit
 /// tested without Flutter or Firebase.
 List<AttentionItem> computeAttentionItems({
@@ -54,55 +129,59 @@ List<AttentionItem> computeAttentionItems({
 
   switch (role) {
     case PortalRole.teacher:
-      final mySlots = state.activeYearTimetableSlots
-          .where((s) =>
-              s.day == dayCode && (teacherId == null || s.teacherId == teacherId))
-          .toList();
-      if (mySlots.isNotEmpty) {
-        items.add(AttentionItem(
-          message:
-              'You have ${mySlots.length} ${_plural(mySlots.length, 'period', 'periods')} today.',
-          route: '/timetable',
-          actionLabel: 'View timetable',
-        ));
-        final unplanned =
-            mySlots.where((s) => (s.lessonPlanId ?? '').isEmpty).length;
-        if (unplanned > 0) {
+      if (teacherId != null && teacherId.isNotEmpty) {
+        final mySlots = state.activeYearTimetableSlots
+            .where((s) => s.day == dayCode && s.involvesTeacher(teacherId))
+            .toList();
+        if (mySlots.isNotEmpty) {
           items.add(AttentionItem(
             message:
-                '$unplanned of today\'s ${_plural(unplanned, 'period has', 'periods have')} no lesson plan yet.',
-            route: '/lessons',
-            level: AttentionLevel.warning,
-            actionLabel: 'Plan lessons',
+                'You have ${mySlots.length} ${_plural(mySlots.length, 'period', 'periods')} today.',
+            route: '/timetable',
+            actionLabel: 'View timetable',
           ));
         }
-      }
-      final due = state.activeYearLessonPlans
-          .where((p) =>
-              (teacherId == null || p.effectiveTeacherId == teacherId) &&
-              p.status != LessonStatus.taught &&
-              p.scheduledDate.compareTo(todayStr) <= 0)
-          .length;
-      if (due > 0) {
-        items.add(AttentionItem(
-          message:
-              '$due ${_plural(due, 'lesson plan is', 'lesson plans are')} due but not marked taught.',
-          route: '/lessons',
-          level: AttentionLevel.warning,
-          actionLabel: 'Review',
-        ));
-      }
-      final myClassrooms = state.classrooms.where(
-          (c) => teacherId == null || c.classTeacherId == teacherId);
-      for (final c in myClassrooms) {
-        final marked = state.activeYearAttendanceRecords
-            .any((r) => r.classroomId == c.id && r.date == todayStr);
-        if (!marked) {
+        final due = state.activeYearLessonPlans
+            .where((p) =>
+                p.effectiveTeacherId == teacherId &&
+                p.status != LessonStatus.taught &&
+                p.scheduledDate.compareTo(todayStr) <= 0)
+            .length;
+        if (due > 0) {
           items.add(AttentionItem(
-            message: 'Register not taken yet today for ${c.name}.',
+            message:
+                '$due ${_plural(due, 'lesson plan is', 'lesson plans are')} due but not marked taught.',
+            route: '/lessons',
+            level: AttentionLevel.warning,
+            actionLabel: 'Review',
+          ));
+        }
+        final myClassrooms = state.classrooms
+            .where((c) => c.classTeacherId == teacherId)
+            .toList();
+        for (final c in myClassrooms) {
+          final marked = state.activeYearAttendanceRecords
+              .any((r) => r.classroomId == c.id && r.date == todayStr);
+          if (!marked) {
+            items.add(AttentionItem(
+              message: 'Register not taken yet today for ${c.name}.',
+              route: '/register',
+              level: AttentionLevel.warning,
+              actionLabel: 'Take register',
+            ));
+          }
+        }
+        final watch = computeAttendanceWatchSummary(
+          state,
+          restrictClassroomIds: myClassrooms.map((c) => c.id).toSet(),
+        );
+        if (watch.hasAlert) {
+          items.add(AttentionItem(
+            message:
+                'Elevated absenteeism in ${watch.flaggedClassroomNames.join(', ')}.',
             route: '/register',
             level: AttentionLevel.warning,
-            actionLabel: 'Take register',
+            actionLabel: 'Review register',
           ));
         }
       }
@@ -165,10 +244,20 @@ List<AttentionItem> computeAttentionItems({
       if (noRegister.isNotEmpty) {
         items.add(AttentionItem(
           message:
-              '${noRegister.length} ${_plural(noRegister.length, 'class has', 'classes have')} no register today (${noRegister.take(3).map((c) => c.name).join(', ')}${noRegister.length > 3 ? '…' : ''}).',
+              '${noRegister.length} ${_plural(noRegister.length, 'class has', 'classes have')} no register today (${noRegister.take(3).map((c) => c.name).join(', ')}${noRegister.length > 3 ? '...' : ''}).',
           route: '/register',
           level: AttentionLevel.warning,
           actionLabel: 'Open register',
+        ));
+      }
+      final watch = computeAttendanceWatchSummary(state);
+      if (watch.hasAlert) {
+        items.add(AttentionItem(
+          message:
+              'Absenteeism spike in ${watch.flaggedClassroomNames.take(3).join(', ')}${watch.flaggedClassroomNames.length > 3 ? '...' : ''}.',
+          route: '/register',
+          level: AttentionLevel.warning,
+          actionLabel: 'Check attendance',
         ));
       }
       final overdue = state.activeYearLessonPlans
@@ -209,7 +298,7 @@ List<SetupStep> computeSetupSteps(SchoolEcsState state) => [
       ),
       SetupStep(
         label: 'Set up Schemes of Work (strands and sub-strands)',
-        done: state.activeYearStrands.isNotEmpty,
+        done: state.strands.isNotEmpty,
         route: '/schemes',
       ),
       SetupStep(

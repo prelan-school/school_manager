@@ -14,6 +14,8 @@ class TimetableSlotEntity {
     this.lessonPlanId,
     this.academicYear,
     this.gradeLevel,
+    this.substituteTeacherId,
+    this.substituteNote,
   });
 
   final String id;
@@ -27,6 +29,20 @@ class TimetableSlotEntity {
   final String? lessonPlanId;
   final String? academicYear;
   final String? gradeLevel;
+  final String? substituteTeacherId;
+  final String? substituteNote;
+
+  bool get hasSubstituteCover =>
+      substituteTeacherId != null &&
+      substituteTeacherId!.trim().isNotEmpty &&
+      substituteTeacherId!.trim() != teacherId;
+
+  String get effectiveTeacherId =>
+      hasSubstituteCover ? substituteTeacherId!.trim() : teacherId;
+
+  bool involvesTeacher(String tid) =>
+      teacherId == tid ||
+      (substituteTeacherId != null && substituteTeacherId!.trim() == tid);
 
   String get effectiveAcademicYear =>
       (academicYear != null && isValidAcademicYearId(academicYear!))
@@ -45,6 +61,9 @@ class TimetableSlotEntity {
     bool clearLessonPlan = false,
     String? academicYear,
     String? gradeLevel,
+    String? substituteTeacherId,
+    String? substituteNote,
+    bool clearSubstitute = false,
   }) {
     return TimetableSlotEntity(
       id: id,
@@ -58,11 +77,18 @@ class TimetableSlotEntity {
       lessonPlanId: clearLessonPlan ? null : (lessonPlanId ?? this.lessonPlanId),
       academicYear: academicYear ?? this.academicYear,
       gradeLevel: gradeLevel ?? this.gradeLevel,
+      substituteTeacherId: clearSubstitute
+          ? null
+          : (substituteTeacherId ?? this.substituteTeacherId),
+      substituteNote:
+          clearSubstitute ? null : (substituteNote ?? this.substituteNote),
     );
   }
 
   factory TimetableSlotEntity.fromMap(String id, Map<String, dynamic> map) {
     final rawYear = map['academicYear'] as String?;
+    final rawSubId = (map['substituteTeacherId'] as String?)?.trim();
+    final rawSubNote = (map['substituteNote'] as String?)?.trim();
     return TimetableSlotEntity(
       id: id,
       classroomId: map['classroomId'] as String? ?? '',
@@ -77,6 +103,10 @@ class TimetableSlotEntity {
           ? rawYear
           : null,
       gradeLevel: map['gradeLevel'] as String?,
+      substituteTeacherId:
+          (rawSubId != null && rawSubId.isNotEmpty) ? rawSubId : null,
+      substituteNote:
+          (rawSubNote != null && rawSubNote.isNotEmpty) ? rawSubNote : null,
     );
   }
 
@@ -88,9 +118,13 @@ class TimetableSlotEntity {
         'period': period,
         'timeRange': timeRange,
         'room': room,
-        'lessonPlanId': lessonPlanId,
         if (academicYear != null) 'academicYear': academicYear,
         if (gradeLevel != null) 'gradeLevel': gradeLevel,
+        if (hasSubstituteCover) 'substituteTeacherId': substituteTeacherId!.trim(),
+        if (hasSubstituteCover &&
+            substituteNote != null &&
+            substituteNote!.trim().isNotEmpty)
+          'substituteNote': substituteNote!.trim(),
       };
 }
 
@@ -168,7 +202,8 @@ class TimetableConflictValidator {
       }
 
       final clsLabel = classById[slot.classroomId] ?? slot.classroomId;
-      final teacherLabel = teacherById[slot.teacherId] ?? slot.teacherId;
+      final activeTeacherId = slot.effectiveTeacherId;
+      final teacherLabel = teacherById[activeTeacherId] ?? activeTeacherId;
       final subjectLabel = subjectById[slot.subjectId] ?? slot.subjectId;
       final slotWhen = '${slot.day} Period ${slot.period} (${slot.timeRange})';
 
@@ -181,13 +216,16 @@ class TimetableConflictValidator {
                 'Class collision: $clsLabel already has $subjectLabel with $teacherLabel on $slotWhen in Room ${slot.room}.',
           ),
         );
-      } else if (slot.teacherId == candidate.teacherId) {
+      } else if (activeTeacherId == candidate.effectiveTeacherId) {
+        final coverTag = slot.hasSubstituteCover || candidate.hasSubstituteCover
+            ? ' (cover assignment)'
+            : '';
         conflicts.add(
           TimetableConflictDetail(
             type: TimetableConflictType.teacher,
             conflictingSlot: slot,
             message:
-                'Teacher collision: $teacherLabel is already scheduled in $clsLabel ($subjectLabel) on $slotWhen in Room ${slot.room}.',
+                'Teacher collision$coverTag: $teacherLabel is already scheduled in $clsLabel ($subjectLabel) on $slotWhen in Room ${slot.room}.',
           ),
         );
       } else if (normalizedRoom.isNotEmpty &&

@@ -45,23 +45,16 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
     title: 'Schemes of Work & CBE Rubrics',
     templateFileName: 'schemes-of-work-template.csv',
     summary:
-        'Imports Strands, Substrands, Learning Outcomes, Resources, Assessment Methods, and CBE Rubrics for the active academic year.',
+        'Imports Strands, Substrands, Learning Outcomes, Resources, Assessment Methods, and CBE Rubrics.',
     keyDependencyNote:
         'Import Schemes BEFORE Lesson Plans or Assessment Scores so substrand_code values exist in the workspace.',
     columns: [
       UploadColumnSpec(
-        header: 'classroom',
+        header: 'grade',
         requiredInUpload: true,
         acceptedValues:
-            'Exact classroom name (e.g. "Grade 5A — Acacia"), stream name, or grade shorthand ("1", "G1", "grade_1", "Grade 1", "PP1", "Creche"). Grade-only entries expand across all streams in that grade.',
-        aliases: ['classname', 'class', 'stream', 'grade', 'grade_level'],
-      ),
-      UploadColumnSpec(
-        header: 'grade',
-        requiredInUpload: false,
-        acceptedValues:
-            'Optional alternative to classroom when targeting all streams of a grade (e.g. "Grade 5", "G5", "5", "PP1", "Creche").',
-        aliases: ['grade_level'],
+            'Whole-grade label or shorthand (e.g. "Grade 5", "5", "G5", "grade_5", "PP1", "Creche"). Shared automatically across all streams of that grade; legacy classroom names also map to their grade.',
+        aliases: ['grade_level', 'classroom', 'class_name', 'class', 'stream'],
       ),
       UploadColumnSpec(
         header: 'subject',
@@ -169,43 +162,50 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
       UploadColumnSpec(
         header: 'core_competencies',
         requiredInUpload: false,
-        acceptedValues: 'Multiple items separated by semicolon ";".',
+        acceptedValues:
+            'Registered Core Competency codes separated by semicolon ";" (e.g. CC-CTP;CC-COM). Full names are matched too. Codes are listed in the school content codes reference.',
         aliases: ['competencies'],
       ),
       UploadColumnSpec(
         header: 'core_values',
         requiredInUpload: false,
-        acceptedValues: 'Multiple items separated by semicolon ";".',
+        acceptedValues:
+            'Registered Core Value codes separated by semicolon ";" (e.g. CV-RSP;CV-INT). Full names are matched too. Codes are listed in the school content codes reference.',
         aliases: ['values'],
       ),
       UploadColumnSpec(
         header: 'pci_focus',
         requiredInUpload: false,
-        acceptedValues: 'Multiple PCIs separated by semicolon ";".',
+        acceptedValues:
+            'Registered PCI codes separated by semicolon ";" (e.g. PCI-FIN;PCI-ENV). Full names are matched too. Codes are listed in the school content codes reference.',
         aliases: ['pcis', 'pertinent_contemporary_issues'],
       ),
       UploadColumnSpec(
         header: 'rubric_ee',
         requiredInUpload: false,
-        acceptedValues: 'Exceeding Expectations (75-100%) descriptor.',
+        acceptedValues:
+            'Registered EE Rubric code (e.g. RUB-EE-NUM) or custom Exceeding Expectations (75-100%) descriptor text.',
         aliases: ['ee', 'exceeding'],
       ),
       UploadColumnSpec(
         header: 'rubric_me',
         requiredInUpload: false,
-        acceptedValues: 'Meeting Expectations (50-74%) descriptor.',
+        acceptedValues:
+            'Registered ME Rubric code (e.g. RUB-ME-NUM) or custom Meeting Expectations (50-74%) descriptor text.',
         aliases: ['me', 'meeting'],
       ),
       UploadColumnSpec(
         header: 'rubric_ae',
         requiredInUpload: false,
-        acceptedValues: 'Approaching Expectations (25-49%) descriptor.',
+        acceptedValues:
+            'Registered AE Rubric code (e.g. RUB-AE-NUM) or custom Approaching Expectations (25-49%) descriptor text.',
         aliases: ['ae', 'approaching'],
       ),
       UploadColumnSpec(
         header: 'rubric_be',
         requiredInUpload: false,
-        acceptedValues: 'Below Expectations (0-24%) descriptor.',
+        acceptedValues:
+            'Registered BE Rubric code (e.g. RUB-BE-NUM) or custom Below Expectations (0-24%) descriptor text.',
         aliases: ['be', 'below', 'developing'],
       ),
     ],
@@ -217,7 +217,7 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
     summary:
         'Imports teacher lesson plans linked directly to existing Scheme Substrands via classroom + subject + substrand_code.',
     keyDependencyNote:
-        'Use exact classroom name, subject code, and active-year substrand_code from the tables below. Leave instructional columns blank to auto-inherit from the linked Scheme Substrand.',
+        'Use exact classroom name, subject code, and substrand_code from the tables below. Leave instructional columns blank to auto-inherit from the linked Scheme Substrand.',
     columns: [
       UploadColumnSpec(
         header: 'classroom',
@@ -237,7 +237,7 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
         header: 'substrand_code',
         requiredInUpload: true,
         acceptedValues:
-            'Existing Scheme Substrand code for that subject & academic year (e.g. "1.1").',
+            'Existing Scheme Substrand code for that subject (e.g. "1.1").',
         aliases: ['substrand', 'substrand_no', 'code'],
       ),
       UploadColumnSpec(
@@ -347,7 +347,7 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
     summary:
         'Bulk records learner assessment scores and CBE mastery levels linked by admission_no and substrand_code.',
     keyDependencyNote:
-        'Requires valid learner admission_no and active-year Scheme substrand_code.',
+        'Requires valid learner admission_no and existing Scheme substrand_code.',
     columns: [
       UploadColumnSpec(
         header: 'admission_no',
@@ -360,7 +360,7 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
         header: 'substrand_code',
         requiredInUpload: true,
         acceptedValues:
-            'Scheme substrand_code for the date academic year (e.g. 1.1).',
+            'Scheme substrand_code from the Curriculum Schemes table (e.g. 1.1).',
         aliases: ['substrand', 'code'],
       ),
       UploadColumnSpec(
@@ -538,12 +538,17 @@ _FilteredReferenceData _collectReferenceData(
       ? null
       : state.subjects.where((s) => s.id == cleanSubjectId).firstOrNull;
 
-  final activeStrands = state.activeYearStrands;
+  final activeStrands = state.strands;
   final allStrandById = {for (final st in activeStrands) st.id: st};
 
-  final filteredSubstrands = state.activeYearSubstrands.where((sub) {
+  final filteredSubstrands = state.substrands.where((sub) {
     final parent = allStrandById[sub.strandId];
-    if (selectedClass != null && parent?.classroomId != selectedClass.id) {
+    if (selectedClass != null &&
+        (parent == null ||
+            !parent.appliesToClassroom(
+              selectedClass,
+              allClassrooms: state.classrooms,
+            ))) {
       return false;
     }
     if (selectedSubject != null && sub.subjectId != selectedSubject.id) {
@@ -560,8 +565,14 @@ _FilteredReferenceData _collectReferenceData(
   filteredSubstrands.sort((a, b) {
     final stA = allStrandById[a.strandId];
     final stB = allStrandById[b.strandId];
-    final clsCmp = (classOrder[stA?.classroomId] ?? 9999).compareTo(
-      classOrder[stB?.classroomId] ?? 9999,
+    final gradeA = (stA?.resolvedGradeLevel(state.classrooms) ?? '').isNotEmpty
+        ? stA!.resolvedGradeLevel(state.classrooms)
+        : normalizeGradeLevel(a.gradeLevel ?? '');
+    final gradeB = (stB?.resolvedGradeLevel(state.classrooms) ?? '').isNotEmpty
+        ? stB!.resolvedGradeLevel(state.classrooms)
+        : normalizeGradeLevel(b.gradeLevel ?? '');
+    final clsCmp = getGradeLevelOrder(gradeA).compareTo(
+      getGradeLevelOrder(gradeB),
     );
     if (clsCmp != 0) return clsCmp;
     final subA = subjectById[a.subjectId]?.code ?? '';
@@ -695,26 +706,32 @@ String buildUploadReferenceCodesCsv(
       c.gradeLevel,
       '',
       c.gradeLevel,
-      'Room: ${c.roomCode} | Class Teacher: $teacherName | Grade aliases for Schemes: ${_gradeShorthandExamples(c.gradeLevel)}',
-      'Schemes, Lesson Plans, Learners',
+      'Room: ${c.roomCode} | Class Teacher: $teacherName | Grade for Schemes: ${_gradeShorthandExamples(c.gradeLevel)}',
+      'Lesson Plans, Learners (Schemes use grade column)',
     ]);
   }
 
-  // 3. Active Year Strands & Substrands
+  // 3. Curriculum Strands & Substrands (Grade-Shared)
+  final selectedFilterClass =
+      (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
+          ? classById[classroomId]
+          : null;
   final seenStrandIds = <String>{};
   for (final sub in refData.substrands) {
     final strand = refData.strandsById[sub.strandId];
-    final cls = strand != null ? classById[strand.classroomId] : null;
+    final gradeName = (strand?.resolvedGradeLevel(state.classrooms) ?? '').isNotEmpty
+        ? strand!.resolvedGradeLevel(state.classrooms)
+        : normalizeGradeLevel(sub.gradeLevel ?? '');
     final subj = subjectById[sub.subjectId];
     if (strand != null && seenStrandIds.add(strand.id)) {
       rows.add([
         'STRAND',
         strand.code,
         strand.title,
-        cls?.name ?? strand.gradeLevel ?? '',
+        gradeName,
         subj?.code ?? '',
         strand.term,
-        'Year ${state.activeAcademicYear} | ${strand.term}',
+        '${strand.term} | Shared across $gradeName',
         'Schemes (strand_code)',
       ]);
     }
@@ -722,21 +739,22 @@ String buildUploadReferenceCodesCsv(
       'SUBSTRAND',
       sub.code,
       sub.title,
-      cls?.name ?? sub.gradeLevel ?? '',
+      gradeName,
       subj?.code ?? '',
       strand?.code ?? '',
-      'Year ${state.activeAcademicYear} | ${strand?.term ?? 'Term 1'} | ${sub.weekLabel.isEmpty ? 'No week' : sub.weekLabel} | Target Lessons: ${sub.targetLessons} | Resources: ${sub.learningResources.join(', ')} | Methods: ${sub.assessmentMethods.join(', ')}',
+      '${strand?.term ?? 'Term 1'} | ${sub.weekLabel.isEmpty ? 'No week' : sub.weekLabel} | Target Lessons: ${sub.targetLessons} | Resources: ${sub.learningResources.join(', ')} | Methods: ${sub.assessmentMethods.join(', ')} | Competencies: ${sub.coreCompetencies.join(';')} | Values: ${sub.coreValues.join(';')} | PCIs: ${sub.pciFocus.join(';')}',
       'Schemes (substrand_code), Lesson Plans (substrand_code), Assessments (substrand_code)',
     ]);
   }
 
   // Also include empty strands that have no substrands yet
-  for (final strand in state.activeYearStrands) {
+  for (final strand in state.strands) {
     if (seenStrandIds.contains(strand.id)) continue;
-    if (classroomId != null &&
-        classroomId.isNotEmpty &&
-        classroomId != 'ALL' &&
-        strand.classroomId != classroomId) {
+    if (selectedFilterClass != null &&
+        !strand.appliesToClassroom(
+          selectedFilterClass,
+          allClassrooms: state.classrooms,
+        )) {
       continue;
     }
     if (subjectId != null &&
@@ -745,16 +763,16 @@ String buildUploadReferenceCodesCsv(
         strand.subjectId != subjectId) {
       continue;
     }
-    final cls = classById[strand.classroomId];
+    final gradeName = strand.resolvedGradeLevel(state.classrooms);
     final subj = subjectById[strand.subjectId];
     rows.add([
       'STRAND',
       strand.code,
       strand.title,
-      cls?.name ?? strand.gradeLevel ?? '',
+      gradeName,
       subj?.code ?? '',
       strand.term,
-      'Year ${state.activeAcademicYear} | ${strand.term} | No substrands yet',
+      '${strand.term} | Shared across $gradeName | No substrands yet',
       'Schemes (strand_code)',
     ]);
   }
@@ -785,6 +803,60 @@ String buildUploadReferenceCodesCsv(
       m.description,
       'Schemes (assessment_methods), Lesson Plans (assessment_methods) — comma-separated',
     ]);
+  }
+
+  // 5b. Core Competencies, Core Values & PCIs
+  const tagSectionNames = {
+    CurriculumTagKind.competency: 'CORE_COMPETENCY',
+    CurriculumTagKind.coreValue: 'CORE_VALUE',
+    CurriculumTagKind.pci: 'PCI_FOCUS',
+  };
+  const tagColumns = {
+    CurriculumTagKind.competency: 'core_competencies',
+    CurriculumTagKind.coreValue: 'core_values',
+    CurriculumTagKind.pci: 'pci_focus',
+  };
+  for (final kind in CurriculumTagKind.values) {
+    for (final t in effectiveCurriculumTags(state.curriculumTags, kind)) {
+      rows.add([
+        tagSectionNames[kind]!,
+        t.code,
+        t.name,
+        '',
+        '',
+        kind.label,
+        t.description,
+        'Schemes (${tagColumns[kind]}) — separate several with ";"',
+      ]);
+    }
+  }
+
+  // 5c. Reusable Rubric Descriptors (EE / ME / AE / BE)
+  const rubricSectionNames = {
+    RubricLevel.ee: 'RUBRIC_EE',
+    RubricLevel.me: 'RUBRIC_ME',
+    RubricLevel.ae: 'RUBRIC_AE',
+    RubricLevel.be: 'RUBRIC_BE',
+  };
+  const rubricColumns = {
+    RubricLevel.ee: 'rubric_ee',
+    RubricLevel.me: 'rubric_me',
+    RubricLevel.ae: 'rubric_ae',
+    RubricLevel.be: 'rubric_be',
+  };
+  for (final lvl in RubricLevel.values) {
+    for (final r in effectiveRubricDescriptors(state.rubricDescriptors, lvl)) {
+      rows.add([
+        rubricSectionNames[lvl]!,
+        r.code,
+        r.title,
+        '',
+        '',
+        lvl.label,
+        r.description,
+        'Schemes (${rubricColumns[lvl]}) — enter one registered code',
+      ]);
+    }
   }
 
   // 6. Teachers
@@ -890,11 +962,11 @@ String buildUploadSupportGuideHtml(
 
   final strandCountBySubject = <String, int>{};
   final substrandCountBySubject = <String, int>{};
-  for (final st in state.activeYearStrands) {
+  for (final st in state.strands) {
     strandCountBySubject[st.subjectId] =
         (strandCountBySubject[st.subjectId] ?? 0) + 1;
   }
-  for (final sub in state.activeYearSubstrands) {
+  for (final sub in state.substrands) {
     substrandCountBySubject[sub.subjectId] =
         (substrandCountBySubject[sub.subjectId] ?? 0) + 1;
   }
@@ -1205,6 +1277,9 @@ String buildUploadSupportGuideHtml(
   buf.writeln(
     '<span class="chip">${refData.methods.length} Assessment Methods</span>',
   );
+  buf.writeln(
+    '<span class="chip">${state.rubricDescriptors.length} Rubric Codes</span>',
+  );
   buf.writeln('<span class="chip">${refData.teachers.length} Teachers</span>');
   buf.writeln(
     '<span class="chip">${refData.learners.length} Active Learners</span>',
@@ -1234,6 +1309,10 @@ String buildUploadSupportGuideHtml(
     '<a class="nav-link" href="#sec-resources">Learning Resources</a>',
   );
   buf.writeln('<a class="nav-link" href="#sec-methods">Assessment Methods</a>');
+  buf.writeln(
+    '<a class="nav-link" href="#sec-tags">Competencies, Values &amp; PCIs</a>',
+  );
+  buf.writeln('<a class="nav-link" href="#sec-rubrics">Rubric Codes</a>');
   buf.writeln('<a class="nav-link" href="#sec-teachers">Teachers</a>');
   buf.writeln('<a class="nav-link" href="#sec-learners">Enrolled Learners</a>');
   buf.writeln(
@@ -1246,30 +1325,31 @@ String buildUploadSupportGuideHtml(
   buf.writeln('<section id="sec-substrands" class="card">');
   buf.writeln('<div class="card-header">');
   buf.writeln(
-    '<h2>1. Active Year Schemes: Strand &amp; Substrand Codes (${_htmlEscape(state.activeAcademicYear)})</h2>',
+    '<h2>1. Curriculum Schemes: Strand &amp; Substrand Codes</h2>',
   );
   buf.writeln(
     '<span class="chip accent">${refData.substrands.length} Substrands</span>',
   );
   buf.writeln('</div>');
   buf.writeln(
-    '<p class="card-note">Use exact <strong>classroom</strong>, <strong>subject</strong> code, and <strong>substrand_code</strong> values below when authoring Lesson Plans or Assessment Score spreadsheets. Click any code to copy it.</p>',
+    '<p class="card-note">Schemes of Work belong to a whole <strong>grade</strong> and are shared across every stream in that grade. Use these <strong>grade</strong>, <strong>subject</strong> code, and <strong>substrand_code</strong> values when authoring Schemes, Lesson Plans, or Assessment Score spreadsheets. Click any code to copy it.</p>',
   );
   if (refData.substrands.isEmpty) {
     buf.writeln(
-      '<div class="empty-note">No Scheme Substrands found for Academic Year ${_htmlEscape(state.activeAcademicYear)} under the selected filter. Import or register Schemes of Work first so strand and substrand codes appear here.</div>',
+      '<div class="empty-note">No Scheme Substrands found under the selected filter. Import or register Schemes of Work first so strand and substrand codes appear here.</div>',
     );
   } else {
     buf.writeln('<div class="table-wrap"><table><thead><tr>');
     buf.writeln(
-      '<th>Classroom</th><th>Subject Code</th><th>Term &amp; Week</th><th>Strand Code &amp; Title</th><th>Substrand Code</th><th>Substrand Title</th><th>Resources &amp; Methods</th>',
+      '<th>Grade (Shared)</th><th>Subject Code</th><th>Term &amp; Week</th><th>Strand Code &amp; Title</th><th>Substrand Code</th><th>Substrand Title</th><th>Resources &amp; Methods</th>',
     );
     buf.writeln('</tr></thead><tbody>');
     for (final sub in refData.substrands) {
       final strand = refData.strandsById[sub.strandId];
-      final cls = strand != null ? classById[strand.classroomId] : null;
       final subj = subjectById[sub.subjectId];
-      final clsName = cls?.name ?? strand?.gradeLevel ?? '';
+      final gradeLabel = (strand?.resolvedGradeLevel(state.classrooms) ?? '').isNotEmpty
+          ? strand!.resolvedGradeLevel(state.classrooms)
+          : normalizeGradeLevel(sub.gradeLevel ?? '');
       final subjCode = subj?.code ?? sub.subjectId;
       final termText = strand?.term ?? 'Term 1';
       final weekText = sub.weekLabel.isEmpty ? '-' : sub.weekLabel;
@@ -1277,7 +1357,7 @@ String buildUploadSupportGuideHtml(
       final metCodes = sub.assessmentMethods.join(', ');
       buf.writeln('<tr class="filterable">');
       buf.writeln(
-        '<td><button class="code-btn" type="button" onclick="copyCode(this)">${_htmlEscape(clsName)}</button></td>',
+        '<td><button class="code-btn" type="button" onclick="copyCode(this)">${_htmlEscape(gradeLabel)}</button></td>',
       );
       buf.writeln(
         '<td><button class="code-btn" type="button" onclick="copyCode(this)">${_htmlEscape(subjCode)}</button></td>',
@@ -1337,11 +1417,11 @@ String buildUploadSupportGuideHtml(
   );
   buf.writeln('</div>');
   buf.writeln(
-    '<p class="card-note">Lesson Plans and Learners require an exact single classroom name. Schemes of Work also accept grade shorthand in <code>classroom</code> or <code>grade</code> to expand automatically across every stream in that grade.</p>',
+    '<p class="card-note">Lesson Plans and Learners require an exact single classroom name. Schemes of Work use the <strong>grade</strong> column and are shared automatically across all streams in that grade.</p>',
   );
   buf.writeln('<div class="table-wrap"><table><thead><tr>');
   buf.writeln(
-    '<th>Exact Classroom Name</th><th>Grade Level</th><th>Accepted Grade Shorthand (Schemes)</th><th>Room &amp; Class Teacher</th>',
+    '<th>Exact Classroom Name</th><th>Grade Level</th><th>Accepted Grade Values (Schemes)</th><th>Room &amp; Class Teacher</th>',
   );
   buf.writeln('</tr></thead><tbody>');
   for (final c in refData.classrooms) {
@@ -1417,10 +1497,77 @@ String buildUploadSupportGuideHtml(
   buf.writeln('</tbody></table></div>');
   buf.writeln('</section>');
 
-  // 6. Teachers
+  // 5b. Core Competencies, Core Values & PCIs
+  buf.writeln('<section id="sec-tags" class="card">');
+  buf.writeln('<div class="card-header">');
+  buf.writeln('<h2>6. Core Competencies, Core Values &amp; PCI Codes</h2>');
+  buf.writeln(
+    '<span class="chip">${state.curriculumTags.length} Codes</span>',
+  );
+  buf.writeln('</div>');
+  buf.writeln(
+    '<p class="card-note">Enter registered codes separated by semicolons in <code>core_competencies</code>, <code>core_values</code> and <code>pci_focus</code> (for example: <code>CC-CTP;CC-COM</code>). Full names are also matched, and codes never change once registered.</p>',
+  );
+  for (final kind in CurriculumTagKind.values) {
+    final kindTags = effectiveCurriculumTags(state.curriculumTags, kind);
+    buf.writeln('<h3>${_htmlEscape(kind.pluralLabel)}</h3>');
+    buf.writeln('<div class="table-wrap"><table><thead><tr>');
+    buf.writeln(
+      '<th>${_htmlEscape(kind.label)} Code</th><th>Name</th><th>Description</th>',
+    );
+    buf.writeln('</tr></thead><tbody>');
+    for (final t in kindTags) {
+      buf.writeln('<tr class="filterable">');
+      buf.writeln(
+        '<td><button class="code-btn" type="button" onclick="copyCode(this)">${_htmlEscape(t.code)}</button></td>',
+      );
+      buf.writeln('<td>${_htmlEscape(t.name)}</td>');
+      buf.writeln('<td>${_htmlEscape(t.description)}</td>');
+      buf.writeln('</tr>');
+    }
+    buf.writeln('</tbody></table></div>');
+  }
+  buf.writeln('</section>');
+
+  // 7. Reusable Rubric Descriptors (EE / ME / AE / BE)
+  buf.writeln('<section id="sec-rubrics" class="card">');
+  buf.writeln('<div class="card-header">');
+  buf.writeln('<h2>7. Reusable Rubric Descriptor Codes (EE / ME / AE / BE)</h2>');
+  buf.writeln(
+    '<span class="chip">${state.rubricDescriptors.length} Codes</span>',
+  );
+  buf.writeln('</div>');
+  buf.writeln(
+    '<p class="card-note">Enter one registered rubric code in each of <code>rubric_ee</code>, <code>rubric_me</code>, <code>rubric_ae</code>, and <code>rubric_be</code> (for example: <code>RUB-EE-NUM</code>) to reuse standard descriptors without duplicating text across rows. Custom prose is also accepted.</p>',
+  );
+  for (final lvl in RubricLevel.values) {
+    final levelRubrics =
+        effectiveRubricDescriptors(state.rubricDescriptors, lvl);
+    buf.writeln(
+      '<h3>${_htmlEscape(lvl.shortCode)} &mdash; ${_htmlEscape(lvl.label)}</h3>',
+    );
+    buf.writeln('<div class="table-wrap"><table><thead><tr>');
+    buf.writeln(
+      '<th>Rubric Code</th><th>Focus Title</th><th>Descriptor Sentence</th>',
+    );
+    buf.writeln('</tr></thead><tbody>');
+    for (final r in levelRubrics) {
+      buf.writeln('<tr class="filterable">');
+      buf.writeln(
+        '<td><button class="code-btn" type="button" onclick="copyCode(this)">${_htmlEscape(r.code)}</button></td>',
+      );
+      buf.writeln('<td>${_htmlEscape(r.title)}</td>');
+      buf.writeln('<td>${_htmlEscape(r.description)}</td>');
+      buf.writeln('</tr>');
+    }
+    buf.writeln('</tbody></table></div>');
+  }
+  buf.writeln('</section>');
+
+  // 8. Teachers
   buf.writeln('<section id="sec-teachers" class="card">');
   buf.writeln('<div class="card-header">');
-  buf.writeln('<h2>6. Teachers &amp; Staff Reference</h2>');
+  buf.writeln('<h2>8. Teachers &amp; Staff Reference</h2>');
   buf.writeln('<span class="chip">${refData.teachers.length} Teachers</span>');
   buf.writeln('</div>');
   buf.writeln(
@@ -1448,10 +1595,10 @@ String buildUploadSupportGuideHtml(
   buf.writeln('</tbody></table></div>');
   buf.writeln('</section>');
 
-  // 7. Enrolled Learners
+  // 9. Enrolled Learners
   buf.writeln('<section id="sec-learners" class="card">');
   buf.writeln('<div class="card-header">');
-  buf.writeln('<h2>7. Enrolled Learners (Admission Numbers)</h2>');
+  buf.writeln('<h2>9. Enrolled Learners (Admission Numbers)</h2>');
   buf.writeln('<span class="chip">${refData.learners.length} Learners</span>');
   buf.writeln('</div>');
   buf.writeln(
@@ -1482,10 +1629,10 @@ String buildUploadSupportGuideHtml(
   }
   buf.writeln('</section>');
 
-  // 8. Upload Field Specifications
+  // 10. Upload Field Specifications
   buf.writeln('<section id="sec-fields" class="card">');
   buf.writeln('<div class="card-header">');
-  buf.writeln('<h2>8. Spreadsheet Upload Field Specifications</h2>');
+  buf.writeln('<h2>10. Spreadsheet Upload Field Specifications</h2>');
   buf.writeln(
     '<span class="chip">${orderedTemplateSpecs.length} Templates</span>',
   );
