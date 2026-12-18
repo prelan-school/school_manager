@@ -301,7 +301,7 @@ class _DataEntryTemplatesDialogState
             'Upload whole-grade Strands, Substrands, Learning Outcomes, Inquiry Questions, Experiences, comma-separated Resources/Method codes (e.g. "LR-FRC, LR-PVG" & "OBS, ORL, WRT"), Competencies, and registered EE/ME/AE/BE Rubric codes (e.g. "RUB-EE-NUM"). Schemes are shared automatically across all streams of each grade.',
         columnCountLabel: '23 Columns',
         requiredColumns:
-            'Required: grade, subject, strand_code, strand_title, substrand_code, substrand_title, learning_outcome · Term: Term 1-3 (or 1-3) · Week: Week 1 / Weeks 1-2',
+            'Required: grade, subject_code, strand_code, strand_title, substrand_code, substrand_title, learning_outcome · Term: Term 1-3 (or 1-3) · Week: Week 1 / Weeks 1-2',
         sampleFileBase: 'schemes-of-work-template',
         sampleCsv: schemeCsvTemplate,
         prefilledFileBase: 'schemes-$schemeSlug-template',
@@ -315,7 +315,7 @@ class _DataEntryTemplatesDialogState
             'Import lesson rows linked by substrand_code with comma-separated learning_resources & assessment_methods codes. Blank instructional columns automatically inherit from your Scheme.',
         columnCountLabel: '17 Columns',
         requiredColumns:
-            'Required: classroom, subject, substrand_code, lesson_title, scheduled_date',
+            'Required: classroom, subject_code, substrand_code, lesson_title, scheduled_date',
         sampleFileBase: 'lesson-plans-template',
         sampleCsv: lessonPlanCsvTemplate,
         prefilledFileBase:
