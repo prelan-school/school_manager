@@ -49,8 +49,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     TeacherScope? scope,
   }) {
     final activeStrands = scope != null && scope.isTeacher
-        ? ecs.activeYearStrands.where(scope.canViewSchemeStrand)
-        : ecs.activeYearStrands;
+        ? ecs.strands.where(scope.canViewSchemeStrand)
+        : ecs.strands;
     final visibleClassIds =
         scope != null && scope.isTeacher ? scope.teachingClassroomIds : null;
     final grades = <String>{
@@ -97,10 +97,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     );
     await showSpreadsheetImportDialog(
       context: context,
-      title:
-          'Import Schemes of Work (${initialEcs.activeAcademicYear})',
+      title: 'Import Schemes of Work',
       subtitle:
-          'Upload a CSV/TSV file or paste columns from Excel or Google Sheets into Academic Year ${initialEcs.activeAcademicYear}. Schemes belong to a whole grade and are shared across every stream in that grade.',
+          'Upload a CSV/TSV file or paste columns from Excel or Google Sheets. Schemes belong to a whole grade and are shared across every stream in that grade.',
       requiredColumns: const [
         'grade',
         'subject',
@@ -130,12 +129,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       ],
       noun: 'scheme record',
       templateCsv: schemeCsvTemplate,
-      templateFileName:
-          'schemes-${initialEcs.activeAcademicYear}-template.csv',
+      templateFileName: 'schemes-template.csv',
       prefilledTemplateCsv:
           prefilled != schemeCsvTemplate ? prefilled : null,
-      prefilledTemplateFileName:
-          'schemes-${initialEcs.activeAcademicYear}-school-template.csv',
+      prefilledTemplateFileName: 'schemes-school-template.csv',
       normalizationNote:
           'Normalization rules: Grades accept 1, 01, grade_1, G1, or Grade 1 and apply to all streams of that grade. Terms accept 1, t1, or Term 1; weeks accept 1, w1, or Weeks 1-2. learning_resources, assessment_methods, core_competencies, core_values, pci_focus, and rubric_ee..rubric_be accept registered Content Codes (custom rubric text is also supported).',
       referenceState: scopedInitial.copyWith(
@@ -154,7 +151,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         );
         final strandById = {for (final st in plan.strands) st.id: st};
         final activeStrandById = {
-          for (final st in ecs.strandsForYear(plan.targetAcademicYear)) st.id: st,
+          for (final st in ecs.strands) st.id: st,
         };
         return SpreadsheetPreviewSummary(
           validCount: plan.substrands.length,
@@ -162,11 +159,6 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           warnings: plan.warnings,
           conflicts: plan.conflicts,
           metrics: [
-            SpreadsheetMetric(
-              label: 'Year',
-              value: plan.targetAcademicYear,
-              tone: SpreadsheetMetricTone.primary,
-            ),
             SpreadsheetMetric(
               label: 'Grades',
               value: '${plan.resolvedTargets.length}',
@@ -232,7 +224,6 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             .importSchemeBundle(
               plan.strands,
               plan.substrands,
-              academicYear: ecs.activeAcademicYear,
             );
         if (mounted) {
           showActionSnackBar(
@@ -240,7 +231,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             kind: ActionFeedbackKind.success,
             message: plan.skippedConflictsCount > 0
                 ? 'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands (${plan.skippedConflictsCount} existing item(s) skipped).'
-                : 'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands into ${ecs.activeAcademicYear}.',
+                : 'Imported ${saved.strandsSaved} strands and ${saved.substrandsSaved} substrands.',
           );
         }
         return CsvImportOutcome(saved.substrandsSaved, plan.errors);
@@ -299,7 +290,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 allowedSubjects.any((s) => s.id == _selectedSubjectId)
             ? _selectedSubjectId
             : allowedSubjects.first.id);
-    var term = existing?.term ?? state.activeYearEntity.activeTerm;
+    var term = existing?.term ?? 'Term 1';
     final codeCtrl = TextEditingController(text: existing?.code ?? '');
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     String? error;
@@ -312,11 +303,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         builder: (ctx, setDialogState) {
           final dp = ctx.schola;
           final liveEcs = ref.read(schoolEcsProvider);
-          final targetYear =
-              existing?.effectiveAcademicYear ?? liveEcs.activeAcademicYear;
           final liveConflict = UniquenessRegistry.checkSchemeStrand(
             liveEcs,
-            academicYear: targetYear,
             subjectId: subjectId,
             code: codeCtrl.text,
             gradeLevel: selectedGrade,
@@ -326,8 +314,8 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           return AlertDialog(
             title: Text(
               existing == null
-                  ? 'Register Grade-Shared Strand (${state.activeAcademicYear})'
-                  : 'Edit Strand (${existing.effectiveAcademicYear})',
+                  ? 'Register Grade-Shared Strand'
+                  : 'Edit Strand (${existing.code})',
             ),
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
@@ -499,7 +487,6 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                   title: title,
                                   term: term,
                                   createdByTeacherId: teacherId,
-                                  academicYear: state.activeAcademicYear,
                                   gradeLevel: selectedGrade,
                                 ),
                               )
@@ -556,17 +543,17 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     SchemeSubstrandEntity? existing,
   }) async {
     final state = ref.read(schoolEcsProvider);
-    final yearStrands = scope.isTeacher
-        ? state.activeYearStrands.where(scope.canViewSchemeStrand).toList()
-        : state.activeYearStrands;
-    if (yearStrands.isEmpty) {
+    final visibleStrands = scope.isTeacher
+        ? state.strands.where(scope.canViewSchemeStrand).toList()
+        : state.strands;
+    if (visibleStrands.isEmpty) {
       return;
     }
 
     final gradeOptions = _gradeChoices(state, scope: scope);
     final seedStrandId = existing?.strandId ?? initialStrandId;
     final seedStrand = seedStrandId != null
-        ? yearStrands.where((s) => s.id == seedStrandId).firstOrNull
+        ? visibleStrands.where((s) => s.id == seedStrandId).firstOrNull
         : null;
     final seedGrade = seedStrand?.resolvedGradeLevel(state.classrooms) ?? '';
     var gradeFilterLevel = seedGrade.isNotEmpty
@@ -582,7 +569,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       );
     }
     var strandId = seedStrand?.id ??
-        yearStrands
+        visibleStrands
             .where(
               (s) =>
                   gradeFilterLevel == 'ALL' ||
@@ -593,7 +580,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             )
             .firstOrNull
             ?.id ??
-        yearStrands.first.id;
+        visibleStrands.first.id;
     final codeCtrl = TextEditingController(text: existing?.code ?? '');
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     final outcomeCtrl =
@@ -675,7 +662,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           return StatefulBuilder(
             builder: (ctx, setDialogState) {
               final dp = ctx.schola;
-              final matchingStrands = yearStrands
+              final matchingStrands = visibleStrands
                   .where(
                     (s) =>
                         gradeFilterLevel == 'ALL' ||
@@ -688,7 +675,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               if (!matchingStrands.any((s) => s.id == strandId)) {
                 strandId = matchingStrands.firstOrNull?.id ?? '';
               }
-              final selectedStrand = yearStrands
+              final selectedStrand = visibleStrands
                   .where((s) => s.id == strandId)
                   .firstOrNull;
               final selectedStrandGrade =
@@ -697,7 +684,6 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                   ? null
                   : UniquenessRegistry.checkSchemeSubstrand(
                       liveEcs,
-                      academicYear: selectedStrand.effectiveAcademicYear,
                       strandId: selectedStrand.id,
                       subjectId: selectedStrand.subjectId,
                       code: codeCtrl.text,
@@ -746,7 +732,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                   if (v != null) {
                                     setDialogState(() {
                                       gradeFilterLevel = v;
-                                      strandId = yearStrands
+                                      strandId = visibleStrands
                                               .where(
                                                 (s) =>
                                                     v == 'ALL' ||
@@ -1247,7 +1233,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                               error = null;
                               serverConflict = null;
                             });
-                            final strand = yearStrands.firstWhere(
+                            final strand = visibleStrands.firstWhere(
                               (s) => s.id == strandId,
                             );
                             final eeCanon = canonicalizeRubricToken(
@@ -1302,8 +1288,6 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                       suggestedEvidence:
                                           evidenceCtrl.text.trim(),
                                       rubrics: rubrics,
-                                      academicYear:
-                                          strand.effectiveAcademicYear,
                                       gradeLevel: strandGrade.isNotEmpty
                                           ? strandGrade
                                           : null,
@@ -1329,8 +1313,6 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                       suggestedEvidence:
                                           evidenceCtrl.text.trim(),
                                       rubrics: rubrics,
-                                      academicYear:
-                                          strand.effectiveAcademicYear,
                                       gradeLevel: strandGrade.isNotEmpty
                                           ? strandGrade
                                           : existing.gradeLevel,
@@ -1429,7 +1411,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       builder: (dialogCtx) => AlertDialog(
         title: const Text('Delete Strand?'),
         content: Text(
-          'Remove strand "${strand.code}: ${strand.title}" and all its substrands from ${strand.effectiveAcademicYear}?',
+          'Remove strand "${strand.code}: ${strand.title}" and all its substrands?',
         ),
         actions: [
           TextButton(
@@ -1445,10 +1427,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       ),
     );
     if (confirmed == true) {
-      await ref.read(schoolEcsProvider.notifier).deleteSchemeStrand(
-            strand.id,
-            academicYear: strand.effectiveAcademicYear,
-          );
+      await ref.read(schoolEcsProvider.notifier).deleteSchemeStrand(strand.id);
       if (mounted) {
         showActionSnackBar(
           context,
@@ -1469,7 +1448,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       builder: (dialogCtx) => AlertDialog(
         title: const Text('Delete Substrand?'),
         content: Text(
-          'Remove substrand "${sub.code}: ${sub.title}" from ${sub.effectiveAcademicYear}?',
+          'Remove substrand "${sub.code}: ${sub.title}"?',
         ),
         actions: [
           TextButton(
@@ -1485,10 +1464,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
       ),
     );
     if (confirmed == true) {
-      await ref.read(schoolEcsProvider.notifier).deleteSchemeSubstrand(
-            sub.id,
-            academicYear: sub.effectiveAcademicYear,
-          );
+      await ref.read(schoolEcsProvider.notifier).deleteSchemeSubstrand(sub.id);
       if (mounted) {
         showActionSnackBar(
           context,
@@ -1521,12 +1497,12 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
         ? _selectedSubjectId
         : 'ALL';
 
-    final yearStrands = role == PortalRole.teacher
-        ? ecs.activeYearStrands.where(scope.canViewSchemeStrand).toList()
-        : ecs.activeYearStrands;
-    final yearSubstrands = role == PortalRole.teacher
-        ? ecs.activeYearSubstrands.where(scope.canViewSchemeSubstrand).toList()
-        : ecs.activeYearSubstrands;
+    final visibleStrands = role == PortalRole.teacher
+        ? ecs.strands.where(scope.canViewSchemeStrand).toList()
+        : ecs.strands;
+    final visibleSubstrands = role == PortalRole.teacher
+        ? ecs.substrands.where(scope.canViewSchemeSubstrand).toList()
+        : ecs.substrands;
     final yearPlans = role == PortalRole.teacher
         ? ecs.activeYearLessonPlans.where(scope.canViewLessonPlan).toList()
         : ecs.activeYearLessonPlans;
@@ -1558,10 +1534,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           const SizedBox(height: 10),
         ],
         ScholaSectionHeader(
-          title: 'Schemes of Work (${ecs.activeAcademicYear})',
+          title: 'Schemes of Work',
           subtitle: role == PortalRole.teacher
-              ? 'View and manage ${ecs.activeAcademicYear} grade-shared strands and substrands strictly for your assigned learning areas.'
-              : 'Organize ${ecs.activeAcademicYear} strands and substrands by grade so every stream shares the same scheme; lesson plans and assessment books inherit directly from these schemes.',
+              ? 'View and manage grade-shared strands and substrands strictly for your assigned learning areas.'
+              : 'Organize strands and substrands by grade so every stream shares the same scheme; lesson plans and assessment books inherit directly from these schemes.',
           actions: [
             OutlinedButton.icon(
               onPressed: () => _loadSchemesData(forceRefresh: true),
@@ -1607,7 +1583,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 label: const Text('Register Strand'),
               ),
               FilledButton.icon(
-                onPressed: yearStrands.isEmpty
+                onPressed: visibleStrands.isEmpty
                     ? null
                     : () => _showSubstrandDialog(
                           context,
@@ -1638,10 +1614,10 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 options: [
                   ScholaSegmentOption(
                     value: 'ALL',
-                    label: 'All Grades (${yearStrands.length})',
+                    label: 'All Grades (${visibleStrands.length})',
                   ),
                   ...allGrades.map((grade) {
-                    final count = yearStrands
+                    final count = visibleStrands
                         .where(
                           (st) => st.appliesToGrade(
                             grade,
@@ -1720,7 +1696,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                   .toList(),
             );
             final gradeClassIds = gradeStreams.map((c) => c.id).toSet();
-            final gradeStrands = yearStrands.where((st) {
+            final gradeStrands = visibleStrands.where((st) {
               final matchesGrade = st.appliesToGrade(
                 gradeLabel,
                 classrooms: ecs.classrooms,
@@ -1795,7 +1771,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                           final subj = ecs.subjects
                               .where((s) => s.id == strand.subjectId)
                               .firstOrNull;
-                          final children = yearSubstrands
+                          final children = visibleSubstrands
                               .where((sub) => sub.strandId == strand.id)
                               .toList();
                           final strandGrade =

@@ -45,7 +45,7 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
     title: 'Schemes of Work & CBE Rubrics',
     templateFileName: 'schemes-of-work-template.csv',
     summary:
-        'Imports Strands, Substrands, Learning Outcomes, Resources, Assessment Methods, and CBE Rubrics for the active academic year.',
+        'Imports Strands, Substrands, Learning Outcomes, Resources, Assessment Methods, and CBE Rubrics.',
     keyDependencyNote:
         'Import Schemes BEFORE Lesson Plans or Assessment Scores so substrand_code values exist in the workspace.',
     columns: [
@@ -217,7 +217,7 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
     summary:
         'Imports teacher lesson plans linked directly to existing Scheme Substrands via classroom + subject + substrand_code.',
     keyDependencyNote:
-        'Use exact classroom name, subject code, and active-year substrand_code from the tables below. Leave instructional columns blank to auto-inherit from the linked Scheme Substrand.',
+        'Use exact classroom name, subject code, and substrand_code from the tables below. Leave instructional columns blank to auto-inherit from the linked Scheme Substrand.',
     columns: [
       UploadColumnSpec(
         header: 'classroom',
@@ -237,7 +237,7 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
         header: 'substrand_code',
         requiredInUpload: true,
         acceptedValues:
-            'Existing Scheme Substrand code for that subject & academic year (e.g. "1.1").',
+            'Existing Scheme Substrand code for that subject (e.g. "1.1").',
         aliases: ['substrand', 'substrand_no', 'code'],
       ),
       UploadColumnSpec(
@@ -347,7 +347,7 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
     summary:
         'Bulk records learner assessment scores and CBE mastery levels linked by admission_no and substrand_code.',
     keyDependencyNote:
-        'Requires valid learner admission_no and active-year Scheme substrand_code.',
+        'Requires valid learner admission_no and existing Scheme substrand_code.',
     columns: [
       UploadColumnSpec(
         header: 'admission_no',
@@ -360,7 +360,7 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
         header: 'substrand_code',
         requiredInUpload: true,
         acceptedValues:
-            'Scheme substrand_code for the date academic year (e.g. 1.1).',
+            'Scheme substrand_code from the Curriculum Schemes table (e.g. 1.1).',
         aliases: ['substrand', 'code'],
       ),
       UploadColumnSpec(
@@ -538,10 +538,10 @@ _FilteredReferenceData _collectReferenceData(
       ? null
       : state.subjects.where((s) => s.id == cleanSubjectId).firstOrNull;
 
-  final activeStrands = state.activeYearStrands;
+  final activeStrands = state.strands;
   final allStrandById = {for (final st in activeStrands) st.id: st};
 
-  final filteredSubstrands = state.activeYearSubstrands.where((sub) {
+  final filteredSubstrands = state.substrands.where((sub) {
     final parent = allStrandById[sub.strandId];
     if (selectedClass != null &&
         (parent == null ||
@@ -711,7 +711,7 @@ String buildUploadReferenceCodesCsv(
     ]);
   }
 
-  // 3. Active Year Strands & Substrands (Grade-Shared)
+  // 3. Curriculum Strands & Substrands (Grade-Shared)
   final selectedFilterClass =
       (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
           ? classById[classroomId]
@@ -731,7 +731,7 @@ String buildUploadReferenceCodesCsv(
         gradeName,
         subj?.code ?? '',
         strand.term,
-        'Year ${state.activeAcademicYear} | ${strand.term} | Shared across $gradeName',
+        '${strand.term} | Shared across $gradeName',
         'Schemes (strand_code)',
       ]);
     }
@@ -742,13 +742,13 @@ String buildUploadReferenceCodesCsv(
       gradeName,
       subj?.code ?? '',
       strand?.code ?? '',
-      'Year ${state.activeAcademicYear} | ${strand?.term ?? 'Term 1'} | ${sub.weekLabel.isEmpty ? 'No week' : sub.weekLabel} | Target Lessons: ${sub.targetLessons} | Resources: ${sub.learningResources.join(', ')} | Methods: ${sub.assessmentMethods.join(', ')} | Competencies: ${sub.coreCompetencies.join(';')} | Values: ${sub.coreValues.join(';')} | PCIs: ${sub.pciFocus.join(';')}',
+      '${strand?.term ?? 'Term 1'} | ${sub.weekLabel.isEmpty ? 'No week' : sub.weekLabel} | Target Lessons: ${sub.targetLessons} | Resources: ${sub.learningResources.join(', ')} | Methods: ${sub.assessmentMethods.join(', ')} | Competencies: ${sub.coreCompetencies.join(';')} | Values: ${sub.coreValues.join(';')} | PCIs: ${sub.pciFocus.join(';')}',
       'Schemes (substrand_code), Lesson Plans (substrand_code), Assessments (substrand_code)',
     ]);
   }
 
   // Also include empty strands that have no substrands yet
-  for (final strand in state.activeYearStrands) {
+  for (final strand in state.strands) {
     if (seenStrandIds.contains(strand.id)) continue;
     if (selectedFilterClass != null &&
         !strand.appliesToClassroom(
@@ -772,7 +772,7 @@ String buildUploadReferenceCodesCsv(
       gradeName,
       subj?.code ?? '',
       strand.term,
-      'Year ${state.activeAcademicYear} | ${strand.term} | Shared across $gradeName | No substrands yet',
+      '${strand.term} | Shared across $gradeName | No substrands yet',
       'Schemes (strand_code)',
     ]);
   }
@@ -962,11 +962,11 @@ String buildUploadSupportGuideHtml(
 
   final strandCountBySubject = <String, int>{};
   final substrandCountBySubject = <String, int>{};
-  for (final st in state.activeYearStrands) {
+  for (final st in state.strands) {
     strandCountBySubject[st.subjectId] =
         (strandCountBySubject[st.subjectId] ?? 0) + 1;
   }
-  for (final sub in state.activeYearSubstrands) {
+  for (final sub in state.substrands) {
     substrandCountBySubject[sub.subjectId] =
         (substrandCountBySubject[sub.subjectId] ?? 0) + 1;
   }
@@ -1325,7 +1325,7 @@ String buildUploadSupportGuideHtml(
   buf.writeln('<section id="sec-substrands" class="card">');
   buf.writeln('<div class="card-header">');
   buf.writeln(
-    '<h2>1. Active Year Schemes: Strand &amp; Substrand Codes (${_htmlEscape(state.activeAcademicYear)})</h2>',
+    '<h2>1. Curriculum Schemes: Strand &amp; Substrand Codes</h2>',
   );
   buf.writeln(
     '<span class="chip accent">${refData.substrands.length} Substrands</span>',
@@ -1336,7 +1336,7 @@ String buildUploadSupportGuideHtml(
   );
   if (refData.substrands.isEmpty) {
     buf.writeln(
-      '<div class="empty-note">No Scheme Substrands found for Academic Year ${_htmlEscape(state.activeAcademicYear)} under the selected filter. Import or register Schemes of Work first so strand and substrand codes appear here.</div>',
+      '<div class="empty-note">No Scheme Substrands found under the selected filter. Import or register Schemes of Work first so strand and substrand codes appear here.</div>',
     );
   } else {
     buf.writeln('<div class="table-wrap"><table><thead><tr>');

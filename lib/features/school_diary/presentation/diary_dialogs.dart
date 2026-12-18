@@ -93,10 +93,10 @@ Future<void> showDiaryEntryDialog({
     CurriculumTagKind.pci,
   );
 
-  final yearStrands = state.activeYearStrands
+  final yearStrands = state.strands
       .where(scope.canViewSchemeStrand)
       .toList();
-  final yearSubstrands = state.activeYearSubstrands
+  final yearSubstrands = state.substrands
       .where(scope.canViewSchemeSubstrand)
       .toList();
 
@@ -1016,10 +1016,10 @@ Future<void> showBroadcastDiaryDialog({
     CurriculumTagKind.pci,
   );
 
-  final yearStrands = state.activeYearStrands
+  final yearStrands = state.strands
       .where(scope.canViewSchemeStrand)
       .toList();
-  final yearSubstrands = state.activeYearSubstrands
+  final yearSubstrands = state.substrands
       .where(scope.canViewSchemeSubstrand)
       .toList();
 

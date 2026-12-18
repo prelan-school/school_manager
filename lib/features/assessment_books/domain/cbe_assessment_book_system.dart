@@ -165,7 +165,7 @@ LearnerCbeReport? buildLearnerCbeReport(
   final subjectBreakdowns = visibleSubjects.map((subj) {
     final classStrands = classroom == null
         ? const <SchemeStrandEntity>[]
-        : state.activeYearStrands
+        : state.strands
               .where(
                 (st) =>
                     st.subjectId == subj.id &&
@@ -177,7 +177,7 @@ LearnerCbeReport? buildLearnerCbeReport(
               .toList();
     final strands = classStrands.isNotEmpty
         ? classStrands
-        : state.activeYearStrands
+        : state.strands
               .where((st) => st.subjectId == subj.id)
               .toList();
 
@@ -190,7 +190,7 @@ LearnerCbeReport? buildLearnerCbeReport(
     var totalScoreSum = 0;
 
     final strandBreakdowns = strands.map((st) {
-      final substrands = state.activeYearSubstrands
+      final substrands = state.substrands
           .where((sub) => sub.strandId == st.id)
           .toList();
       subjTotalSubstrands += substrands.length;
@@ -370,7 +370,7 @@ List<SchemeSubstrandAuditItem> buildSchemeAssessmentAudit(
       .firstOrNull;
   final classStrands = classroom == null
       ? const <SchemeStrandEntity>[]
-      : state.activeYearStrands
+      : state.strands
             .where(
               (st) =>
                   st.subjectId == subjectId &&
@@ -382,14 +382,14 @@ List<SchemeSubstrandAuditItem> buildSchemeAssessmentAudit(
             .toList();
   final strands = classStrands.isNotEmpty
       ? classStrands
-      : state.activeYearStrands
+      : state.strands
             .where((st) => st.subjectId == subjectId)
             .toList();
 
   final results = <SchemeSubstrandAuditItem>[];
 
   for (final strand in strands) {
-    final substrands = state.activeYearSubstrands
+    final substrands = state.substrands
         .where((sub) => sub.strandId == strand.id)
         .toList();
     for (final sub in substrands) {

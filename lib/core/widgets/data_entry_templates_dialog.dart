@@ -198,11 +198,11 @@ class _DataEntryTemplatesDialogState
         : 'Grade 5';
     final classSlug = _fileSlug(activeClass?.name ?? 'all-classes');
     final schemeSlug = _fileSlug(activeGradeLabel);
-    final yearSubstrands = ecs.activeYearSubstrands;
+    final allSubstrands = ecs.substrands;
     final activeSub = (widget.initialSubstrandId != null &&
-            yearSubstrands.any((s) => s.id == widget.initialSubstrandId))
-        ? yearSubstrands.firstWhere((s) => s.id == widget.initialSubstrandId)
-        : yearSubstrands
+            allSubstrands.any((s) => s.id == widget.initialSubstrandId))
+        ? allSubstrands.firstWhere((s) => s.id == widget.initialSubstrandId)
+        : allSubstrands
             .where(
               (sub) =>
                   _selectedSubjectId == 'ALL' ||
@@ -250,7 +250,7 @@ class _DataEntryTemplatesDialogState
     final guideClass = (guideClassroomId != null && guideClassroomId != 'ALL')
         ? ecs.classrooms.where((c) => c.id == guideClassroomId).firstOrNull
         : null;
-    final guideStrandIds = ecs.activeYearStrands
+    final guideStrandIds = ecs.strands
         .where(
           (st) =>
               guideClass == null ||
@@ -258,7 +258,7 @@ class _DataEntryTemplatesDialogState
         )
         .map((st) => st.id)
         .toSet();
-    final guideSubstrandCount = ecs.activeYearSubstrands.where((sub) {
+    final guideSubstrandCount = ecs.substrands.where((sub) {
       if (guideClassroomId != null &&
           guideClassroomId != 'ALL' &&
           !guideStrandIds.contains(sub.strandId)) {
@@ -290,13 +290,13 @@ class _DataEntryTemplatesDialogState
         : defaultRubricDescriptors.length;
     final isSyncingFullCatalog = ecs.isLiveSynced &&
         ecs.hasAnyLoadingScope &&
-        (!ecs.isScopeLoaded('schemes:${ecs.activeAcademicYear}:ALL') ||
+        (!ecs.isScopeLoaded('schemes:ALL') ||
             !ecs.isScopeLoaded('learners:ALL'));
 
     final specs = <_TemplateSpec>[
       _TemplateSpec(
         id: 'schemes',
-        title: 'Schemes of Work & CBE Rubrics (${ecs.activeAcademicYear})',
+        title: 'Schemes of Work & CBE Rubrics',
         description:
             'Upload whole-grade Strands, Substrands, Learning Outcomes, Inquiry Questions, Experiences, comma-separated Resources/Method codes (e.g. "LR-FRC, LR-PVG" & "OBS, ORL, WRT"), Competencies, and registered EE/ME/AE/BE Rubric codes (e.g. "RUB-EE-NUM"). Schemes are shared automatically across all streams of each grade.',
         columnCountLabel: '23 Columns',
@@ -304,8 +304,7 @@ class _DataEntryTemplatesDialogState
             'Required: grade, subject, strand_code, strand_title, substrand_code, substrand_title, learning_outcome · Term: Term 1-3 (or 1-3) · Week: Week 1 / Weeks 1-2',
         sampleFileBase: 'schemes-of-work-template',
         sampleCsv: schemeCsvTemplate,
-        prefilledFileBase:
-            'schemes-${ecs.activeAcademicYear}-$schemeSlug-template',
+        prefilledFileBase: 'schemes-$schemeSlug-template',
         prefilledCsv:
             schemePrefilled != schemeCsvTemplate ? schemePrefilled : null,
       ),

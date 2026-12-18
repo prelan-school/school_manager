@@ -298,7 +298,7 @@ List<SetupStep> computeSetupSteps(SchoolEcsState state) => [
       ),
       SetupStep(
         label: 'Set up Schemes of Work (strands and sub-strands)',
-        done: state.activeYearStrands.isNotEmpty,
+        done: state.strands.isNotEmpty,
         route: '/schemes',
       ),
       SetupStep(

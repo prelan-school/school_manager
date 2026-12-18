@@ -370,7 +370,6 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                               ),
                               notifier.ensureArchivesLoaded(forceRefresh: true),
                               notifier.ensureSchemesLoaded(
-                                academicYear: ecs.activeAcademicYear,
                                 forceRefresh: true,
                               ),
                               notifier.ensureLessonPlansLoaded(
@@ -1191,7 +1190,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                     ),
                   ),
                   Text(
-                    'Enrolled learners persist globally across academic years. Graduated and transferred cohorts are stored by exit year.',
+                    'Enrolled learners persist globally across academic years. Graduated and transferred cohorts move to exited_learners with their exit year recorded.',
                     style: TextStyle(fontSize: 12, color: p.textMuted),
                   ),
                 ],
@@ -1749,8 +1748,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                             context,
                             kind: ActionFeedbackKind.success,
                             message: exitType == 'graduated'
-                                ? '${learner.name} moved to graduated/$yr/students.'
-                                : '${learner.name} moved to transferred/$yr/students.',
+                                ? '${learner.name} moved to exited_learners (Graduated $yr).'
+                                : '${learner.name} moved to exited_learners (Transferred $yr).',
                           );
                         }
                       },
@@ -2141,7 +2140,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Academic Years & Chronological Partitions',
+                        'Academic Years & Audit Logs',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
@@ -2149,7 +2148,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         ),
                       ),
                       Text(
-                        'Each year isolates audits, schemes, lesson plans, diaries, assessments, registers, events, and timetable slots under year-grouped collections.',
+                        'Schemes of work are year-independent. Operational records use flat collections filtered by year, and audit trails are organized under audits/{year}/{category}.',
                         style: TextStyle(fontSize: 12, color: p.textMuted),
                       ),
                     ],
@@ -2163,20 +2162,22 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                             ? null
                             : () => runLockedAction(() async {
                                 final res = await notifier
-                                    .migrateLegacyRecordsToYearGroups();
+                                    .consolidateLegacyCollections();
                                 if (!context.mounted) return;
+                                final totalMoved =
+                                    res.consolidatedCount + res.schemesMerged;
                                 showActionSnackBar(
                                   context,
-                                  kind: res.migratedCount > 0
+                                  kind: totalMoved > 0
                                       ? ActionFeedbackKind.success
                                       : ActionFeedbackKind.info,
-                                  message: res.migratedCount > 0
-                                      ? 'Migrated ${res.migratedCount} legacy records into year partitions (${res.yearsTouched.join(", ")}).'
-                                      : 'All legacy records are already synced into year collections.',
+                                  message: totalMoved > 0
+                                      ? 'Consolidated ${res.consolidatedCount} legacy records and ${res.schemesMerged} scheme strands.'
+                                      : 'All collections and categorized audits are already consolidated.',
                                 );
                               }),
                         icon: const Icon(Icons.sync_alt_outlined, size: 16),
-                        label: const Text('Sync Legacy Records'),
+                        label: const Text('Consolidate Legacy Data'),
                       ),
                       FilledButton.icon(
                         onPressed: isBusy

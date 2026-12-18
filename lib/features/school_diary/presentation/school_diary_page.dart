@@ -84,8 +84,8 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
         .toList();
 
     final yearDiary = ecs.activeYearDiaryEntries;
-    final yearStrands = ecs.activeYearStrands;
-    final yearSubstrands = ecs.activeYearSubstrands;
+    final yearStrands = ecs.strands;
+    final yearSubstrands = ecs.substrands;
 
     final scopedEntries = role == PortalRole.parent
         ? yearDiary

@@ -113,7 +113,6 @@ class SchemeImportPlan {
     this.updatedSubstrandsCount = 0,
     this.skippedConflictsCount = 0,
     this.expandedRowsCount = 0,
-    this.targetAcademicYear = '2026',
     this.resolvedTargets = const [],
   });
 
@@ -128,7 +127,6 @@ class SchemeImportPlan {
   final int updatedSubstrandsCount;
   final int skippedConflictsCount;
   final int expandedRowsCount;
-  final String targetAcademicYear;
   final List<String> resolvedTargets;
 
   int get totalItems => strands.length + substrands.length;
@@ -234,17 +232,13 @@ AssessmentImportPlan planAssessmentImport(
         'Row $line: assessment date "$dateStr" targets academic year $dateYear while workspace is ${state.activeAcademicYear}.',
       );
     }
-    final yearSubstrands = state.substrandsForYear(dateYear);
-    final activeSubstrands = yearSubstrands.isNotEmpty
-        ? yearSubstrands
-        : state.activeYearSubstrands;
     final subLookup = {
-      for (final s in activeSubstrands) s.code.trim().toLowerCase(): s,
+      for (final s in state.substrands) s.code.trim().toLowerCase(): s,
     };
     final sub = subLookup[rec['substrand']!.toLowerCase()];
     if (sub == null) {
       errors.add(
-        'Row $line: unknown substrand code "${rec['substrand']}" in academic year $dateYear.',
+        'Row $line: unknown substrand code "${rec['substrand']}" in Schemes of Work.',
       );
       continue;
     }
@@ -826,7 +820,6 @@ SchemeImportPlan planSchemeImport(
   required String defaultTeacherId,
   ImportConflictMode conflictMode = ImportConflictMode.skip,
 }) {
-  final targetYear = normalizeAcademicYear(state.activeAcademicYear);
   final parsed = toRecords(parseCsv(rawText), const {
     'grade': ['grade', 'gradelevel'],
     'classroom': ['classroom', 'classname', 'class', 'stream'],
@@ -908,15 +901,13 @@ SchemeImportPlan planSchemeImport(
       strands: const [],
       substrands: const [],
       errors: ['Missing required column(s): ${missing.join(', ')}.'],
-      targetAcademicYear: targetYear,
     );
   }
   if (parsed.records.isEmpty) {
-    return SchemeImportPlan(
-      strands: const [],
-      substrands: const [],
-      errors: const ['No data rows found below the header.'],
-      targetAcademicYear: targetYear,
+    return const SchemeImportPlan(
+      strands: [],
+      substrands: [],
+      errors: ['No data rows found below the header.'],
     );
   }
   if (parsed.records.length > maxImportRows) {
@@ -926,13 +917,12 @@ SchemeImportPlan planSchemeImport(
       errors: [
         'Too many rows (${parsed.records.length}). Import at most $maxImportRows at a time.',
       ],
-      targetAcademicYear: targetYear,
     );
   }
 
   final subjectLookup = _subjectLookupMap(state);
-  final activeStrands = state.strandsForYear(targetYear);
-  final activeSubstrands = state.substrandsForYear(targetYear);
+  final activeStrands = state.strands;
+  final activeSubstrands = state.substrands;
   final existingStrandByKey = <String, SchemeStrandEntity>{};
   for (final s in activeStrands) {
     final sGrade = s.resolvedGradeLevel(state.classrooms);
@@ -1154,7 +1144,7 @@ SchemeImportPlan planSchemeImport(
     final targetStrandId =
         stagedStrands[strandKey]?.id ??
         existingStrand?.id ??
-        'str_${targetYear}_${gradeSlug}_${_slug(subject.code)}_${_slug(strandCode)}';
+        'str_${gradeSlug}_${_slug(subject.code)}_${_slug(strandCode)}';
 
     final gradeSubKey = '$canonicalGrade|${subject.id}|$subCodeNorm';
     if (firstSubRowByKey.containsKey(gradeSubKey)) {
@@ -1189,7 +1179,7 @@ SchemeImportPlan planSchemeImport(
           existingLabel:
               '${existingSub.code}: ${existingSub.title} (${existingSub.targetLessons} lessons)',
           message:
-              'Row $line: substrand "$subCode" already exists in $canonicalGrade · ${subject.code} ($targetYear).',
+              'Row $line: substrand "$subCode" already exists in $canonicalGrade · ${subject.code}.',
         ),
       );
       if (conflictMode == ImportConflictMode.skip) {
@@ -1209,7 +1199,6 @@ SchemeImportPlan planSchemeImport(
             classroomId: '',
             title: strandTitle,
             term: normalizedTerm,
-            academicYear: targetYear,
             gradeLevel: canonicalGrade,
           );
           stagedStrands[strandKey] = strand;
@@ -1228,7 +1217,6 @@ SchemeImportPlan planSchemeImport(
           title: strandTitle,
           term: normalizedTerm,
           createdByTeacherId: defaultTeacherId,
-          academicYear: targetYear,
           gradeLevel: canonicalGrade,
         );
         stagedStrands[strandKey] = strand;
@@ -1239,14 +1227,13 @@ SchemeImportPlan planSchemeImport(
     stagedSubstrands[subKey] = SchemeSubstrandEntity(
       id:
           existingSub?.id ??
-          'sub_${targetYear}_${gradeSlug}_${_slug(subject.code)}_${_slug(subCode)}',
+          'sub_${gradeSlug}_${_slug(subject.code)}_${_slug(subCode)}',
       strandId: strand.id,
       subjectId: subject.id,
       code: subCode,
       title: subTitle,
       learningOutcome: outcome,
       targetLessons: targetLessons,
-      academicYear: targetYear,
       gradeLevel: canonicalGrade,
       weekLabel: normalizedWeek,
       indicators: splitMultiValueCell(rec['indicators'] ?? ''),
@@ -1276,7 +1263,6 @@ SchemeImportPlan planSchemeImport(
     updatedSubstrandsCount: updatedSubstrands,
     skippedConflictsCount: skippedConflicts,
     expandedRowsCount: 0,
-    targetAcademicYear: targetYear,
     resolvedTargets: resolvedTargets.toList(),
   );
 }
@@ -1432,15 +1418,9 @@ LessonPlanImportPlan planLessonPlanImport(
       );
     }
 
-    final yearStrands = state.strandsForYear(dateYear);
-    final yearSubstrands = state.substrandsForYear(dateYear);
     final yearPlans = state.lessonPlansForYear(dateYear);
-    final effectiveStrands = yearStrands.isNotEmpty
-        ? yearStrands
-        : state.activeYearStrands;
-    final effectiveSubstrands = yearSubstrands.isNotEmpty
-        ? yearSubstrands
-        : state.activeYearSubstrands;
+    final effectiveStrands = state.strands;
+    final effectiveSubstrands = state.substrands;
     final strandById = {for (final st in effectiveStrands) st.id: st};
     final existingPlanByKey = <String, LessonPlanEntity>{
       for (final lp in yearPlans)
@@ -1483,13 +1463,13 @@ LessonPlanImportPlan planLessonPlanImport(
 
     if (fallbackSub == null) {
       errors.add(
-        'Row $line: substrand "$subCode" not found in Schemes of Work for ${subject.name} ($dateYear). Import Schemes first.',
+        'Row $line: substrand "$subCode" not found in Schemes of Work for ${subject.name}. Import Schemes first.',
       );
       continue;
     }
     if (classScopedSub == null) {
       warnings.add(
-        'Row $line: substrand "$subCode" matched via ${subject.name} scheme in $dateYear rather than ${classGrade.isNotEmpty ? classGrade : classroom.name} scheme.',
+        'Row $line: substrand "$subCode" matched via ${subject.name} scheme rather than ${classGrade.isNotEmpty ? classGrade : classroom.name} scheme.',
       );
     }
 
@@ -1994,7 +1974,7 @@ String buildSchemeEntryTemplateCsv(
   ];
 
   final defaultTerm = normalizeTermLabel(state.activeYearEntity.activeTerm);
-  final activeStrands = state.activeYearStrands;
+  final activeStrands = state.strands;
 
   final sampleResources =
       (state.learningResources.isNotEmpty
@@ -2066,7 +2046,7 @@ String buildSchemeEntryTemplateCsv(
 }
 
 /// Generates a pre-linked Lesson Plan Excel CSV template containing real substrands
-/// from the active academic year's Schemes of Work. Instructional columns stay blank so auto-inheritance fills them on import.
+/// from Schemes of Work. Instructional columns stay blank so auto-inheritance fills them on import.
 String buildLessonPlanEntryTemplateCsv(
   SchoolEcsState state, {
   String? classroomId,
@@ -2081,11 +2061,11 @@ String buildLessonPlanEntryTemplateCsv(
     return lessonPlanCsvTemplate;
   }
 
-  final yearStrands = state.activeYearStrands;
-  final yearSubstrands = state.activeYearSubstrands;
-  final strandById = {for (final st in yearStrands) st.id: st};
+  final allStrands = state.strands;
+  final allSubstrands = state.substrands;
+  final strandById = {for (final st in allStrands) st.id: st};
   final subjectById = {for (final s in state.subjects) s.id: s};
-  final matchedSubstrands = yearSubstrands
+  final matchedSubstrands = allSubstrands
       .where((sub) {
         final st = strandById[sub.strandId];
         if (st == null ||
@@ -2168,7 +2148,7 @@ String buildLessonPlanEntryTemplateCsv(
 }
 
 /// Generates a pre-filled Class Assessment Book Excel CSV sheet listing every
-/// active learner in [classroomId] against the chosen [substrandId] for the active year.
+/// active learner in [classroomId] against the chosen [substrandId].
 String buildAssessmentEntryTemplateCsv(
   SchoolEcsState state, {
   String? classroomId,
@@ -2186,12 +2166,12 @@ String buildAssessmentEntryTemplateCsv(
   final classLearners = state.activeLearners
       .where((l) => l.classroomId == effectiveClass.id)
       .toList();
-  final yearStrands = state.activeYearStrands;
-  final yearSubstrands = state.activeYearSubstrands;
-  final strandById = {for (final st in yearStrands) st.id: st};
+  final allStrands = state.strands;
+  final allSubstrands = state.substrands;
+  final strandById = {for (final st in allStrands) st.id: st};
   final targetSub = (substrandId != null && substrandId.isNotEmpty)
-      ? yearSubstrands.where((s) => s.id == substrandId).firstOrNull
-      : yearSubstrands.where((sub) {
+      ? allSubstrands.where((s) => s.id == substrandId).firstOrNull
+      : allSubstrands.where((sub) {
               final st = strandById[sub.strandId];
               return st != null &&
                   st.appliesToClassroom(
@@ -2199,7 +2179,7 @@ String buildAssessmentEntryTemplateCsv(
                     allClassrooms: state.classrooms,
                   );
             }).firstOrNull ??
-            yearSubstrands.firstOrNull;
+            allSubstrands.firstOrNull;
 
   if (classLearners.isEmpty || targetSub == null) {
     return assessmentCsvTemplate;

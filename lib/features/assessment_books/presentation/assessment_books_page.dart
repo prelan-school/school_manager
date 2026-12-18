@@ -194,7 +194,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         .firstOrNull;
     final classStrands = selectedCls == null
         ? const <SchemeStrandEntity>[]
-        : ecs.activeYearStrands
+        : ecs.strands
             .where(
               (s) =>
                   scope.canViewSchemeStrand(s) &&
@@ -209,7 +209,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         ? const <SchemeStrandEntity>[]
         : (classStrands.isNotEmpty
             ? classStrands
-            : ecs.activeYearStrands
+            : ecs.strands
                 .where(
                   (s) =>
                       scope.canViewSchemeStrand(s) &&
@@ -220,7 +220,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
       _selectedStrandId = availableStrands.firstOrNull?.id ?? '';
     }
 
-    final availableSubstrands = ecs.activeYearSubstrands
+    final availableSubstrands = ecs.substrands
         .where(
           (sub) =>
               scope.canViewSchemeSubstrand(sub) &&
@@ -1954,7 +1954,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
       final subj = ecs.subjects
           .where((s) => s.id == entry.subjectId)
           .firstOrNull;
-      final sub = ecs.activeYearSubstrands
+      final sub = ecs.substrands
           .where((sb) => sb.id == entry.substrandId)
           .firstOrNull;
       return (learner?.name.toLowerCase().contains(q) ?? false) ||
@@ -2142,10 +2142,10 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
             final subject = ecs.subjects
                 .where((s) => s.id == entry.subjectId)
                 .firstOrNull;
-            final strand = ecs.activeYearStrands
+            final strand = ecs.strands
                 .where((st) => st.id == entry.strandId)
                 .firstOrNull;
-            final substrand = ecs.activeYearSubstrands
+            final substrand = ecs.substrands
                 .where((sb) => sb.id == entry.substrandId)
                 .firstOrNull;
 

@@ -1,4 +1,3 @@
-import '../../../core/ecs/academic_year.dart';
 import '../../../core/ecs/school_entity.dart';
 
 class SchemeStrandEntity {
@@ -10,8 +9,8 @@ class SchemeStrandEntity {
     required this.title,
     required this.term,
     required this.createdByTeacherId,
-    this.academicYear,
     this.gradeLevel,
+    this.substrands = const [],
   });
 
   final String id;
@@ -21,13 +20,10 @@ class SchemeStrandEntity {
   final String title;
   final String term;
   final String createdByTeacherId;
-  final String? academicYear;
   final String? gradeLevel;
 
-  String get effectiveAcademicYear =>
-      (academicYear != null && isValidAcademicYearId(academicYear!))
-          ? academicYear!
-          : '2026';
+  /// Substrands embedded inside this strand document in `schemes_of_work`.
+  final List<SchemeSubstrandEntity> substrands;
 
   String resolvedGradeLevel([List<ClassroomEntity> classrooms = const []]) {
     final explicit = (gradeLevel ?? '').trim();
@@ -73,8 +69,8 @@ class SchemeStrandEntity {
     String? title,
     String? term,
     String? createdByTeacherId,
-    String? academicYear,
     String? gradeLevel,
+    List<SchemeSubstrandEntity>? substrands,
   }) {
     return SchemeStrandEntity(
       id: id,
@@ -84,37 +80,65 @@ class SchemeStrandEntity {
       title: title ?? this.title,
       term: term ?? this.term,
       createdByTeacherId: createdByTeacherId ?? this.createdByTeacherId,
-      academicYear: academicYear ?? this.academicYear,
       gradeLevel: gradeLevel ?? this.gradeLevel,
+      substrands: substrands ?? this.substrands,
     );
   }
 
   factory SchemeStrandEntity.fromMap(String id, Map<String, dynamic> map) {
-    final rawYear = map['academicYear'] as String?;
+    final subjectId = map['subjectId'] as String? ?? '';
+    final gradeLevel = map['gradeLevel'] as String?;
+    final rawSubstrands = map['substrands'];
+    final parsedSubstrands = <SchemeSubstrandEntity>[];
+    if (rawSubstrands is List) {
+      for (var i = 0; i < rawSubstrands.length; i++) {
+        final item = rawSubstrands[i];
+        if (item is Map) {
+          final subMap = Map<String, dynamic>.from(item);
+          final subId = (subMap['id'] as String? ?? '').trim();
+          final resolvedSubId = subId.isNotEmpty ? subId : '${id}_sub_$i';
+          parsedSubstrands.add(
+            SchemeSubstrandEntity.fromMap(
+              resolvedSubId,
+              {
+                ...subMap,
+                'strandId': id,
+                if ((subMap['subjectId'] as String? ?? '').trim().isEmpty)
+                  'subjectId': subjectId,
+                if ((subMap['gradeLevel'] as String? ?? '').trim().isEmpty &&
+                    gradeLevel != null)
+                  'gradeLevel': gradeLevel,
+              },
+            ),
+          );
+        }
+      }
+    }
     return SchemeStrandEntity(
       id: id,
       classroomId: (map['classroomId'] as String? ?? '').trim(),
-      subjectId: map['subjectId'] as String? ?? '',
+      subjectId: subjectId,
       code: map['code'] as String? ?? '',
       title: map['title'] as String? ?? '',
       term: map['term'] as String? ?? 'Term 1',
       createdByTeacherId: map['createdByTeacherId'] as String? ?? '',
-      academicYear: (rawYear != null && isValidAcademicYearId(rawYear))
-          ? rawYear
-          : null,
-      gradeLevel: map['gradeLevel'] as String?,
+      gradeLevel: gradeLevel,
+      substrands: parsedSubstrands,
     );
   }
 
-  Map<String, dynamic> toMap() => {
+  Map<String, dynamic> toMap({bool includeEmbeddedSubstrands = true}) => {
         if (classroomId.isNotEmpty) 'classroomId': classroomId,
         'subjectId': subjectId,
         'code': code,
         'title': title,
         'term': term,
         'createdByTeacherId': createdByTeacherId,
-        if (academicYear != null) 'academicYear': academicYear,
         if (gradeLevel != null) 'gradeLevel': gradeLevel,
+        if (includeEmbeddedSubstrands)
+          'substrands': [
+            for (final sub in substrands) sub.toEmbeddedMap(),
+          ],
       };
 }
 
@@ -127,7 +151,6 @@ class SchemeSubstrandEntity {
     required this.title,
     required this.learningOutcome,
     required this.targetLessons,
-    this.academicYear,
     this.gradeLevel,
     this.weekLabel = '',
     this.indicators = const [],
@@ -149,13 +172,7 @@ class SchemeSubstrandEntity {
   final String title;
   final String learningOutcome;
   final int targetLessons;
-  final String? academicYear;
   final String? gradeLevel;
-
-  String get effectiveAcademicYear =>
-      (academicYear != null && isValidAcademicYearId(academicYear!))
-          ? academicYear!
-          : '2026';
 
   /// Rich CBE / Scheme of Work & Assessment Book alignment fields
   final String weekLabel;
@@ -222,7 +239,6 @@ class SchemeSubstrandEntity {
     String? title,
     String? learningOutcome,
     int? targetLessons,
-    String? academicYear,
     String? gradeLevel,
     String? weekLabel,
     List<String>? indicators,
@@ -244,7 +260,6 @@ class SchemeSubstrandEntity {
       title: title ?? this.title,
       learningOutcome: learningOutcome ?? this.learningOutcome,
       targetLessons: targetLessons ?? this.targetLessons,
-      academicYear: academicYear ?? this.academicYear,
       gradeLevel: gradeLevel ?? this.gradeLevel,
       weekLabel: weekLabel ?? this.weekLabel,
       indicators: indicators ?? this.indicators,
@@ -286,7 +301,6 @@ class SchemeSubstrandEntity {
   }
 
   factory SchemeSubstrandEntity.fromMap(String id, Map<String, dynamic> map) {
-    final rawYear = map['academicYear'] as String?;
     return SchemeSubstrandEntity(
       id: id,
       strandId: map['strandId'] as String? ?? '',
@@ -295,9 +309,6 @@ class SchemeSubstrandEntity {
       title: map['title'] as String? ?? '',
       learningOutcome: map['learningOutcome'] as String? ?? '',
       targetLessons: (map['targetLessons'] as num?)?.toInt() ?? 4,
-      academicYear: (rawYear != null && isValidAcademicYearId(rawYear))
-          ? rawYear
-          : null,
       gradeLevel: map['gradeLevel'] as String?,
       weekLabel: map['weekLabel'] as String? ?? '',
       indicators: _readStringList(map['indicators']),
@@ -313,6 +324,30 @@ class SchemeSubstrandEntity {
     );
   }
 
+  Map<String, dynamic> toEmbeddedMap() => {
+        'id': id,
+        'strandId': strandId,
+        'subjectId': subjectId,
+        'code': code,
+        'title': title,
+        'learningOutcome': learningOutcome,
+        'targetLessons': targetLessons,
+        if (gradeLevel != null) 'gradeLevel': gradeLevel,
+        if (weekLabel.isNotEmpty) 'weekLabel': weekLabel,
+        if (indicators.isNotEmpty) 'indicators': indicators,
+        if (keyInquiryQuestions.isNotEmpty)
+          'keyInquiryQuestions': keyInquiryQuestions,
+        if (learningExperiences.isNotEmpty)
+          'learningExperiences': learningExperiences,
+        if (learningResources.isNotEmpty) 'learningResources': learningResources,
+        if (assessmentMethods.isNotEmpty) 'assessmentMethods': assessmentMethods,
+        if (suggestedEvidence.isNotEmpty) 'suggestedEvidence': suggestedEvidence,
+        if (coreCompetencies.isNotEmpty) 'coreCompetencies': coreCompetencies,
+        if (coreValues.isNotEmpty) 'coreValues': coreValues,
+        if (pciFocus.isNotEmpty) 'pciFocus': pciFocus,
+        if (rubrics.isNotEmpty) 'rubrics': rubrics,
+      };
+
   Map<String, dynamic> toMap() => {
         'strandId': strandId,
         'subjectId': subjectId,
@@ -320,7 +355,6 @@ class SchemeSubstrandEntity {
         'title': title,
         'learningOutcome': learningOutcome,
         'targetLessons': targetLessons,
-        if (academicYear != null) 'academicYear': academicYear,
         if (gradeLevel != null) 'gradeLevel': gradeLevel,
         if (weekLabel.isNotEmpty) 'weekLabel': weekLabel,
         if (indicators.isNotEmpty) 'indicators': indicators,

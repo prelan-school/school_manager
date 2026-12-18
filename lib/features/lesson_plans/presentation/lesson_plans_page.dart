@@ -204,11 +204,11 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
   }) async {
     final ecs = ref.read(schoolEcsProvider);
     final yearSubstrands = scope.isTeacher
-        ? ecs.activeYearSubstrands.where(scope.canViewSchemeSubstrand).toList()
-        : ecs.activeYearSubstrands;
+        ? ecs.substrands.where(scope.canViewSchemeSubstrand).toList()
+        : ecs.substrands;
     final yearStrands = scope.isTeacher
-        ? ecs.activeYearStrands.where(scope.canViewSchemeStrand).toList()
-        : ecs.activeYearStrands;
+        ? ecs.strands.where(scope.canViewSchemeStrand).toList()
+        : ecs.strands;
     final baseClassrooms = scope.visibleTeachingClassrooms(ecs);
     final dialogClassrooms = <ClassroomEntity>[
       ...baseClassrooms,
@@ -1352,7 +1352,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     TeacherScope scope,
   ) {
     final subj = ecs.subjects.where((s) => s.id == lp.subjectId).firstOrNull;
-    final sub = ecs.activeYearSubstrands
+    final sub = ecs.substrands
         .where((s) => s.id == lp.substrandId)
         .firstOrNull;
     final teacher = ecs.teachers.where((t) => t.id == lp.teacherId).firstOrNull;

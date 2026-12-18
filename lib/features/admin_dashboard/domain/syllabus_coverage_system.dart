@@ -216,8 +216,8 @@ class SyllabusCoverageSystem {
   const SyllabusCoverageSystem._();
 
   static List<SubstrandCoverageReport> computeSubstrandCoverage(SchoolEcsState state) {
-    final yearStrands = state.activeYearStrands;
-    final yearSubstrands = state.activeYearSubstrands;
+    final yearStrands = state.strands;
+    final yearSubstrands = state.substrands;
     final yearLessonPlans = state.activeYearLessonPlans;
     return yearSubstrands.map((sub) {
       final strand = yearStrands.where((s) => s.id == sub.strandId).firstOrNull;

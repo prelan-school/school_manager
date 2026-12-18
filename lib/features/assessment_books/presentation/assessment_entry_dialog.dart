@@ -76,7 +76,7 @@ Future<void> showAssessmentEntryDialog({
       : selectableSubjects.first.id;
   var selectedStrandId = existingEntry?.strandId ??
       initialStrandId ??
-      state.activeYearStrands
+      state.strands
           .where(
             (s) =>
                 scope.canViewSchemeStrand(s) && s.subjectId == selectedSubjectId,
@@ -86,7 +86,7 @@ Future<void> showAssessmentEntryDialog({
       '';
   var selectedSubstrandId = existingEntry?.substrandId ??
       initialSubstrandId ??
-      state.activeYearSubstrands
+      state.substrands
           .where(
             (sub) =>
                 scope.canViewSchemeSubstrand(sub) &&
@@ -128,7 +128,7 @@ Future<void> showAssessmentEntryDialog({
               : state.classrooms
                   .where((c) => c.id == learner.classroomId)
                   .firstOrNull;
-          final classStrands = state.activeYearStrands
+          final classStrands = state.strands
               .where(
                 (s) =>
                     scope.canViewSchemeStrand(s) &&
@@ -142,7 +142,7 @@ Future<void> showAssessmentEntryDialog({
               .toList();
           final strands = classStrands.isNotEmpty
               ? classStrands
-              : state.activeYearStrands
+              : state.strands
                   .where(
                     (s) =>
                         scope.canViewSchemeStrand(s) &&
@@ -152,7 +152,7 @@ Future<void> showAssessmentEntryDialog({
           if (!strands.any((s) => s.id == selectedStrandId)) {
             selectedStrandId = strands.firstOrNull?.id ?? '';
           }
-          final substrands = state.activeYearSubstrands
+          final substrands = state.substrands
               .where(
                 (sub) =>
                     scope.canViewSchemeSubstrand(sub) &&

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../features/home/domain/school_event.dart';
+import '../../features/schemes/domain/scheme_nodes.dart';
 import '../platform/web_io.dart';
 import 'academic_year.dart';
 import 'ecs_seed_data.dart';
@@ -16,6 +17,7 @@ class ReferenceCacheSnapshot {
     required this.locations,
     required this.scheduleDays,
     required this.schoolEvents,
+    this.strands = const [],
     this.cachedActiveLearnersCount,
     this.cachedAtIso,
   });
@@ -28,8 +30,13 @@ class ReferenceCacheSnapshot {
   final List<LocationEntity> locations;
   final List<ScheduleDayEntity> scheduleDays;
   final List<SchoolEventEntity> schoolEvents;
+  final List<SchemeStrandEntity> strands;
   final int? cachedActiveLearnersCount;
   final String? cachedAtIso;
+
+  List<SchemeSubstrandEntity> get substrands => [
+        for (final strand in strands) ...strand.substrands,
+      ];
 }
 
 /// Lightweight stale-while-revalidate browser cache for read-heavy reference
@@ -79,6 +86,7 @@ class ReferenceCatalogCacheStore {
       final scheduleDays =
           decodeList('scheduleDays', ScheduleDayEntity.fromMap)
             ..sort((a, b) => a.order.compareTo(b.order));
+      final strands = decodeList('strands', SchemeStrandEntity.fromMap);
 
       final countNum = map['cachedActiveLearnersCount'];
       final cachedLearnersCount =
@@ -95,6 +103,7 @@ class ReferenceCatalogCacheStore {
         locations: decodeList('locations', LocationEntity.fromMap),
         scheduleDays: scheduleDays,
         schoolEvents: rawEvents,
+        strands: strands,
         cachedActiveLearnersCount: cachedLearnersCount,
         cachedAtIso: map['cachedAtIso'] as String?,
       );
@@ -114,6 +123,19 @@ class ReferenceCatalogCacheStore {
           (state.isScopeLoaded('learners:ALL') || state.learners.isNotEmpty
               ? state.activeLearners.length
               : state.cachedActiveLearnersCount);
+
+      final subsByStrand = <String, List<SchemeSubstrandEntity>>{};
+      for (final sub in state.substrands) {
+        subsByStrand.putIfAbsent(sub.strandId, () => []).add(sub);
+      }
+      final normalizedStrands = [
+        for (final st in state.strands)
+          st.copyWith(
+            substrands: st.substrands.isNotEmpty
+                ? st.substrands
+                : (subsByStrand[st.id] ?? const []),
+          ),
+      ];
 
       final payload = <String, dynamic>{
         'activeAcademicYear': state.activeAcademicYear,
@@ -137,6 +159,9 @@ class ReferenceCatalogCacheStore {
         ],
         'schoolEvents': [
           for (final e in state.schoolEvents) withId(e.id, e.toMap()),
+        ],
+        'strands': [
+          for (final st in normalizedStrands) withId(st.id, st.toMap()),
         ],
         if (resolvedLearnersCount != null)
           'cachedActiveLearnersCount': resolvedLearnersCount,

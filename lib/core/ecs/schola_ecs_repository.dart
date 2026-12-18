@@ -83,6 +83,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           locations: cached.locations,
           scheduleDays: cached.scheduleDays,
           schoolEvents: cached.schoolEvents,
+          strands: cached.strands,
+          substrands: cached.substrands,
           cachedActiveLearnersCount:
               isParent ? null : cached.cachedActiveLearnersCount,
         );
@@ -126,6 +128,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             resolved.teachers.length != prev.teachers.length ||
             resolved.locations.length != prev.locations.length ||
             resolved.schoolEvents.length != prev.schoolEvents.length ||
+            resolved.strands.length != prev.strands.length ||
+            resolved.substrands.length != prev.substrands.length ||
             resolved.activeAcademicYear != prev.activeAcademicYear ||
             resolved.cachedActiveLearnersCount !=
                 prev.cachedActiveLearnersCount)) {
@@ -235,10 +239,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         final batch = db.batch();
         final touchedYears = <String>{};
         for (final op in slice) {
-          if (op.yearRootCollection != null && op.yearId != null) {
+          if (op.yearRootCollection == 'audits' && op.yearId != null) {
             final yearKey = '${op.yearRootCollection}::${op.yearId}';
             if (touchedYears.add(yearKey)) {
-              _touchYearDoc(batch, db, op.yearRootCollection!, op.yearId!);
+              _touchYearDoc(batch, db, 'audits', op.yearId!);
             }
           }
           final docRef = db.collection(op.collectionPath).doc(op.docId);
@@ -413,6 +417,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     required String entityId,
     required String targetLabel,
     required String detail,
+    AuditCategory? category,
     String? academicYear,
     String? gradeLevel,
     String? actorId,
@@ -427,6 +432,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       explicitYear: academicYear ?? state.activeAcademicYear,
       isoDate: ts,
     );
+    final resolvedCategory = category ?? AuditCategory.forEntityType(entityType);
     final resolvedGrade = gradeLevel ??
         _gradeForClassroom(classroomId) ??
         _gradeForLearner(learnerId);
@@ -441,6 +447,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       entityId: entityId,
       targetLabel: targetLabel,
       detail: detail,
+      auditCategory: resolvedCategory.collectionName,
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
       classroomId: classroomId,
@@ -457,7 +464,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         db
             .collection('audits')
             .doc(targetYear)
-            .collection('entries')
+            .collection(resolvedCategory.collectionName)
             .doc(entry.id),
         entry.toMap(),
       );
@@ -468,6 +475,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   Future<AuditLogEntry> addManualAuditEntry({
     required String targetLabel,
     required String detail,
+    AuditCategory? category,
     String? academicYear,
     String? gradeLevel,
     String? classroomId,
@@ -483,6 +491,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       explicitYear: academicYear ?? state.activeAcademicYear,
       isoDate: ts,
     );
+    final resolvedCategory = category ?? AuditCategory.forEntityType(entityType);
     final cleanClass =
         (classroomId?.trim().isNotEmpty ?? false) ? classroomId!.trim() : null;
     final resolvedGrade = (gradeLevel?.trim().isNotEmpty ?? false)
@@ -499,6 +508,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       entityId: 'manual_${DateTime.now().millisecondsSinceEpoch}',
       targetLabel: targetLabel.trim(),
       detail: detail.trim(),
+      auditCategory: resolvedCategory.collectionName,
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
       classroomId: cleanClass,
@@ -513,7 +523,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         db
             .collection('audits')
             .doc(targetYear)
-            .collection('entries')
+            .collection(resolvedCategory.collectionName)
             .doc(entry.id),
         entry.toMap(),
       );
@@ -531,10 +541,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         state.auditLogs.where((a) => a.id == updated.id).firstOrNull;
     final oldYear = existing?.effectiveAcademicYear ??
         _resolveYear(explicitYear: updated.academicYear, isoDate: updated.timestamp);
+    final oldCategory = existing?.resolvedCategory ?? updated.resolvedCategory;
     final newYear = _resolveYear(
       explicitYear: updated.academicYear ?? oldYear,
       isoDate: updated.timestamp,
     );
+    final newCategory = updated.resolvedCategory;
     final cleanClass = (updated.classroomId?.trim().isNotEmpty ?? false)
         ? updated.classroomId!.trim()
         : null;
@@ -543,6 +555,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         : _gradeForClassroom(cleanClass);
 
     final enriched = updated.copyWith(
+      auditCategory: newCategory.collectionName,
       academicYear: newYear,
       gradeLevel: resolvedGrade,
       clearGradeLevel: resolvedGrade == null,
@@ -567,16 +580,16 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         db
             .collection('audits')
             .doc(newYear)
-            .collection('entries')
+            .collection(newCategory.collectionName)
             .doc(enriched.id),
         enriched.toMap(),
       );
-      if (oldYear != newYear) {
+      if (oldYear != newYear || oldCategory != newCategory) {
         batch.delete(
           db
               .collection('audits')
               .doc(oldYear)
-              .collection('entries')
+              .collection(oldCategory.collectionName)
               .doc(enriched.id),
         );
       }
@@ -584,7 +597,11 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     });
   }
 
-  Future<void> deleteAuditEntry(String entryId, {String? academicYear}) async {
+  Future<void> deleteAuditEntry(
+    String entryId, {
+    String? academicYear,
+    AuditCategory? category,
+  }) async {
     final role = _currentUser?.role ?? PortalRole.admin;
     if (role == PortalRole.parent) {
       throw StateError('Parents cannot delete audit records.');
@@ -600,16 +617,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final targetYear = normalizeAcademicYear(
       academicYear ?? existing?.effectiveAcademicYear ?? state.activeAcademicYear,
     );
+    final targetCategory =
+        category ?? existing?.resolvedCategory ?? AuditCategory.adminAudits;
     state = state.copyWith(
       auditLogs: state.auditLogs.where((a) => a.id != entryId).toList(),
     );
     await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.delete(
-        db.collection('audits').doc(targetYear).collection('entries').doc(entryId),
-      );
-      batch.delete(db.collection('audit_logs').doc(entryId));
-      return batch.commit();
+      return db
+          .collection('audits')
+          .doc(targetYear)
+          .collection(targetCategory.collectionName)
+          .doc(entryId)
+          .delete();
     });
   }
 
@@ -619,11 +638,14 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     String? academicYear,
   ]) {
     final clean = classroomId?.trim();
-    if (module == 'learners') {
+    if (module == 'learners' ||
+        module == 'schemes' ||
+        module == 'events' ||
+        module == 'exited_learners') {
       if (clean == null || clean.isEmpty || clean == 'ALL') {
-        return 'learners:ALL';
+        return '$module:ALL';
       }
-      return 'learners:$clean';
+      return '$module:$clean';
     }
     final yearPart = normalizeAcademicYear(
       academicYear ?? state.activeAcademicYear,
@@ -1034,18 +1056,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         ));
       }
       if (newlyGraduatedRecords.isNotEmpty) {
-        ops.add((
-          ref: db.collection('graduated').doc(cleanFrom),
-          data: _yearDocPayload(cleanFrom),
-          merge: true,
-        ));
         for (final grad in newlyGraduatedRecords) {
           ops.add((
-            ref: db
-                .collection('graduated')
-                .doc(cleanFrom)
-                .collection('students')
-                .doc(grad.id),
+            ref: db.collection('exited_learners').doc(grad.id),
             data: grad.toMap(),
             merge: false,
           ));
@@ -1105,7 +1118,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       entityId: record.id,
       targetLabel: 'Annual School Rollover ($cleanFrom -> $cleanTo)',
       detail:
-          'Promoted ${plan.promotedCount} learner(s), moved ${plan.graduatedCount} graduate(s) to graduated/$cleanFrom/students, auto-created ${createdClassrooms.length} classroom stream(s)',
+          'Promoted ${plan.promotedCount} learner(s), moved ${plan.graduatedCount} graduate(s) to exited_learners ($cleanFrom), auto-created ${createdClassrooms.length} classroom stream(s)',
       academicYear: cleanTo,
     );
 
@@ -1280,13 +1293,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       ));
 
       for (final gradDel in gradRecordsToDelete) {
-        deletes.add(
-          db
-              .collection('graduated')
-              .doc(gradDel.year)
-              .collection('students')
-              .doc(gradDel.learnerId),
-        );
+        deletes.add(db.collection('exited_learners').doc(gradDel.learnerId));
       }
       for (final cls in removedClassrooms) {
         deletes.add(db.collection('classrooms').doc(cls.id));
@@ -1481,37 +1488,24 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final user = _currentUser;
     if (!useFirestore || db == null || user == null || !mounted) return;
 
-    final targetYear =
-        normalizeAcademicYear(academicYear ?? state.activeAcademicYear);
-
-    // 1. Live school & class calendar events for active year
+    // 1. Live school & class calendar events (flat collection)
     _subscriptions.add(
-      db
-          .collection('events_by_year')
-          .doc(targetYear)
-          .collection('entries')
-          .snapshots()
-          .listen(
-            (snap) {
-              if (!mounted) return;
-              _clearStreamError('Events live sync');
-              if (snap.docChanges.isEmpty) return;
-              final nextEvents = _applySnapshotDocChanges(
-                state.schoolEvents,
-                snap.docChanges,
-                (id, data) {
-                  final evt = SchoolEventEntity.fromMap(id, data);
-                  return evt.academicYear == null
-                      ? evt.copyWith(academicYear: targetYear)
-                      : evt;
-                },
-                (e) => e.id,
-                sortBy: (a, b) => a.date.compareTo(b.date),
-              );
-              state = state.copyWith(schoolEvents: nextEvents);
-            },
-            onError: (err) => _recordStreamError('Events live sync', err),
-          ),
+      db.collection('school_events').snapshots().listen(
+        (snap) {
+          if (!mounted) return;
+          _clearStreamError('Events live sync');
+          if (snap.docChanges.isEmpty) return;
+          final nextEvents = _applySnapshotDocChanges(
+            state.schoolEvents,
+            snap.docChanges,
+            (id, data) => SchoolEventEntity.fromMap(id, data),
+            (e) => e.id,
+            sortBy: (a, b) => a.date.compareTo(b.date),
+          );
+          state = state.copyWith(schoolEvents: nextEvents);
+        },
+        onError: (err) => _recordStreamError('Events live sync', err),
+      ),
     );
 
     if (user.role == PortalRole.parent) {
@@ -1525,9 +1519,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       for (final chunk in chunks) {
         _subscriptions.add(
           db
-              .collection('diary_by_year')
-              .doc(targetYear)
-              .collection('entries')
+              .collection('diary_entries')
               .where('learnerId', whereIn: chunk)
               .snapshots()
               .listen(
@@ -1538,13 +1530,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
                   final nextDiary = _applySnapshotDocChanges(
                     state.diaryEntries,
                     snap.docChanges,
-                    (id, data) {
-                      final e = DiaryEntryEntity.fromMap(id, data);
-                      return e.academicYear == null
-                          ? e.copyWith(academicYear: targetYear)
-                          : e;
-                    },
-                    (e) => '${e.effectiveAcademicYear}::${e.id}',
+                    (id, data) => DiaryEntryEntity.fromMap(id, data),
+                    (e) => e.id,
                     sortBy: (a, b) => b.date.compareTo(a.date),
                   );
                   state = state.copyWith(diaryEntries: nextDiary);
@@ -1554,9 +1541,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         );
         _subscriptions.add(
           db
-              .collection('attendance_by_year')
-              .doc(targetYear)
-              .collection('entries')
+              .collection('attendance_records')
               .where('learnerId', whereIn: chunk)
               .snapshots()
               .listen(
@@ -1567,14 +1552,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
                   final nextAtt = _applySnapshotDocChanges(
                     state.attendanceRecords,
                     snap.docChanges,
-                    (id, data) {
-                      final r = AttendanceRecordEntity.fromMap(id, data);
-                      return r.academicYear == null
-                          ? r.copyWith(academicYear: targetYear)
-                          : r;
-                    },
-                    (r) =>
-                        '${r.effectiveAcademicYear}::${r.learnerId}_${r.date}',
+                    (id, data) => AttendanceRecordEntity.fromMap(id, data),
+                    (r) => '${r.learnerId}_${r.date}',
                     sortBy: (a, b) => b.date.compareTo(a.date),
                   );
                   state = state.copyWith(attendanceRecords: nextAtt);
@@ -1587,44 +1566,32 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       return;
     }
 
-    // Staff live operational sync: recent 14 days of attendance + active-year diary
+    // Staff live operational sync: recent 14 days of attendance + diary (flat collections)
     final recentAttCutoff = DateTime.now()
         .subtract(const Duration(days: 14))
         .toIso8601String()
         .substring(0, 10);
     _subscriptions.add(
-      db
-          .collection('diary_by_year')
-          .doc(targetYear)
-          .collection('entries')
-          .snapshots()
-          .listen(
-            (snap) {
-              if (!mounted) return;
-              _clearStreamError('Diary live sync');
-              if (snap.docChanges.isEmpty) return;
-              final nextDiary = _applySnapshotDocChanges(
-                state.diaryEntries,
-                snap.docChanges,
-                (id, data) {
-                  final e = DiaryEntryEntity.fromMap(id, data);
-                  return e.academicYear == null
-                      ? e.copyWith(academicYear: targetYear)
-                      : e;
-                },
-                (e) => '${e.effectiveAcademicYear}::${e.id}',
-                sortBy: (a, b) => b.date.compareTo(a.date),
-              );
-              state = state.copyWith(diaryEntries: nextDiary);
-            },
-            onError: (err) => _recordStreamError('Diary live sync', err),
-          ),
+      db.collection('diary_entries').snapshots().listen(
+        (snap) {
+          if (!mounted) return;
+          _clearStreamError('Diary live sync');
+          if (snap.docChanges.isEmpty) return;
+          final nextDiary = _applySnapshotDocChanges(
+            state.diaryEntries,
+            snap.docChanges,
+            (id, data) => DiaryEntryEntity.fromMap(id, data),
+            (e) => e.id,
+            sortBy: (a, b) => b.date.compareTo(a.date),
+          );
+          state = state.copyWith(diaryEntries: nextDiary);
+        },
+        onError: (err) => _recordStreamError('Diary live sync', err),
+      ),
     );
     _subscriptions.add(
       db
-          .collection('attendance_by_year')
-          .doc(targetYear)
-          .collection('entries')
+          .collection('attendance_records')
           .where('date', isGreaterThanOrEqualTo: recentAttCutoff)
           .snapshots()
           .listen(
@@ -1635,13 +1602,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
               final nextAtt = _applySnapshotDocChanges(
                 state.attendanceRecords,
                 snap.docChanges,
-                (id, data) {
-                  final r = AttendanceRecordEntity.fromMap(id, data);
-                  return r.academicYear == null
-                      ? r.copyWith(academicYear: targetYear)
-                      : r;
-                },
-                (r) => '${r.effectiveAcademicYear}::${r.learnerId}_${r.date}',
+                (id, data) => AttendanceRecordEntity.fromMap(id, data),
+                (r) => '${r.learnerId}_${r.date}',
                 sortBy: (a, b) => b.date.compareTo(a.date),
               );
               state = state.copyWith(attendanceRecords: nextAtt);
@@ -1696,184 +1658,85 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
                 .where(FieldPath.documentId, whereIn: chunk)
                 .get(),
         ]);
-        final legacyDiaryFuture = Future.wait([
+        final diaryFuture = Future.wait([
           for (final chunk in chunks)
             db
                 .collection('diary_entries')
                 .where('learnerId', whereIn: chunk)
                 .get(),
         ]);
-        final legacyAssessFuture = Future.wait([
+        final assessFuture = Future.wait([
           for (final chunk in chunks)
             db
                 .collection('assessment_entries')
                 .where('learnerId', whereIn: chunk)
                 .get(),
         ]);
-        final legacyAttFuture = Future.wait([
+        final attFuture = Future.wait([
           for (final chunk in chunks)
             db
                 .collection('attendance_records')
                 .where('learnerId', whereIn: chunk)
                 .get(),
         ]);
-        final yearFutures = Future.wait([
-          for (final y in years)
-            Future.wait([
-              Future.wait([
-                for (final chunk in chunks)
-                  db
-                      .collection('diary_by_year')
-                      .doc(y)
-                      .collection('entries')
-                      .where('learnerId', whereIn: chunk)
-                      .get(),
-              ]),
-              Future.wait([
-                for (final chunk in chunks)
-                  db
-                      .collection('assessments_by_year')
-                      .doc(y)
-                      .collection('entries')
-                      .where('learnerId', whereIn: chunk)
-                      .get(),
-              ]),
-              Future.wait([
-                for (final chunk in chunks)
-                  db
-                      .collection('attendance_by_year')
-                      .doc(y)
-                      .collection('entries')
-                      .where('learnerId', whereIn: chunk)
-                      .get(),
-              ]),
-            ]),
-        ]);
 
         final learnerSnaps = await learnerSnapsFuture;
-        final legacyDiarySnaps = await legacyDiaryFuture;
-        final legacyAssessSnaps = await legacyAssessFuture;
-        final legacyAttSnaps = await legacyAttFuture;
-        final yearSnaps = await yearFutures;
+        final diarySnaps = await diaryFuture;
+        final assessSnaps = await assessFuture;
+        final attSnaps = await attFuture;
 
         final learners = learnerSnaps
             .expand((s) => s.docs)
             .map((d) => LearnerEntity.fromMap(d.id, d.data()))
             .toList();
 
-        // Also resolve any linked children who have already moved to graduated/{y}/students
-        // or transferred/{y}/students.
+        // Also resolve any linked children stored in flat exited_learners.
         final activeIds = learners.map((l) => l.id).toSet();
         final missingIds =
             scopedIds.where((id) => !activeIds.contains(id)).toList();
         final parentGraduated = <ExitedLearnerRecord>[];
         final parentTransferred = <ExitedLearnerRecord>[];
         if (missingIds.isNotEmpty) {
-          for (final y in years) {
-            for (final id in missingIds) {
-              if (parentGraduated.any((g) => g.id == id) ||
-                  parentTransferred.any((t) => t.id == id)) {
-                continue;
-              }
-              try {
-                final gDoc = await db
-                    .collection('graduated')
-                    .doc(y)
-                    .collection('students')
-                    .doc(id)
-                    .get();
-                if (gDoc.exists && gDoc.data() != null) {
-                  parentGraduated.add(
-                    ExitedLearnerRecord.fromMap(
-                      gDoc.id,
-                      gDoc.data()!,
-                      defaultExitType: 'graduated',
-                      defaultYear: y,
-                    ),
-                  );
-                  continue;
+          for (final chunk in _chunksOf10(missingIds)) {
+            try {
+              final exitedSnap = await db
+                  .collection('exited_learners')
+                  .where(FieldPath.documentId, whereIn: chunk)
+                  .get();
+              for (final doc in exitedSnap.docs) {
+                final rec = ExitedLearnerRecord.fromMap(
+                  doc.id,
+                  doc.data(),
+                  defaultExitType: 'graduated',
+                  defaultYear: state.activeAcademicYear,
+                );
+                if (rec.isTransferred) {
+                  parentTransferred.add(rec);
+                } else {
+                  parentGraduated.add(rec);
                 }
-              } on FirebaseException catch (err) {
-                if (err.code != 'permission-denied') rethrow;
               }
-              try {
-                final tDoc = await db
-                    .collection('transferred')
-                    .doc(y)
-                    .collection('students')
-                    .doc(id)
-                    .get();
-                if (tDoc.exists && tDoc.data() != null) {
-                  parentTransferred.add(
-                    ExitedLearnerRecord.fromMap(
-                      tDoc.id,
-                      tDoc.data()!,
-                      defaultExitType: 'transferred',
-                      defaultYear: y,
-                    ),
-                  );
-                }
-              } on FirebaseException catch (err) {
-                if (err.code != 'permission-denied') rethrow;
-              }
+            } on FirebaseException catch (err) {
+              if (err.code != 'permission-denied') rethrow;
             }
           }
         }
 
-        final yearDiary = <DiaryEntryEntity>[];
-        final yearAssessments = <AssessmentEntryEntity>[];
-        final yearAttendance = <AttendanceRecordEntity>[];
-        for (var i = 0; i < years.length; i++) {
-          final y = years[i];
-          final yearBuckets = yearSnaps[i];
-          yearDiary.addAll(
-            yearBuckets[0].expand((s) => s.docs).map((d) {
-              final e = DiaryEntryEntity.fromMap(d.id, d.data());
-              return e.academicYear == null ? e.copyWith(academicYear: y) : e;
-            }),
-          );
-          yearAssessments.addAll(
-            yearBuckets[1].expand((s) => s.docs).map((d) {
-              final a = AssessmentEntryEntity.fromMap(d.id, d.data());
-              return a.academicYear == null ? a.copyWith(academicYear: y) : a;
-            }),
-          );
-          yearAttendance.addAll(
-            yearBuckets[2].expand((s) => s.docs).map((d) {
-              final r = AttendanceRecordEntity.fromMap(d.id, d.data());
-              return r.academicYear == null ? r.copyWith(academicYear: y) : r;
-            }),
-          );
-        }
-
-        final legacyDiary = legacyDiarySnaps
+        final diary = diarySnaps
             .expand((s) => s.docs)
             .map((d) => DiaryEntryEntity.fromMap(d.id, d.data()))
-            .toList();
-        final legacyAssessments = legacyAssessSnaps
+            .toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
+        final assessments = assessSnaps
             .expand((s) => s.docs)
             .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
-            .toList();
-        final legacyAttendance = legacyAttSnaps
+            .toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
+        final attendance = attSnaps
             .expand((s) => s.docs)
             .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
-            .toList();
-
-        final diary = _dedupeByKey(
-          yearDiary,
-          legacyDiary,
-          (e) => '${e.effectiveAcademicYear}::${e.id}',
-        )..sort((a, b) => b.date.compareTo(a.date));
-        final assessments = _dedupeByKey(
-          yearAssessments,
-          legacyAssessments,
-          (a) => '${a.effectiveAcademicYear}::${a.id}',
-        )..sort((a, b) => b.date.compareTo(a.date));
-        final attendance = _dedupeByKey(
-          yearAttendance,
-          legacyAttendance,
-          (r) => '${r.effectiveAcademicYear}::${r.learnerId}_${r.date}',
-        )..sort((a, b) => b.date.compareTo(a.date));
+            .toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
 
         if (!mounted) return;
         final now = DateTime.now();
@@ -1929,7 +1792,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       scope: 'catalog',
       forceRefresh: forceRefresh,
       loader: (db) async {
-        final targetYear = normalizeAcademicYear(state.activeAcademicYear);
         final deniedOptional = <String>[];
         final coreFuture = Future.wait([
           db.collection('subjects').get(),
@@ -1945,11 +1807,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           _optionalCatalogDocs(
             db.collection('academic_years'),
             'academic_years',
-            deniedOptional,
-          ),
-          _optionalCatalogDocs(
-            db.collection('events_by_year').doc(targetYear).collection('entries'),
-            'events_by_year/$targetYear/entries',
             deniedOptional,
           ),
           _optionalCatalogDocs(
@@ -2008,29 +1865,26 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             .map((d) => ScheduleDayEntity.fromMap(d.id, d.data()))
             .toList()
           ..sort((a, b) => a.order.compareTo(b.order));
-        final legacyEvents = snaps[7]
+        final flatEvents = snaps[7]
             .docs
             .map((d) => SchoolEventEntity.fromMap(d.id, d.data()))
-            .toList();
+            .toList()
+          ..sort((a, b) => a.date.compareTo(b.date));
         final fetchedYears = optionalFutures[0]
             .map((d) => AcademicYearEntity.fromMap(d.id, d.data()))
             .toList();
-        final yearEvents = optionalFutures[1].map((d) {
-          final e = SchoolEventEntity.fromMap(d.id, d.data());
-          return e.academicYear == null ? e.copyWith(academicYear: targetYear) : e;
-        }).toList();
-        final resources = optionalFutures[2]
+        final resources = optionalFutures[1]
             .map((d) => LearningResourceEntity.fromMap(d.id, d.data()))
             .toList()
           ..sort((a, b) => a.code.compareTo(b.code));
-        final methods = optionalFutures[3]
+        final methods = optionalFutures[2]
             .map((d) => AssessmentMethodEntity.fromMap(d.id, d.data()))
             .toList()
           ..sort((a, b) => a.code.compareTo(b.code));
-        final storedTags = optionalFutures[4]
+        final storedTags = optionalFutures[3]
             .map((d) => CurriculumTagEntity.fromMap(d.id, d.data()))
             .toList();
-        final storedRubrics = optionalFutures[5]
+        final storedRubrics = optionalFutures[4]
             .map((d) => RubricDescriptorEntity.fromMap(d.id, d.data()))
             .toList();
 
@@ -2047,12 +1901,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
                 ? state.activeAcademicYear
                 : (activeDoc?.year ?? resolvedYears.first.year);
 
-        final mergedEvents = _dedupeByKey(
-          yearEvents,
-          _mergeById(state.schoolEvents, legacyEvents, (e) => e.id),
-          (e) => '${e.effectiveAcademicYear}::${e.id}',
-        )..sort((a, b) => a.date.compareTo(b.date));
-
         state = state.copyWith(
           subjects: subjects,
           classrooms: classrooms,
@@ -2062,7 +1910,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           pageWidgets:
               widgets.isEmpty ? initialSchoolEcsState.pageWidgets : widgets,
           scheduleDays: days,
-          schoolEvents: mergedEvents,
+          schoolEvents: flatEvents,
           academicYears: resolvedYears,
           activeAcademicYear: nextActiveYear,
           learningResources: resources.isEmpty
@@ -2092,110 +1940,46 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     String? academicYear,
     bool forceRefresh = false,
   }) {
-    final targetYear =
-        normalizeAcademicYear(academicYear ?? state.activeAcademicYear);
     return _loadScope(
-      scope: 'events:$targetYear',
+      scope: _scopeKey('events'),
       forceRefresh: forceRefresh,
       loader: (db) async {
-        final snaps = await Future.wait([
-          db.collection('events_by_year').doc(targetYear).collection('entries').get(),
-          db.collection('school_events').get(),
-        ]);
+        final snap = await db.collection('school_events').get();
         if (!mounted) return;
-        final yearItems = snaps[0].docs.map((d) {
-          final e = SchoolEventEntity.fromMap(d.id, d.data());
-          return e.academicYear == null ? e.copyWith(academicYear: targetYear) : e;
-        }).toList();
-        final legacyItems = snaps[1]
-            .docs
+        final events = snap.docs
             .map((d) => SchoolEventEntity.fromMap(d.id, d.data()))
-            .where((e) => e.effectiveAcademicYear == targetYear)
-            .toList();
-        final combined = _dedupeByKey(yearItems, legacyItems, (e) => e.id);
-        final nextEvents = _replaceYearSlice(
-          state.schoolEvents,
-          combined,
-          targetYear,
-          (e) => e.effectiveAcademicYear,
-          (e) => e.id,
-        )..sort((a, b) => a.date.compareTo(b.date));
-        state = state.copyWith(schoolEvents: nextEvents);
+            .toList()
+          ..sort((a, b) => a.date.compareTo(b.date));
+        state = state.copyWith(schoolEvents: events);
       },
     );
   }
 
-  /// Lazily loads all grade-shared Schemes of Work strands & substrands for [academicYear].
+  /// Lazily loads all year-independent Schemes of Work strands (each carrying
+  /// its embedded substrands) from top-level `schemes_of_work`.
   Future<void> ensureSchemesLoaded({
     String? classroomId,
-    String? academicYear,
     bool forceRefresh = false,
   }) {
-    final targetYear =
-        normalizeAcademicYear(academicYear ?? state.activeAcademicYear);
-    final allScope = _scopeKey('schemes', null, targetYear);
+    final allScope = _scopeKey('schemes');
     return _loadScope(
       scope: allScope,
       allScope: allScope,
       forceRefresh: forceRefresh,
       loader: (db) async {
-        final snaps = await Future.wait([
-          db.collection('schemes_by_year').doc(targetYear).collection('strands').get(),
-          db
-              .collection('schemes_by_year')
-              .doc(targetYear)
-              .collection('substrands')
-              .get(),
-          db.collection('scheme_strands').get(),
-          db.collection('scheme_substrands').get(),
-        ]);
+        final snap = await db.collection('schemes_of_work').get();
         if (!mounted) return;
-
-        final yearStrands = snaps[0].docs.map((d) {
-          final s = SchemeStrandEntity.fromMap(d.id, d.data());
-          return s.academicYear == null ? s.copyWith(academicYear: targetYear) : s;
-        }).toList();
-        final legacyStrands = snaps[2]
-            .docs
+        final strands = snap.docs
             .map((d) => SchemeStrandEntity.fromMap(d.id, d.data()))
-            .where((s) => s.effectiveAcademicYear == targetYear)
             .toList();
-        final mergedStrands = _dedupeByKey(yearStrands, legacyStrands, (s) => s.id);
-        final yearStrandIds = mergedStrands.map((s) => s.id).toSet();
-
-        final yearSubs = snaps[1].docs.map((d) {
-          final sub = SchemeSubstrandEntity.fromMap(d.id, d.data());
-          return sub.academicYear == null
-              ? sub.copyWith(academicYear: targetYear)
-              : sub;
-        }).toList();
-        final legacySubs = snaps[3]
-            .docs
-            .map((d) => SchemeSubstrandEntity.fromMap(d.id, d.data()))
-            .where((sub) =>
-                sub.effectiveAcademicYear == targetYear ||
-                yearStrandIds.contains(sub.strandId))
-            .toList();
-        final mergedSubs = _dedupeByKey(yearSubs, legacySubs, (s) => s.id);
-
+        final substrands = [
+          for (final st in strands) ...st.substrands,
+        ];
         state = state.copyWith(
-          strands: _replaceYearSlice(
-            state.strands,
-            mergedStrands,
-            targetYear,
-            (s) => s.effectiveAcademicYear,
-            (s) => s.id,
-          ),
-          substrands: _replaceYearSlice(
-            state.substrands,
-            mergedSubs,
-            targetYear,
-            (s) => s.effectiveAcademicYear,
-            (s) => s.id,
-            removeFromExistingWhere: (sub) =>
-                yearStrandIds.contains(sub.strandId),
-          ),
+          strands: strands,
+          substrands: substrands,
         );
+        _refCache.saveFromState(state);
       },
     );
   }
@@ -2246,9 +2030,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
-  /// Loads year-partitioned exited student cohorts from:
-  /// - `graduated/{year}/students/{learnerId}`
-  /// - `transferred/{year}/students/{learnerId}`
+  /// Loads exited student cohorts from flat `exited_learners/{learnerId}`.
   Future<void> ensureExitedLearnersLoaded({
     String? year,
     bool forceRefresh = false,
@@ -2256,114 +2038,33 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     if (_currentUser?.role == PortalRole.parent) {
       return Future.value();
     }
-    final cleanYear =
-        year != null && isValidAcademicYearId(year.trim()) ? year.trim() : null;
-    final scope = cleanYear != null
-        ? 'exited_learners:$cleanYear'
-        : 'exited_learners:ALL';
     return _loadScope(
-      scope: scope,
+      scope: 'exited_learners:ALL',
       allScope: 'exited_learners:ALL',
       forceRefresh: forceRefresh,
       loader: (db) async {
-        final targetYears = <String>{
-          if (cleanYear != null) cleanYear,
-          if (cleanYear == null) ...[
-            for (final y in state.academicYears) y.year,
-            state.activeAcademicYear,
-          ],
-        };
-
-        final warnings = <String>[];
-        if (cleanYear == null) {
-          final gradYearsSnap = await _optionalCatalogDocs(
-            db.collection('graduated'),
-            'graduated',
-            warnings,
-          );
-          final transYearsSnap = await _optionalCatalogDocs(
-            db.collection('transferred'),
-            'transferred',
-            warnings,
-          );
-          for (final d in gradYearsSnap) {
-            if (isValidAcademicYearId(d.id)) targetYears.add(d.id);
-          }
-          for (final d in transYearsSnap) {
-            if (isValidAcademicYearId(d.id)) targetYears.add(d.id);
-          }
-        }
-
-        final yearsList = targetYears.where(isValidAcademicYearId).toList()
-          ..sort((a, b) => b.compareTo(a));
-        if (yearsList.isEmpty) return;
-
+        final snap = await db.collection('exited_learners').get();
+        if (!mounted) return;
         final gradFetched = <ExitedLearnerRecord>[];
         final transFetched = <ExitedLearnerRecord>[];
-
-        final results = await Future.wait([
-          for (final y in yearsList) ...[
-            _optionalCatalogDocs(
-              db.collection('graduated').doc(y).collection('students'),
-              'graduated/$y/students',
-              warnings,
-            ),
-            _optionalCatalogDocs(
-              db.collection('transferred').doc(y).collection('students'),
-              'transferred/$y/students',
-              warnings,
-            ),
-          ],
-        ]);
-
-        if (!mounted) return;
-        for (var i = 0; i < yearsList.length; i++) {
-          final y = yearsList[i];
-          final gDocs = results[i * 2];
-          final tDocs = results[i * 2 + 1];
-          for (final d in gDocs) {
-            gradFetched.add(
-              ExitedLearnerRecord.fromMap(
-                d.id,
-                d.data(),
-                defaultExitType: 'graduated',
-                defaultYear: y,
-              ),
-            );
-          }
-          for (final d in tDocs) {
-            transFetched.add(
-              ExitedLearnerRecord.fromMap(
-                d.id,
-                d.data(),
-                defaultExitType: 'transferred',
-                defaultYear: y,
-              ),
-            );
+        for (final doc in snap.docs) {
+          final rec = ExitedLearnerRecord.fromMap(
+            doc.id,
+            doc.data(),
+            defaultExitType: 'graduated',
+            defaultYear: state.activeAcademicYear,
+          );
+          if (rec.isTransferred) {
+            transFetched.add(rec);
+          } else {
+            gradFetched.add(rec);
           }
         }
-
-        List<ExitedLearnerRecord> nextGrad;
-        List<ExitedLearnerRecord> nextTrans;
-        if (cleanYear == null) {
-          nextGrad = gradFetched;
-          nextTrans = transFetched;
-        } else {
-          nextGrad = [
-            ...state.graduatedLearners.where((g) => g.exitYear != cleanYear),
-            ...gradFetched,
-          ];
-          nextTrans = [
-            ...state.transferredLearners.where((t) => t.exitYear != cleanYear),
-            ...transFetched,
-          ];
-        }
-        nextGrad.sort((a, b) => b.exitedAt.compareTo(a.exitedAt));
-        nextTrans.sort((a, b) => b.exitedAt.compareTo(a.exitedAt));
-
+        gradFetched.sort((a, b) => b.exitedAt.compareTo(a.exitedAt));
+        transFetched.sort((a, b) => b.exitedAt.compareTo(a.exitedAt));
         state = state.copyWith(
-          graduatedLearners: nextGrad,
-          transferredLearners: nextTrans,
+          graduatedLearners: gradFetched,
+          transferredLearners: transFetched,
         );
       },
     );
@@ -2383,74 +2084,35 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
             ? classroomId
             : null;
-    final scope = _scopeKey('lessons', cleanClass, targetYear);
-    final allScope = _scopeKey('lessons', null, targetYear);
+    final scope = cleanClass == null
+        ? 'lessons:ALL'
+        : _scopeKey('lessons', cleanClass, targetYear);
     return _loadScope(
       scope: scope,
-      allScope: allScope,
+      allScope: 'lessons:ALL',
       forceRefresh: forceRefresh,
       loader: (db) async {
-        if (cleanClass == null) {
-          final snaps = await Future.wait([
-            db.collection('lessons_by_year').doc(targetYear).collection('entries').get(),
-            db.collection('lesson_plans').get(),
-          ]);
-          if (!mounted) return;
-          final yearPlans = snaps[0].docs.map((d) {
-            final lp = LessonPlanEntity.fromMap(d.id, d.data());
-            return lp.academicYear == null
-                ? lp.copyWith(academicYear: targetYear)
-                : lp;
-          }).toList();
-          final legacyPlans = snaps[1]
-              .docs
-              .map((d) => LessonPlanEntity.fromMap(d.id, d.data()))
-              .where((lp) => lp.effectiveAcademicYear == targetYear)
-              .toList();
-          final combined = _dedupeByKey(yearPlans, legacyPlans, (lp) => lp.id);
-          final nextPlans = _replaceYearSlice(
-            state.lessonPlans,
-            combined,
-            targetYear,
-            (lp) => lp.effectiveAcademicYear,
-            (lp) => lp.id,
-          )..sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
-          state = state.copyWith(lessonPlans: nextPlans);
-          return;
-        }
-        final snaps = await Future.wait([
-          db
-              .collection('lessons_by_year')
-              .doc(targetYear)
-              .collection('entries')
-              .where('classroomId', isEqualTo: cleanClass)
-              .get(),
-          db
-              .collection('lesson_plans')
-              .where('classroomId', isEqualTo: cleanClass)
-              .get(),
-        ]);
+        final snap = cleanClass == null
+            ? await db.collection('lesson_plans').get()
+            : await db
+                .collection('lesson_plans')
+                .where('classroomId', isEqualTo: cleanClass)
+                .get();
         if (!mounted) return;
-        final yearFetched = snaps[0].docs.map((d) {
-          final lp = LessonPlanEntity.fromMap(d.id, d.data());
-          return lp.academicYear == null
-              ? lp.copyWith(academicYear: targetYear)
-              : lp;
-        }).toList();
-        final legacyFetched = snaps[1]
-            .docs
+        final fetched = snap.docs
             .map((d) => LessonPlanEntity.fromMap(d.id, d.data()))
-            .where((lp) => lp.effectiveAcademicYear == targetYear)
             .toList();
-        final fetched = _dedupeByKey(yearFetched, legacyFetched, (lp) => lp.id);
-        final nextPlans = _replaceYearSlice(
-          state.lessonPlans,
-          fetched,
-          targetYear,
-          (lp) => lp.effectiveAcademicYear,
-          (lp) => lp.id,
-          removeFromExistingWhere: (lp) => lp.classroomId == cleanClass,
-        )..sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
+        final nextPlans = cleanClass == null
+            ? fetched
+            : _mergeById(
+                state.lessonPlans
+                    .where((lp) => lp.classroomId != cleanClass)
+                    .toList(),
+                fetched,
+                (lp) => lp.id,
+                prependFresh: true,
+              );
+        nextPlans.sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
         state = state.copyWith(lessonPlans: nextPlans);
       },
     );
@@ -2467,32 +2129,21 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
     final targetYear =
         normalizeAcademicYear(academicYear ?? state.activeAcademicYear);
-    final allScope = _scopeKey('assessments', null, targetYear);
     final explicitIds = learnerIds
         ?.where((id) => id.trim().isNotEmpty)
         .toSet()
         .toList();
     if (explicitIds != null && explicitIds.isNotEmpty) {
       final scope = explicitIds.length == 1
-          ? 'assessments:$targetYear:learner:${explicitIds.first}'
-          : 'assessments:$targetYear:learners';
+          ? 'assessments:learner:${explicitIds.first}'
+          : 'assessments:learners';
       return _loadScope(
         scope: scope,
-        allScope: allScope,
+        allScope: 'assessments:ALL',
         forceRefresh: forceRefresh,
         loader: (db) async {
           final chunks = _chunksOf10(explicitIds);
-          final yearSnaps = await Future.wait(
-            chunks.map(
-              (chunk) => db
-                  .collection('assessments_by_year')
-                  .doc(targetYear)
-                  .collection('entries')
-                  .where('learnerId', whereIn: chunk)
-                  .get(),
-            ),
-          );
-          final legacySnaps = await Future.wait(
+          final snaps = await Future.wait(
             chunks.map(
               (chunk) => db
                   .collection('assessment_entries')
@@ -2501,25 +2152,19 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             ),
           );
           if (!mounted) return;
-          final yearFetched = yearSnaps.expand((s) => s.docs).map((d) {
-            final a = AssessmentEntryEntity.fromMap(d.id, d.data());
-            return a.academicYear == null
-                ? a.copyWith(academicYear: targetYear)
-                : a;
-          }).toList();
-          final legacyFetched = legacySnaps
+          final fetched = snaps
               .expand((s) => s.docs)
               .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
-              .where((a) => a.effectiveAcademicYear == targetYear)
               .toList();
-          final fetched = _dedupeByKey(yearFetched, legacyFetched, (a) => a.id);
-          final nextAssessments = _replaceYearSlice(
-            state.assessments,
+          final idSet = explicitIds.toSet();
+          final remaining = state.assessments
+              .where((a) => !idSet.contains(a.learnerId))
+              .toList();
+          final nextAssessments = _mergeById(
+            remaining,
             fetched,
-            targetYear,
-            (a) => a.effectiveAcademicYear,
             (a) => a.id,
-            removeFromExistingWhere: (a) => explicitIds.contains(a.learnerId),
+            prependFresh: true,
           )..sort((a, b) => b.date.compareTo(a.date));
           state = state.copyWith(assessments: nextAssessments);
         },
@@ -2530,42 +2175,22 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
             ? classroomId
             : null;
-    final scope = _scopeKey('assessments', cleanClass, targetYear);
+    final scope = cleanClass == null
+        ? 'assessments:ALL'
+        : _scopeKey('assessments', cleanClass, targetYear);
     return _loadScope(
       scope: scope,
-      allScope: allScope,
+      allScope: 'assessments:ALL',
       forceRefresh: forceRefresh,
       loader: (db) async {
         if (cleanClass == null) {
-          final snaps = await Future.wait([
-            db
-                .collection('assessments_by_year')
-                .doc(targetYear)
-                .collection('entries')
-                .get(),
-            db.collection('assessment_entries').get(),
-          ]);
+          final snap = await db.collection('assessment_entries').get();
           if (!mounted) return;
-          final yearItems = snaps[0].docs.map((d) {
-            final a = AssessmentEntryEntity.fromMap(d.id, d.data());
-            return a.academicYear == null
-                ? a.copyWith(academicYear: targetYear)
-                : a;
-          }).toList();
-          final legacyItems = snaps[1]
-              .docs
+          final all = snap.docs
               .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
-              .where((a) => a.effectiveAcademicYear == targetYear)
-              .toList();
-          final combined = _dedupeByKey(yearItems, legacyItems, (a) => a.id);
-          final nextAssessments = _replaceYearSlice(
-            state.assessments,
-            combined,
-            targetYear,
-            (a) => a.effectiveAcademicYear,
-            (a) => a.id,
-          )..sort((a, b) => b.date.compareTo(a.date));
-          state = state.copyWith(assessments: nextAssessments);
+              .toList()
+            ..sort((a, b) => b.date.compareTo(a.date));
+          state = state.copyWith(assessments: all);
           return;
         }
 
@@ -2580,17 +2205,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
         if (classLearnerIds.length <= 30) {
           final chunks = _chunksOf10(classLearnerIds);
-          final yearSnaps = await Future.wait(
-            chunks.map(
-              (chunk) => db
-                  .collection('assessments_by_year')
-                  .doc(targetYear)
-                  .collection('entries')
-                  .where('learnerId', whereIn: chunk)
-                  .get(),
-            ),
-          );
-          final legacySnaps = await Future.wait(
+          final snaps = await Future.wait(
             chunks.map(
               (chunk) => db
                   .collection('assessment_entries')
@@ -2600,62 +2215,33 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           );
           if (!mounted) return;
           final idSet = classLearnerIds.toSet();
-          final yearFetched = yearSnaps.expand((s) => s.docs).map((d) {
-            final a = AssessmentEntryEntity.fromMap(d.id, d.data());
-            return a.academicYear == null
-                ? a.copyWith(academicYear: targetYear)
-                : a;
-          }).toList();
-          final legacyFetched = legacySnaps
+          final fetched = snaps
               .expand((s) => s.docs)
               .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
-              .where((a) => a.effectiveAcademicYear == targetYear)
               .toList();
-          final fetched = _dedupeByKey(yearFetched, legacyFetched, (a) => a.id);
-          final nextAssessments = _replaceYearSlice(
-            state.assessments,
+          final remaining = state.assessments
+              .where((a) => !idSet.contains(a.learnerId))
+              .toList();
+          final nextAssessments = _mergeById(
+            remaining,
             fetched,
-            targetYear,
-            (a) => a.effectiveAcademicYear,
             (a) => a.id,
-            removeFromExistingWhere: (a) => idSet.contains(a.learnerId),
+            prependFresh: true,
           )..sort((a, b) => b.date.compareTo(a.date));
           state = state.copyWith(assessments: nextAssessments);
         } else {
-          final snaps = await Future.wait([
-            db
-                .collection('assessments_by_year')
-                .doc(targetYear)
-                .collection('entries')
-                .get(),
-            db.collection('assessment_entries').get(),
-          ]);
+          final snap = await db.collection('assessment_entries').get();
           if (!mounted) return;
-          final yearItems = snaps[0].docs.map((d) {
-            final a = AssessmentEntryEntity.fromMap(d.id, d.data());
-            return a.academicYear == null
-                ? a.copyWith(academicYear: targetYear)
-                : a;
-          }).toList();
-          final legacyItems = snaps[1]
-              .docs
+          final all = snap.docs
               .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
-              .where((a) => a.effectiveAcademicYear == targetYear)
-              .toList();
-          final combined = _dedupeByKey(yearItems, legacyItems, (a) => a.id);
-          final nextAssessments = _replaceYearSlice(
-            state.assessments,
-            combined,
-            targetYear,
-            (a) => a.effectiveAcademicYear,
-            (a) => a.id,
-          )..sort((a, b) => b.date.compareTo(a.date));
+              .toList()
+            ..sort((a, b) => b.date.compareTo(a.date));
           state = state.copyWith(
-            assessments: nextAssessments,
-            loadedScopes: {...state.loadedScopes, allScope},
+            assessments: all,
+            loadedScopes: {...state.loadedScopes, 'assessments:ALL'},
             lastSyncByScope: {
               ...state.lastSyncByScope,
-              allScope: DateTime.now(),
+              'assessments:ALL': DateTime.now(),
             },
           );
         }
@@ -2674,77 +2260,34 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
             ? classroomId
             : null;
-    final scope = _scopeKey('timetable', cleanClass, targetYear);
-    final allScope = _scopeKey('timetable', null, targetYear);
+    final scope = cleanClass == null
+        ? 'timetable:ALL'
+        : _scopeKey('timetable', cleanClass, targetYear);
     return _loadScope(
       scope: scope,
-      allScope: allScope,
+      allScope: 'timetable:ALL',
       forceRefresh: forceRefresh,
       loader: (db) async {
-        if (cleanClass == null) {
-          final snaps = await Future.wait([
-            db
-                .collection('timetable_by_year')
-                .doc(targetYear)
-                .collection('entries')
-                .get(),
-            db.collection('timetable_slots').get(),
-          ]);
-          if (!mounted) return;
-          final yearSlots = snaps[0].docs.map((d) {
-            final s = TimetableSlotEntity.fromMap(d.id, d.data());
-            return s.academicYear == null ? s.copyWith(academicYear: targetYear) : s;
-          }).toList();
-          final legacySlots = snaps[1]
-              .docs
-              .map((d) => TimetableSlotEntity.fromMap(d.id, d.data()))
-              .where((s) => s.effectiveAcademicYear == targetYear)
-              .toList();
-          final combined = _dedupeByKey(yearSlots, legacySlots, (s) => s.id);
-          state = state.copyWith(
-            timetableSlots: _replaceYearSlice(
-              state.timetableSlots,
-              combined,
-              targetYear,
-              (s) => s.effectiveAcademicYear,
-              (s) => s.id,
-            ),
-          );
-          return;
-        }
-        final snaps = await Future.wait([
-          db
-              .collection('timetable_by_year')
-              .doc(targetYear)
-              .collection('entries')
-              .where('classroomId', isEqualTo: cleanClass)
-              .get(),
-          db
-              .collection('timetable_slots')
-              .where('classroomId', isEqualTo: cleanClass)
-              .get(),
-        ]);
+        final snap = cleanClass == null
+            ? await db.collection('timetable_slots').get()
+            : await db
+                .collection('timetable_slots')
+                .where('classroomId', isEqualTo: cleanClass)
+                .get();
         if (!mounted) return;
-        final yearFetched = snaps[0].docs.map((d) {
-          final s = TimetableSlotEntity.fromMap(d.id, d.data());
-          return s.academicYear == null ? s.copyWith(academicYear: targetYear) : s;
-        }).toList();
-        final legacyFetched = snaps[1]
-            .docs
+        final fetched = snap.docs
             .map((d) => TimetableSlotEntity.fromMap(d.id, d.data()))
-            .where((s) => s.effectiveAcademicYear == targetYear)
             .toList();
-        final fetched = _dedupeByKey(yearFetched, legacyFetched, (s) => s.id);
-        state = state.copyWith(
-          timetableSlots: _replaceYearSlice(
-            state.timetableSlots,
-            fetched,
-            targetYear,
-            (s) => s.effectiveAcademicYear,
-            (s) => s.id,
-            removeFromExistingWhere: (s) => s.classroomId == cleanClass,
-          ),
-        );
+        final nextSlots = cleanClass == null
+            ? fetched
+            : _mergeById(
+                state.timetableSlots
+                    .where((s) => s.classroomId != cleanClass)
+                    .toList(),
+                fetched,
+                (s) => s.id,
+              );
+        state = state.copyWith(timetableSlots: nextSlots);
       },
     );
   }
@@ -2763,53 +2306,28 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
             ? classroomId
             : null;
-    final scope = _scopeKey('diary', cleanClass, targetYear);
-    final allScope = _scopeKey('diary', null, targetYear);
+    final scope = cleanClass == null
+        ? 'diary:ALL'
+        : _scopeKey('diary', cleanClass, targetYear);
     return _loadScope(
       scope: scope,
-      allScope: allScope,
+      allScope: 'diary:ALL',
       forceRefresh: forceRefresh,
       loader: (db) async {
         if (cleanClass == null) {
-          final snaps = await Future.wait([
-            _applyHistoryCutoff(
-              db.collection('diary_by_year').doc(targetYear).collection('entries'),
-            ).get(),
-            _historyQuery(db, 'diary_entries').get(),
-          ]);
+          final snap = await _historyQuery(db, 'diary_entries').get();
           if (!mounted) return;
-          final yearEntries = snaps[0].docs.map((d) {
-            final e = DiaryEntryEntity.fromMap(d.id, d.data());
-            return e.academicYear == null ? e.copyWith(academicYear: targetYear) : e;
-          }).toList();
-          final legacyEntries = snaps[1]
-              .docs
+          final entries = snap.docs
               .map((d) => DiaryEntryEntity.fromMap(d.id, d.data()))
-              .where((e) => e.effectiveAcademicYear == targetYear)
-              .toList();
-          final combined = _dedupeByKey(yearEntries, legacyEntries, (e) => e.id);
-          final nextEntries = _replaceYearSlice(
-            state.diaryEntries,
-            combined,
-            targetYear,
-            (e) => e.effectiveAcademicYear,
-            (e) => e.id,
-          )..sort((a, b) => b.date.compareTo(a.date));
-          state = state.copyWith(diaryEntries: nextEntries);
+              .toList()
+            ..sort((a, b) => b.date.compareTo(a.date));
+          state = state.copyWith(diaryEntries: entries);
           return;
         }
-        final snaps = await Future.wait([
-          db
-              .collection('diary_by_year')
-              .doc(targetYear)
-              .collection('entries')
-              .where('classroomId', isEqualTo: cleanClass)
-              .get(),
-          db
-              .collection('diary_entries')
-              .where('classroomId', isEqualTo: cleanClass)
-              .get(),
-        ]);
+        final snap = await db
+            .collection('diary_entries')
+            .where('classroomId', isEqualTo: cleanClass)
+            .get();
         if (!mounted) return;
         final cutoff = _historyDays > 0
             ? DateTime.now()
@@ -2817,25 +2335,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
                 .toIso8601String()
                 .substring(0, 10)
             : null;
-        final yearFetched = snaps[0].docs.map((d) {
-          final e = DiaryEntryEntity.fromMap(d.id, d.data());
-          return e.academicYear == null ? e.copyWith(academicYear: targetYear) : e;
-        }).where((e) => cutoff == null || e.date.compareTo(cutoff) >= 0).toList();
-        final legacyFetched = snaps[1]
-            .docs
+        final fetched = snap.docs
             .map((d) => DiaryEntryEntity.fromMap(d.id, d.data()))
-            .where((e) =>
-                e.effectiveAcademicYear == targetYear &&
-                (cutoff == null || e.date.compareTo(cutoff) >= 0))
+            .where((e) => cutoff == null || e.date.compareTo(cutoff) >= 0)
             .toList();
-        final fetched = _dedupeByKey(yearFetched, legacyFetched, (e) => e.id);
-        final nextEntries = _replaceYearSlice(
-          state.diaryEntries,
+        final remaining = state.diaryEntries
+            .where((e) => e.classroomId != cleanClass)
+            .toList();
+        final nextEntries = _mergeById(
+          remaining,
           fetched,
-          targetYear,
-          (e) => e.effectiveAcademicYear,
           (e) => e.id,
-          removeFromExistingWhere: (e) => e.classroomId == cleanClass,
+          prependFresh: true,
         )..sort((a, b) => b.date.compareTo(a.date));
         state = state.copyWith(diaryEntries: nextEntries);
       },
@@ -2856,60 +2367,28 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
             ? classroomId
             : null;
-    final scope = _scopeKey('attendance', cleanClass, targetYear);
-    final allScope = _scopeKey('attendance', null, targetYear);
+    final scope = cleanClass == null
+        ? 'attendance:ALL'
+        : _scopeKey('attendance', cleanClass, targetYear);
     return _loadScope(
       scope: scope,
-      allScope: allScope,
+      allScope: 'attendance:ALL',
       forceRefresh: forceRefresh,
       loader: (db) async {
         if (cleanClass == null) {
-          final snaps = await Future.wait([
-            _applyHistoryCutoff(
-              db
-                  .collection('attendance_by_year')
-                  .doc(targetYear)
-                  .collection('entries'),
-            ).get(),
-            _historyQuery(db, 'attendance_records').get(),
-          ]);
+          final snap = await _historyQuery(db, 'attendance_records').get();
           if (!mounted) return;
-          final yearItems = snaps[0].docs.map((d) {
-            final r = AttendanceRecordEntity.fromMap(d.id, d.data());
-            return r.academicYear == null ? r.copyWith(academicYear: targetYear) : r;
-          }).toList();
-          final legacyItems = snaps[1]
-              .docs
+          final records = snap.docs
               .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
-              .where((r) => r.effectiveAcademicYear == targetYear)
-              .toList();
-          final combined = _dedupeByKey(
-            yearItems,
-            legacyItems,
-            (r) => '${r.learnerId}_${r.date}',
-          );
-          final nextRecords = _replaceYearSlice(
-            state.attendanceRecords,
-            combined,
-            targetYear,
-            (r) => r.effectiveAcademicYear,
-            (r) => '${r.learnerId}_${r.date}',
-          )..sort((a, b) => b.date.compareTo(a.date));
-          state = state.copyWith(attendanceRecords: nextRecords);
+              .toList()
+            ..sort((a, b) => b.date.compareTo(a.date));
+          state = state.copyWith(attendanceRecords: records);
           return;
         }
-        final snaps = await Future.wait([
-          db
-              .collection('attendance_by_year')
-              .doc(targetYear)
-              .collection('entries')
-              .where('classroomId', isEqualTo: cleanClass)
-              .get(),
-          db
-              .collection('attendance_records')
-              .where('classroomId', isEqualTo: cleanClass)
-              .get(),
-        ]);
+        final snap = await db
+            .collection('attendance_records')
+            .where('classroomId', isEqualTo: cleanClass)
+            .get();
         if (!mounted) return;
         final cutoff = _historyDays > 0
             ? DateTime.now()
@@ -2917,29 +2396,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
                 .toIso8601String()
                 .substring(0, 10)
             : null;
-        final yearFetched = snaps[0].docs.map((d) {
-          final r = AttendanceRecordEntity.fromMap(d.id, d.data());
-          return r.academicYear == null ? r.copyWith(academicYear: targetYear) : r;
-        }).where((e) => cutoff == null || e.date.compareTo(cutoff) >= 0).toList();
-        final legacyFetched = snaps[1]
-            .docs
+        final fetched = snap.docs
             .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
-            .where((e) =>
-                e.effectiveAcademicYear == targetYear &&
-                (cutoff == null || e.date.compareTo(cutoff) >= 0))
+            .where((e) => cutoff == null || e.date.compareTo(cutoff) >= 0)
             .toList();
-        final fetched = _dedupeByKey(
-          yearFetched,
-          legacyFetched,
-          (r) => '${r.learnerId}_${r.date}',
-        );
-        final nextRecords = _replaceYearSlice(
-          state.attendanceRecords,
+        final remaining = state.attendanceRecords
+            .where((e) => e.classroomId != cleanClass)
+            .toList();
+        final nextRecords = _mergeById(
+          remaining,
           fetched,
-          targetYear,
-          (r) => r.effectiveAcademicYear,
           (r) => '${r.learnerId}_${r.date}',
-          removeFromExistingWhere: (e) => e.classroomId == cleanClass,
+          prependFresh: true,
         )..sort((a, b) => b.date.compareTo(a.date));
         state = state.copyWith(attendanceRecords: nextRecords);
       },
@@ -2948,6 +2416,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
   Future<void> ensureAuditLogsLoaded({
     String? academicYear,
+    AuditCategory? category,
     bool forceRefresh = false,
   }) {
     if (_currentUser?.role == PortalRole.parent) {
@@ -2955,43 +2424,57 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
     final targetYear =
         normalizeAcademicYear(academicYear ?? state.activeAcademicYear);
+    final allScope = 'audit_logs:$targetYear:ALL';
+    final scope = category == null
+        ? allScope
+        : 'audit_logs:$targetYear:${category.collectionName}';
     return _loadScope(
-      scope: 'audit_logs:$targetYear',
+      scope: scope,
+      allScope: allScope,
       forceRefresh: forceRefresh,
       loader: (db) async {
-        final snaps = await Future.wait([
-          db
-              .collection('audits')
-              .doc(targetYear)
-              .collection('entries')
-              .orderBy('timestamp', descending: true)
-              .limit(200)
-              .get(),
-          db
-              .collection('audit_logs')
-              .orderBy('timestamp', descending: true)
-              .limit(120)
-              .get(),
+        final targetCategories =
+            category == null ? AuditCategory.values : [category];
+        final perBucketLimit = category == null ? 60 : 200;
+        final bucketSnaps = await Future.wait([
+          for (final cat in targetCategories)
+            _optionalCatalogDocs(
+              db
+                  .collection('audits')
+                  .doc(targetYear)
+                  .collection(cat.collectionName)
+                  .orderBy('timestamp', descending: true)
+                  .limit(perBucketLimit),
+              'audits/$targetYear/${cat.collectionName}',
+              <String>[],
+            ),
         ]);
         if (!mounted) return;
-        final yearLogs = snaps[0].docs.map((d) {
-          final log = AuditLogEntry.fromMap(d.id, d.data());
-          return log.academicYear == null
-              ? log.copyWith(academicYear: targetYear)
-              : log;
-        }).toList();
-        final legacyLogs = snaps[1]
-            .docs
-            .map((d) => AuditLogEntry.fromMap(d.id, d.data()))
-            .where((log) => log.effectiveAcademicYear == targetYear)
-            .toList();
-        final combined = _dedupeByKey(yearLogs, legacyLogs, (l) => l.id);
+        final fetchedLogs = <AuditLogEntry>[];
+        for (var i = 0; i < targetCategories.length; i++) {
+          final cat = targetCategories[i];
+          for (final d in bucketSnaps[i]) {
+            final log = AuditLogEntry.fromMap(
+              d.id,
+              d.data(),
+              defaultCategory: cat.collectionName,
+            );
+            fetchedLogs.add(
+              log.academicYear == null
+                  ? log.copyWith(academicYear: targetYear)
+                  : log,
+            );
+          }
+        }
         final nextLogs = _replaceYearSlice(
           state.auditLogs,
-          combined,
+          fetchedLogs,
           targetYear,
           (l) => l.effectiveAcademicYear,
           (l) => l.id,
+          removeFromExistingWhere: category == null
+              ? null
+              : (l) => l.resolvedCategory == category,
         )..sort((a, b) => b.timestamp.compareTo(a.timestamp));
         state = state.copyWith(auditLogs: nextLogs);
       },
@@ -3095,7 +2578,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final targetYear = normalizeAcademicYear(academicYear);
     if (_currentUser?.role == PortalRole.parent) {
       return Future.wait([
-        ensureSchemesLoaded(academicYear: targetYear, forceRefresh: forceRefresh),
+        ensureSchemesLoaded(forceRefresh: forceRefresh),
         ensureTimetableLoaded(academicYear: targetYear, forceRefresh: forceRefresh),
         ensureEventsForYearLoaded(
           academicYear: targetYear,
@@ -3112,10 +2595,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             academicYear: targetYear,
             forceRefresh: forceRefresh,
           ),
-          ensureSchemesLoaded(
-            academicYear: targetYear,
-            forceRefresh: forceRefresh,
-          ),
+          ensureSchemesLoaded(forceRefresh: forceRefresh),
           ensureLessonPlansLoaded(
             academicYear: targetYear,
             forceRefresh: forceRefresh,
@@ -3241,7 +2721,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     if (_currentUser?.role == PortalRole.parent) {
       return Future.wait([
         ensureCatalogLoaded(forceRefresh: forceRefresh),
-        ensureSchemesLoaded(academicYear: targetYear, forceRefresh: forceRefresh),
+        ensureSchemesLoaded(forceRefresh: forceRefresh),
         ensureTimetableLoaded(academicYear: targetYear, forceRefresh: forceRefresh),
         ensureEventsForYearLoaded(
           academicYear: targetYear,
@@ -3287,9 +2767,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
 
     final ops = <({DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data, bool merge})>[];
-    final touchedYearRoots = <String, Set<String>>{};
+    final touchedAuditYears = <String>{};
 
-    void pushCatalog<T>(
+    void pushCollection<T>(
       String col,
       Iterable<T> items,
       String Function(T) idOf,
@@ -3304,60 +2784,49 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       }
     }
 
-    void pushByYear<T>(
-      String rootCol,
-      String subCol,
-      Iterable<T> items,
-      String Function(T) yearOf,
-      String Function(T) idOf,
-      Map<String, dynamic> Function(T) mapOf,
-    ) {
-      for (final item in items) {
-        final yr = yearOf(item);
-        touchedYearRoots.putIfAbsent(rootCol, () => {}).add(yr);
-        ops.add((
-          ref: _db.collection(rootCol).doc(yr).collection(subCol).doc(idOf(item)),
-          data: mapOf(item),
-          merge: false,
-        ));
-      }
-    }
-
-    pushCatalog('academic_years', seed.academicYears, (x) => x.year, (x) => x.toMap());
-    pushCatalog('subjects', seed.subjects, (x) => x.id, (x) => x.toMap());
-    pushCatalog('classrooms', seed.classrooms, (x) => x.id, (x) => x.toMap());
-    pushCatalog('locations', seed.locations, (x) => x.id, (x) => x.toMap());
-    pushCatalog('teachers', seed.teachers, (x) => x.id, (x) => x.toMap());
-    pushCatalog('learners', seed.learners, (x) => x.id, (x) => x.toMap());
-    pushCatalog('component_schemas', seed.dynamicFields, (x) => x.id, (x) => x.toMap());
-    pushCatalog('page_widgets', seed.pageWidgets, (x) => x.id.key, (x) => x.toMap());
-    pushCatalog('schedule_days', seed.scheduleDays, (x) => x.id, (x) => x.toMap());
-
-    pushByYear('schemes_by_year', 'strands', seed.strands, (x) => x.effectiveAcademicYear, (x) => x.id, (x) => x.toMap());
-    pushByYear('schemes_by_year', 'substrands', seed.substrands, (x) => x.effectiveAcademicYear, (x) => x.id, (x) => x.toMap());
-    pushByYear('diary_by_year', 'entries', seed.diaryEntries, (x) => x.effectiveAcademicYear, (x) => x.id, (x) => x.toMap());
-    pushByYear('assessments_by_year', 'entries', seed.assessments, (x) => x.effectiveAcademicYear, (x) => x.id, (x) => x.toMap());
-    pushByYear('lessons_by_year', 'entries', seed.lessonPlans, (x) => x.effectiveAcademicYear, (x) => x.id, (x) => x.toMap());
-    pushByYear('timetable_by_year', 'entries', seed.timetableSlots, (x) => x.effectiveAcademicYear, (x) => x.id, (x) => x.toMap());
-    pushByYear(
-      'attendance_by_year',
-      'entries',
+    pushCollection('academic_years', seed.academicYears, (x) => x.year, (x) => x.toMap());
+    pushCollection('subjects', seed.subjects, (x) => x.id, (x) => x.toMap());
+    pushCollection('classrooms', seed.classrooms, (x) => x.id, (x) => x.toMap());
+    pushCollection('locations', seed.locations, (x) => x.id, (x) => x.toMap());
+    pushCollection('teachers', seed.teachers, (x) => x.id, (x) => x.toMap());
+    pushCollection('learners', seed.learners, (x) => x.id, (x) => x.toMap());
+    pushCollection('component_schemas', seed.dynamicFields, (x) => x.id, (x) => x.toMap());
+    pushCollection('page_widgets', seed.pageWidgets, (x) => x.id.key, (x) => x.toMap());
+    pushCollection('schedule_days', seed.scheduleDays, (x) => x.id, (x) => x.toMap());
+    pushCollection('schemes_of_work', seed.strands, (x) => x.id, (x) => x.toMap());
+    pushCollection('diary_entries', seed.diaryEntries, (x) => x.id, (x) => x.toMap());
+    pushCollection('assessment_entries', seed.assessments, (x) => x.id, (x) => x.toMap());
+    pushCollection('lesson_plans', seed.lessonPlans, (x) => x.id, (x) => x.toMap());
+    pushCollection('timetable_slots', seed.timetableSlots, (x) => x.id, (x) => x.toMap());
+    pushCollection(
+      'attendance_records',
       seed.attendanceRecords,
-      (x) => x.effectiveAcademicYear,
       (x) => '${x.learnerId}_${x.date}',
       (x) => x.toMap(),
     );
-    pushByYear('events_by_year', 'entries', seed.schoolEvents, (x) => x.effectiveAcademicYear, (x) => x.id, (x) => x.toMap());
-    pushByYear('audits', 'entries', seed.auditLogs, (x) => x.effectiveAcademicYear, (x) => x.id, (x) => x.toMap());
+    pushCollection('school_events', seed.schoolEvents, (x) => x.id, (x) => x.toMap());
 
-    for (final root in touchedYearRoots.entries) {
-      for (final yr in root.value) {
-        ops.add((
-          ref: _db.collection(root.key).doc(yr),
-          data: _yearDocPayload(yr),
-          merge: true,
-        ));
-      }
+    for (final log in seed.auditLogs) {
+      final yr = log.effectiveAcademicYear;
+      final cat = log.resolvedCategory;
+      touchedAuditYears.add(yr);
+      ops.add((
+        ref: _db
+            .collection('audits')
+            .doc(yr)
+            .collection(cat.collectionName)
+            .doc(log.id),
+        data: log.toMap(),
+        merge: false,
+      ));
+    }
+
+    for (final yr in touchedAuditYears) {
+      ops.add((
+        ref: _db.collection('audits').doc(yr),
+        data: _yearDocPayload(yr),
+        merge: true,
+      ));
     }
 
     await _writeFirestore((db) async {
@@ -3382,15 +2851,16 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final allScopes = {
       'catalog',
       'learners:ALL',
+      'schemes:ALL',
+      'events:ALL',
+      'exited_learners:ALL',
+      'lessons:ALL',
+      'assessments:ALL',
+      'timetable:ALL',
+      'diary:ALL',
+      'attendance:ALL',
       for (final y in seededYears) ...[
-        'schemes:$y:ALL',
-        'lessons:$y:ALL',
-        'assessments:$y:ALL',
-        'timetable:$y:ALL',
-        'diary:$y:ALL',
-        'attendance:$y:ALL',
-        'events:$y',
-        'audit_logs:$y',
+        'audit_logs:$y:ALL',
         'workspace:$y:ALL',
       ],
     };
@@ -3437,7 +2907,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       academicYear: targetYear,
       gradeLevel: resolvedGrade,
     );
-    final oldYear = existingEvent?.effectiveAcademicYear;
     final exists = existingEvent != null;
     final nextList = exists
         ? state.schoolEvents
@@ -3446,28 +2915,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         : [...state.schoolEvents, normalizedEvent];
     nextList.sort((a, b) => a.date.compareTo(b.date));
     state = state.copyWith(schoolEvents: nextList);
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      _touchYearDoc(batch, db, 'events_by_year', targetYear);
-      batch.set(
-        db
-            .collection('events_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc(normalizedEvent.id),
-        normalizedEvent.toMap(),
-      );
-      if (oldYear != null && oldYear != targetYear) {
-        batch.delete(
-          db
-              .collection('events_by_year')
-              .doc(oldYear)
-              .collection('entries')
-              .doc(normalizedEvent.id),
-        );
-      }
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) => db
+          .collection('school_events')
+          .doc(normalizedEvent.id)
+          .set(normalizedEvent.toMap()),
+    );
     await _recordAudit(
       action: exists ? 'updated' : 'created',
       entityType: 'school_event',
@@ -3497,18 +2950,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     state = state.copyWith(
       schoolEvents: state.schoolEvents.where((e) => e.id != eventId).toList(),
     );
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.delete(
-        db
-            .collection('events_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc(eventId),
-      );
-      batch.delete(db.collection('school_events').doc(eventId));
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) => db.collection('school_events').doc(eventId).delete(),
+    );
     await _recordAudit(
       action: 'deleted',
       entityType: 'school_event',
@@ -3549,24 +2993,17 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           .map((e) => e.id == entryId ? updatedEntry : e)
           .toList(),
     );
-    await _writeFirestore((db) async {
+    await _writeFirestore((db) {
       final payload = {
         'parentAcknowledged': updatedEntry.parentAcknowledged,
         'parentComment': updatedEntry.parentComment,
         'acknowledgedAt': updatedEntry.acknowledgedAt,
         'updatedAt': _nowIso(),
       };
-      final yearDoc = db
-          .collection('diary_by_year')
-          .doc(targetYear)
-          .collection('entries')
-          .doc(entryId);
-      final snap = await yearDoc.get();
-      if (snap.exists) {
-        await yearDoc.update(payload);
-      } else {
-        await db.collection('diary_entries').doc(entryId).update(payload);
-      }
+      return db
+          .collection('diary_entries')
+          .doc(entryId)
+          .set(payload, SetOptions(merge: true));
     });
     final learner = state.findAnyLearnerById(updatedEntry.learnerId);
     final commentSuffix =
@@ -3599,27 +3036,16 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
     state = state.copyWith(diaryEntries: [enriched, ...state.diaryEntries]);
     await _writeFirestore(
-      (db) {
-        final batch = db.batch();
-        _touchYearDoc(batch, db, 'diary_by_year', targetYear);
-        batch.set(
-          db
-              .collection('diary_by_year')
-              .doc(targetYear)
-              .collection('entries')
-              .doc(enriched.id),
-          enriched.toMap(),
-        );
-        return batch.commit();
-      },
+      (db) => db
+          .collection('diary_entries')
+          .doc(enriched.id)
+          .set(enriched.toMap()),
       offlineFallbackOps: () => [
         OfflineWriteOp(
-          id: 'diary_${targetYear}_${enriched.id}',
-          collectionPath: 'diary_by_year/$targetYear/entries',
+          id: 'diary_${enriched.id}',
+          collectionPath: 'diary_entries',
           docId: enriched.id,
           payload: enriched.toMap(),
-          yearRootCollection: 'diary_by_year',
-          yearId: targetYear,
           label: 'Diary ${enriched.date}',
           queuedAt: _nowIso(),
         ),
@@ -3650,18 +3076,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     state = state.copyWith(
       diaryEntries: state.diaryEntries.where((e) => e.id != entryId).toList(),
     );
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.delete(
-        db
-            .collection('diary_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc(entryId),
-      );
-      batch.delete(db.collection('diary_entries').doc(entryId));
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) => db.collection('diary_entries').doc(entryId).delete(),
+    );
     if (target != null) {
       final learner = state.findAnyLearnerById(target.learnerId);
       await _recordAudit(
@@ -3737,14 +3154,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     state = state.copyWith(diaryEntries: [...generated, ...state.diaryEntries]);
     await _writeFirestore((db) {
       final batch = db.batch();
-      _touchYearDoc(batch, db, 'diary_by_year', targetYear);
       for (final entry in generated) {
         batch.set(
-          db
-              .collection('diary_by_year')
-              .doc(targetYear)
-              .collection('entries')
-              .doc(entry.id),
+          db.collection('diary_entries').doc(entry.id),
           entry.toMap(),
         );
       }
@@ -3766,20 +3178,30 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   }
 
   Future<UniqueConflict?> addSchemeStrand(SchemeStrandEntity strand) async {
-    final targetYear = _resolveYear(explicitYear: strand.academicYear);
     final rawGrade = (strand.gradeLevel ?? '').trim().isNotEmpty
         ? normalizeGradeLevel(strand.gradeLevel!)
         : _gradeForClassroom(strand.classroomId);
     final resolvedGrade =
         (rawGrade != null && rawGrade.isNotEmpty) ? rawGrade : null;
+    if (strand.substrands.length > 50) {
+      throw StateError('A scheme strand can hold at most 50 embedded substrands.');
+    }
+    final syncedSubs = strand.substrands
+        .map(
+          (sub) => sub.copyWith(
+            strandId: strand.id,
+            subjectId: strand.subjectId,
+            gradeLevel: resolvedGrade ?? sub.gradeLevel,
+          ),
+        )
+        .toList();
     final enriched = strand.copyWith(
       classroomId: resolvedGrade != null ? '' : strand.classroomId,
-      academicYear: targetYear,
       gradeLevel: resolvedGrade,
+      substrands: syncedSubs,
     );
     final localConflict = UniquenessRegistry.checkSchemeStrand(
       state,
-      academicYear: targetYear,
       classroomId: enriched.classroomId,
       subjectId: enriched.subjectId,
       code: enriched.code,
@@ -3789,24 +3211,16 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     if (localConflict != null) {
       return localConflict;
     }
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.set(
-        db.collection('schemes_by_year').doc(targetYear),
-        _yearDocPayload(targetYear),
-        SetOptions(merge: true),
-      );
-      batch.set(
-        db
-            .collection('schemes_by_year')
-            .doc(targetYear)
-            .collection('strands')
-            .doc(enriched.id),
-        enriched.toMap(),
-      );
-      return batch.commit();
-    });
-    state = state.copyWith(strands: [...state.strands, enriched]);
+    await _writeFirestore(
+      (db) => db
+          .collection('schemes_of_work')
+          .doc(enriched.id)
+          .set(enriched.toMap()),
+    );
+    final nextStrands = [...state.strands, enriched];
+    final nextSubs = [for (final s in nextStrands) ...s.substrands];
+    state = state.copyWith(strands: nextStrands, substrands: nextSubs);
+    _refCache.saveFromState(state);
     await _recordAudit(
       action: 'created',
       entityType: 'scheme_strand',
@@ -3814,7 +3228,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       targetLabel: '${enriched.code}: ${enriched.title}',
       detail:
           'Registered grade-shared scheme strand under ${resolvedGrade ?? 'School'} (${enriched.term})',
-      academicYear: targetYear,
       gradeLevel: resolvedGrade,
       teacherId: enriched.createdByTeacherId,
     );
@@ -3824,25 +3237,40 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   Future<UniqueConflict?> updateSchemeStrand(SchemeStrandEntity updated) async {
     final existing =
         state.strands.where((s) => s.id == updated.id).firstOrNull;
-    final oldYear = existing?.effectiveAcademicYear ??
-        _resolveYear(explicitYear: updated.academicYear);
-    final targetYear = _resolveYear(
-      explicitYear: updated.academicYear ?? oldYear,
-    );
     final rawGrade = (updated.gradeLevel ?? '').trim().isNotEmpty
         ? normalizeGradeLevel(updated.gradeLevel!)
         : (_gradeForClassroom(updated.classroomId) ??
             existing?.resolvedGradeLevel(state.classrooms));
     final resolvedGrade =
         (rawGrade != null && rawGrade.isNotEmpty) ? rawGrade : null;
+
+    final baseSubs = updated.substrands.isNotEmpty
+        ? updated.substrands
+        : (existing != null && existing.substrands.isNotEmpty
+            ? existing.substrands
+            : state.substrands
+                .where((sub) => sub.strandId == updated.id)
+                .toList());
+    if (baseSubs.length > 50) {
+      throw StateError('A scheme strand can hold at most 50 embedded substrands.');
+    }
+    final syncedSubs = baseSubs
+        .map(
+          (sub) => sub.copyWith(
+            strandId: updated.id,
+            subjectId: updated.subjectId,
+            gradeLevel: resolvedGrade,
+          ),
+        )
+        .toList();
+
     final enriched = updated.copyWith(
       classroomId: resolvedGrade != null ? '' : updated.classroomId,
-      academicYear: targetYear,
       gradeLevel: resolvedGrade,
+      substrands: syncedSubs,
     );
     final localConflict = UniquenessRegistry.checkSchemeStrand(
       state,
-      academicYear: targetYear,
       classroomId: enriched.classroomId,
       subjectId: enriched.subjectId,
       code: enriched.code,
@@ -3852,69 +3280,21 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     if (localConflict != null) {
       return localConflict;
     }
-    final childSubs = state.substrands
-        .where((sub) => sub.strandId == enriched.id)
-        .map((sub) => sub.copyWith(
-              academicYear: targetYear,
-              gradeLevel: resolvedGrade,
-            ))
-        .toList();
 
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.set(
-        db.collection('schemes_by_year').doc(targetYear),
-        _yearDocPayload(targetYear),
-        SetOptions(merge: true),
-      );
-      batch.set(
-        db
-            .collection('schemes_by_year')
-            .doc(targetYear)
-            .collection('strands')
-            .doc(enriched.id),
-        enriched.toMap(),
-      );
-      for (final sub in childSubs) {
-        batch.set(
-          db
-              .collection('schemes_by_year')
-              .doc(targetYear)
-              .collection('substrands')
-              .doc(sub.id),
-          sub.toMap(),
-        );
-        if (oldYear != targetYear) {
-          batch.delete(
-            db
-                .collection('schemes_by_year')
-                .doc(oldYear)
-                .collection('substrands')
-                .doc(sub.id),
-          );
-        }
-      }
-      if (oldYear != targetYear) {
-        batch.delete(
-          db
-              .collection('schemes_by_year')
-              .doc(oldYear)
-              .collection('strands')
-              .doc(enriched.id),
-        );
-      }
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) => db
+          .collection('schemes_of_work')
+          .doc(enriched.id)
+          .set(enriched.toMap()),
+    );
 
     final nextStrands = existing != null
         ? state.strands.map((s) => s.id == enriched.id ? enriched : s).toList()
         : [...state.strands, enriched];
-    final childById = {for (final sub in childSubs) sub.id: sub};
-    final nextSubs = state.substrands
-        .map((sub) => childById[sub.id] ?? sub)
-        .toList();
+    final nextSubs = [for (final s in nextStrands) ...s.substrands];
 
     state = state.copyWith(strands: nextStrands, substrands: nextSubs);
+    _refCache.saveFromState(state);
     await _recordAudit(
       action: 'updated',
       entityType: 'scheme_strand',
@@ -3922,62 +3302,38 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       targetLabel: '${enriched.code}: ${enriched.title}',
       detail:
           'Updated grade-shared scheme strand for ${resolvedGrade ?? 'School'} (${enriched.term})',
-      academicYear: targetYear,
       gradeLevel: resolvedGrade,
       teacherId: enriched.createdByTeacherId,
     );
     return null;
   }
 
-  Future<void> deleteSchemeStrand(
-    String strandId, {
-    String? academicYear,
-  }) async {
+  Future<void> deleteSchemeStrand(String strandId) async {
     final target = state.strands.where((s) => s.id == strandId).firstOrNull;
-    final targetYear = normalizeAcademicYear(
-      academicYear ?? target?.effectiveAcademicYear ?? state.activeAcademicYear,
-    );
-    final childIds = state.substrands
-        .where((sub) => sub.strandId == strandId)
-        .map((sub) => sub.id)
-        .toList();
+    final childCount = target != null
+        ? target.substrands.length
+        : state.substrands.where((sub) => sub.strandId == strandId).length;
 
-    state = state.copyWith(
-      strands: state.strands.where((s) => s.id != strandId).toList(),
-      substrands: state.substrands.where((sub) => sub.strandId != strandId).toList(),
+    final nextStrands =
+        state.strands.where((s) => s.id != strandId).toList();
+    final nextSubs = [for (final s in nextStrands) ...s.substrands];
+    state = state.copyWith(strands: nextStrands, substrands: nextSubs);
+    _refCache.saveFromState(state);
+
+    await _writeFirestore(
+      (db) => db.collection('schemes_of_work').doc(strandId).delete(),
     );
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.delete(
-        db
-            .collection('schemes_by_year')
-            .doc(targetYear)
-            .collection('strands')
-            .doc(strandId),
-      );
-      batch.delete(db.collection('scheme_strands').doc(strandId));
-      for (final subId in childIds) {
-        batch.delete(
-          db
-              .collection('schemes_by_year')
-              .doc(targetYear)
-              .collection('substrands')
-              .doc(subId),
-        );
-        batch.delete(db.collection('scheme_substrands').doc(subId));
-      }
-      return batch.commit();
-    });
     await _recordAudit(
       action: 'deleted',
       entityType: 'scheme_strand',
       entityId: strandId,
       targetLabel: target != null ? '${target.code}: ${target.title}' : strandId,
-      detail: 'Deleted strand and ${childIds.length} child substrand${childIds.length == 1 ? '' : 's'}',
-      academicYear: targetYear,
+      detail:
+          'Deleted strand and $childCount embedded child substrand${childCount == 1 ? '' : 's'}',
       gradeLevel: target?.gradeLevel,
-      classroomId:
-          (target != null && target.classroomId.isNotEmpty) ? target.classroomId : null,
+      classroomId: (target != null && target.classroomId.isNotEmpty)
+          ? target.classroomId
+          : null,
     );
   }
 
@@ -3986,19 +3342,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   ) async {
     final strand =
         state.strands.where((s) => s.id == substrand.strandId).firstOrNull;
-    final targetYear = _resolveYear(
-      explicitYear: substrand.academicYear ?? strand?.academicYear,
-    );
+    if (strand == null) {
+      throw StateError('Parent scheme strand ${substrand.strandId} not found.');
+    }
     final resolvedGrade = substrand.gradeLevel ??
-        strand?.gradeLevel ??
-        _gradeForClassroom(strand?.classroomId);
+        strand.gradeLevel ??
+        _gradeForClassroom(strand.classroomId);
     final enriched = substrand.copyWith(
-      academicYear: targetYear,
+      subjectId: strand.subjectId,
       gradeLevel: resolvedGrade,
     );
     final localConflict = UniquenessRegistry.checkSchemeSubstrand(
       state,
-      academicYear: targetYear,
       strandId: enriched.strandId,
       subjectId: enriched.subjectId,
       code: enriched.code,
@@ -4008,24 +3363,29 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     if (localConflict != null) {
       return localConflict;
     }
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.set(
-        db.collection('schemes_by_year').doc(targetYear),
-        _yearDocPayload(targetYear),
-        SetOptions(merge: true),
-      );
-      batch.set(
-        db
-            .collection('schemes_by_year')
-            .doc(targetYear)
-            .collection('substrands')
-            .doc(enriched.id),
-        enriched.toMap(),
-      );
-      return batch.commit();
-    });
-    state = state.copyWith(substrands: [...state.substrands, enriched]);
+    final existingSubs = strand.substrands.isNotEmpty
+        ? strand.substrands
+        : state.substrands.where((s) => s.strandId == strand.id).toList();
+    final nextChildSubs = [
+      ...existingSubs.where((s) => s.id != enriched.id),
+      enriched,
+    ];
+    if (nextChildSubs.length > 50) {
+      throw StateError('A scheme strand can hold at most 50 embedded substrands.');
+    }
+    final updatedStrand = strand.copyWith(substrands: nextChildSubs);
+    await _writeFirestore(
+      (db) => db
+          .collection('schemes_of_work')
+          .doc(updatedStrand.id)
+          .set(updatedStrand.toMap()),
+    );
+    final nextStrands = state.strands
+        .map((s) => s.id == updatedStrand.id ? updatedStrand : s)
+        .toList();
+    final nextSubs = [for (final s in nextStrands) ...s.substrands];
+    state = state.copyWith(strands: nextStrands, substrands: nextSubs);
+    _refCache.saveFromState(state);
     final gradeLabel = resolvedGrade ?? '';
     await _recordAudit(
       action: 'created',
@@ -4033,11 +3393,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       entityId: enriched.id,
       targetLabel: '${enriched.code}: ${enriched.title}',
       detail:
-          'Added substrand under ${strand?.code ?? enriched.strandId}${gradeLabel.isNotEmpty ? ' ($gradeLabel)' : ''}',
-      academicYear: targetYear,
+          'Added substrand under ${strand.code}${gradeLabel.isNotEmpty ? ' ($gradeLabel)' : ''}',
       gradeLevel: resolvedGrade,
       classroomId:
-          (strand != null && strand.classroomId.isNotEmpty) ? strand.classroomId : null,
+          strand.classroomId.isNotEmpty ? strand.classroomId : null,
     );
     return null;
   }
@@ -4047,24 +3406,20 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   ) async {
     final existing =
         state.substrands.where((s) => s.id == updated.id).firstOrNull;
-    final strand =
+    final destStrand =
         state.strands.where((s) => s.id == updated.strandId).firstOrNull;
-    final oldYear = existing?.effectiveAcademicYear ??
-        strand?.effectiveAcademicYear ??
-        state.activeAcademicYear;
-    final targetYear = _resolveYear(
-      explicitYear: updated.academicYear ?? strand?.academicYear ?? oldYear,
-    );
+    if (destStrand == null) {
+      throw StateError('Parent scheme strand ${updated.strandId} not found.');
+    }
     final resolvedGrade = updated.gradeLevel ??
-        strand?.gradeLevel ??
-        _gradeForClassroom(strand?.classroomId);
+        destStrand.gradeLevel ??
+        _gradeForClassroom(destStrand.classroomId);
     final enriched = updated.copyWith(
-      academicYear: targetYear,
+      subjectId: destStrand.subjectId,
       gradeLevel: resolvedGrade,
     );
     final localConflict = UniquenessRegistry.checkSchemeSubstrand(
       state,
-      academicYear: targetYear,
       strandId: enriched.strandId,
       subjectId: enriched.subjectId,
       code: enriched.code,
@@ -4074,48 +3429,65 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     if (localConflict != null) {
       return localConflict;
     }
+
+    final destExistingSubs = destStrand.substrands.isNotEmpty
+        ? destStrand.substrands
+        : state.substrands.where((s) => s.strandId == destStrand.id).toList();
+    final alreadyInDest = destExistingSubs.any((s) => s.id == enriched.id);
+    final nextDestSubs = alreadyInDest
+        ? destExistingSubs
+            .map((s) => s.id == enriched.id ? enriched : s)
+            .toList()
+        : [...destExistingSubs, enriched];
+    if (nextDestSubs.length > 50) {
+      throw StateError('A scheme strand can hold at most 50 embedded substrands.');
+    }
+    final updatedDestStrand = destStrand.copyWith(substrands: nextDestSubs);
+
+    final oldStrandId = existing?.strandId;
+    final movedStrands = oldStrandId != null && oldStrandId != destStrand.id;
+    final oldStrand = movedStrands
+        ? state.strands.where((s) => s.id == oldStrandId).firstOrNull
+        : null;
+    final updatedOldStrand = oldStrand?.copyWith(
+      substrands:
+          oldStrand.substrands.where((s) => s.id != enriched.id).toList(),
+    );
+
     await _writeFirestore((db) {
       final batch = db.batch();
       batch.set(
-        db.collection('schemes_by_year').doc(targetYear),
-        _yearDocPayload(targetYear),
-        SetOptions(merge: true),
+        db.collection('schemes_of_work').doc(updatedDestStrand.id),
+        updatedDestStrand.toMap(),
       );
-      batch.set(
-        db
-            .collection('schemes_by_year')
-            .doc(targetYear)
-            .collection('substrands')
-            .doc(enriched.id),
-        enriched.toMap(),
-      );
-      if (oldYear != targetYear) {
-        batch.delete(
-          db
-              .collection('schemes_by_year')
-              .doc(oldYear)
-              .collection('substrands')
-              .doc(enriched.id),
+      if (updatedOldStrand != null) {
+        batch.set(
+          db.collection('schemes_of_work').doc(updatedOldStrand.id),
+          updatedOldStrand.toMap(),
         );
       }
       return batch.commit();
     });
-    final nextSubs = existing != null
-        ? state.substrands
-            .map((s) => s.id == enriched.id ? enriched : s)
-            .toList()
-        : [...state.substrands, enriched];
-    state = state.copyWith(substrands: nextSubs);
+
+    final nextStrands = state.strands.map((s) {
+      if (s.id == updatedDestStrand.id) return updatedDestStrand;
+      if (updatedOldStrand != null && s.id == updatedOldStrand.id) {
+        return updatedOldStrand;
+      }
+      return s;
+    }).toList();
+    final nextSubs = [for (final s in nextStrands) ...s.substrands];
+    state = state.copyWith(strands: nextStrands, substrands: nextSubs);
+    _refCache.saveFromState(state);
     await _recordAudit(
       action: 'updated',
       entityType: 'scheme_substrand',
       entityId: enriched.id,
       targetLabel: '${enriched.code}: ${enriched.title}',
       detail: 'Updated substrand (${enriched.targetLessons} target lessons)',
-      academicYear: targetYear,
       gradeLevel: resolvedGrade,
       classroomId:
-          (strand != null && strand.classroomId.isNotEmpty) ? strand.classroomId : null,
+          destStrand.classroomId.isNotEmpty ? destStrand.classroomId : null,
     );
     return null;
   }
@@ -4463,65 +3835,63 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     return null;
   }
 
-  Future<void> deleteSchemeSubstrand(
-    String substrandId, {
-    String? academicYear,
-  }) async {
+  Future<void> deleteSchemeSubstrand(String substrandId) async {
     final target =
         state.substrands.where((s) => s.id == substrandId).firstOrNull;
     final strand = target == null
         ? null
         : state.strands.where((s) => s.id == target.strandId).firstOrNull;
-    final targetYear = normalizeAcademicYear(
-      academicYear ??
-          target?.effectiveAcademicYear ??
-          strand?.effectiveAcademicYear ??
-          state.activeAcademicYear,
-    );
-    state = state.copyWith(
-      substrands:
-          state.substrands.where((s) => s.id != substrandId).toList(),
-    );
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.delete(
-        db
-            .collection('schemes_by_year')
-            .doc(targetYear)
-            .collection('substrands')
-            .doc(substrandId),
+    if (strand != null) {
+      final updatedStrand = strand.copyWith(
+        substrands:
+            strand.substrands.where((s) => s.id != substrandId).toList(),
       );
-      batch.delete(db.collection('scheme_substrands').doc(substrandId));
-      return batch.commit();
-    });
+      final nextStrands = state.strands
+          .map((s) => s.id == updatedStrand.id ? updatedStrand : s)
+          .toList();
+      final nextSubs = [for (final s in nextStrands) ...s.substrands];
+      state = state.copyWith(strands: nextStrands, substrands: nextSubs);
+      _refCache.saveFromState(state);
+      await _writeFirestore(
+        (db) => db
+            .collection('schemes_of_work')
+            .doc(updatedStrand.id)
+            .set(updatedStrand.toMap()),
+      );
+    } else {
+      state = state.copyWith(
+        substrands:
+            state.substrands.where((s) => s.id != substrandId).toList(),
+      );
+      _refCache.saveFromState(state);
+    }
     await _recordAudit(
       action: 'deleted',
       entityType: 'scheme_substrand',
       entityId: substrandId,
       targetLabel:
           target != null ? '${target.code}: ${target.title}' : substrandId,
-      detail: 'Deleted scheme substrand under ${strand?.code ?? target?.strandId ?? ''}',
-      academicYear: targetYear,
+      detail:
+          'Deleted scheme substrand under ${strand?.code ?? target?.strandId ?? ''}',
       gradeLevel: target?.gradeLevel ?? strand?.gradeLevel,
       classroomId:
-          (strand != null && strand.classroomId.isNotEmpty) ? strand.classroomId : null,
+          (strand != null && strand.classroomId.isNotEmpty)
+              ? strand.classroomId
+              : null,
     );
   }
 
-  /// Upserts a batch of Scheme strands & substrands in one Push-CRUD operation.
+  /// Upserts a batch of year-independent Scheme strands & embedded substrands
+  /// into `schemes_of_work/{strandId}`.
   Future<({int strandsSaved, int substrandsSaved})> importSchemeBundle(
     List<SchemeStrandEntity> strands,
-    List<SchemeSubstrandEntity> substrands, {
-    String? academicYear,
-  }) async {
+    List<SchemeSubstrandEntity> substrands,
+  ) async {
     if (strands.isEmpty && substrands.isEmpty) {
       return (strandsSaved: 0, substrandsSaved: 0);
     }
 
-    final defaultYear =
-        normalizeAcademicYear(academicYear ?? state.activeAcademicYear);
     final enrichedStrands = strands.map((s) {
-      final yr = _resolveYear(explicitYear: s.academicYear ?? defaultYear);
       final rawGrade = (s.gradeLevel ?? '').trim().isNotEmpty
           ? normalizeGradeLevel(s.gradeLevel!)
           : _gradeForClassroom(s.classroomId);
@@ -4529,109 +3899,109 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           (rawGrade != null && rawGrade.isNotEmpty) ? rawGrade : null;
       return s.copyWith(
         classroomId: resolvedGrade != null ? '' : s.classroomId,
-        academicYear: yr,
         gradeLevel: resolvedGrade,
       );
     }).toList();
-    final strandById = {
+
+    final strandMap = <String, SchemeStrandEntity>{
       for (final s in state.strands) s.id: s,
-      for (final s in enrichedStrands) s.id: s,
+      for (final incoming in enrichedStrands)
+        incoming.id: (() {
+          final prev = state.strands.where((x) => x.id == incoming.id).firstOrNull;
+          final mergedSubs = _mergeById(
+            prev?.substrands ?? const <SchemeSubstrandEntity>[],
+            incoming.substrands,
+            (sub) => sub.id,
+          )
+              .map(
+                (sub) => sub.copyWith(
+                  strandId: incoming.id,
+                  subjectId: incoming.subjectId,
+                  gradeLevel: incoming.gradeLevel ?? sub.gradeLevel,
+                ),
+              )
+              .toList();
+          return incoming.copyWith(substrands: mergedSubs);
+        })(),
     };
-    final enrichedSubs = substrands.map((sub) {
-      final parentStrand = strandById[sub.strandId];
-      final yr = _resolveYear(
-        explicitYear: sub.academicYear ?? parentStrand?.academicYear ?? defaultYear,
-      );
-      return sub.copyWith(
-        academicYear: yr,
+
+    final touchedStrandIds = <String>{
+      for (final s in enrichedStrands) s.id,
+    };
+
+    final enrichedSubs = <SchemeSubstrandEntity>[];
+    for (final sub in substrands) {
+      final parentStrand = strandMap[sub.strandId];
+      if (parentStrand == null) {
+        continue;
+      }
+      final enrichedSub = sub.copyWith(
+        subjectId: parentStrand.subjectId,
         gradeLevel: sub.gradeLevel ??
-            parentStrand?.gradeLevel ??
-            _gradeForClassroom(parentStrand?.classroomId),
+            parentStrand.gradeLevel ??
+            _gradeForClassroom(parentStrand.classroomId),
       );
-    }).toList();
+      enrichedSubs.add(enrichedSub);
+      final updatedSubs = _mergeById(
+        parentStrand.substrands,
+        [enrichedSub],
+        (s) => s.id,
+      );
+      if (updatedSubs.length > 50) {
+        throw StateError(
+          'Strand ${parentStrand.code} exceeds the 50-substrand document limit.',
+        );
+      }
+      strandMap[parentStrand.id] = parentStrand.copyWith(substrands: updatedSubs);
+      touchedStrandIds.add(parentStrand.id);
+    }
+
+    final docsToWrite = [
+      for (final id in touchedStrandIds)
+        if (strandMap[id] != null) strandMap[id]!,
+    ];
 
     await _writeFirestore((db) async {
-      final ops = <({DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data, bool merge})>[];
-      final yearsTouched = <String>{};
-      for (final s in enrichedStrands) {
-        final yr = s.effectiveAcademicYear;
-        yearsTouched.add(yr);
-        ops.add((
-          ref: db.collection('schemes_by_year').doc(yr).collection('strands').doc(s.id),
-          data: s.toMap(),
-          merge: false,
-        ));
-      }
-      for (final sub in enrichedSubs) {
-        final yr = sub.effectiveAcademicYear;
-        yearsTouched.add(yr);
-        ops.add((
-          ref: db
-              .collection('schemes_by_year')
-              .doc(yr)
-              .collection('substrands')
-              .doc(sub.id),
-          data: sub.toMap(),
-          merge: false,
-        ));
-      }
-      for (final yr in yearsTouched) {
-        ops.add((
-          ref: db.collection('schemes_by_year').doc(yr),
-          data: _yearDocPayload(yr),
-          merge: true,
-        ));
-      }
       const chunkSize = 350;
-      for (var i = 0; i < ops.length; i += chunkSize) {
+      for (var i = 0; i < docsToWrite.length; i += chunkSize) {
         final batch = db.batch();
-        final end = (i + chunkSize) > ops.length ? ops.length : i + chunkSize;
+        final end = (i + chunkSize) > docsToWrite.length
+            ? docsToWrite.length
+            : i + chunkSize;
         for (var j = i; j < end; j++) {
-          final op = ops[j];
-          if (op.merge) {
-            batch.set(op.ref, op.data, SetOptions(merge: true));
-          } else {
-            batch.set(op.ref, op.data);
-          }
+          final st = docsToWrite[j];
+          batch.set(
+            db.collection('schemes_of_work').doc(st.id),
+            st.toMap(),
+          );
         }
         await batch.commit();
       }
     });
 
-    final nextStrands = _mergeById(state.strands, enrichedStrands, (s) => s.id);
-    final nextSubstrands =
-        _mergeById(state.substrands, enrichedSubs, (s) => s.id);
+    final nextStrands = strandMap.values.toList();
+    final nextSubstrands = [for (final s in nextStrands) ...s.substrands];
     final now = DateTime.now();
-    final touchedScopes = {
-      for (final s in enrichedStrands)
-        _scopeKey('schemes', null, s.effectiveAcademicYear),
-      for (final sub in enrichedSubs)
-        _scopeKey('schemes', null, sub.effectiveAcademicYear),
-    };
+    final schemeScope = _scopeKey('schemes');
 
     state = state.copyWith(
       strands: nextStrands,
       substrands: nextSubstrands,
-      loadedScopes: {...state.loadedScopes, ...touchedScopes},
+      loadedScopes: {...state.loadedScopes, schemeScope},
       lastSyncByScope: {
         ...state.lastSyncByScope,
-        for (final scope in touchedScopes) scope: now,
+        schemeScope: now,
       },
     );
+    _refCache.saveFromState(state);
 
-    final auditYear = enrichedStrands.isNotEmpty
-        ? enrichedStrands.first.effectiveAcademicYear
-        : (enrichedSubs.isNotEmpty
-            ? enrichedSubs.first.effectiveAcademicYear
-            : defaultYear);
     await _recordAudit(
       action: 'imported',
       entityType: 'scheme_of_work',
       entityId: 'bulk_scheme_import',
       targetLabel: 'Scheme spreadsheet import',
       detail:
-          'Upserted ${enrichedStrands.length} grade-shared strand${enrichedStrands.length == 1 ? '' : 's'} and ${enrichedSubs.length} substrand${enrichedSubs.length == 1 ? '' : 's'}',
-      academicYear: auditYear,
+          'Upserted ${enrichedStrands.length} grade-shared strand${enrichedStrands.length == 1 ? '' : 's'} and ${enrichedSubs.length} embedded substrand${enrichedSubs.length == 1 ? '' : 's'}',
       gradeLevel: enrichedStrands.length == 1
           ? enrichedStrands.first.gradeLevel
           : null,
@@ -4664,25 +4034,13 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }).toList();
 
     await _writeFirestore((db) async {
-      final yearsTouched = {
-        for (final p in enriched) p.effectiveAcademicYear,
-      };
       const chunkSize = 160;
       for (var i = 0; i < enriched.length; i += chunkSize) {
         final chunk = enriched.skip(i).take(chunkSize);
         final batch = db.batch();
-        if (i == 0) {
-          for (final yr in yearsTouched) {
-            _touchYearDoc(batch, db, 'lessons_by_year', yr);
-          }
-        }
         for (final lp in chunk) {
           batch.set(
-            db
-                .collection('lessons_by_year')
-                .doc(lp.effectiveAcademicYear)
-                .collection('entries')
-                .doc(lp.id),
+            db.collection('lesson_plans').doc(lp.id),
             lp.toMap(),
           );
         }
@@ -4745,22 +4103,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }).toList();
     state = state.copyWith(assessments: [...enriched, ...state.assessments]);
     await _writeFirestore((db) async {
-      final yearsTouched = {for (final e in enriched) e.effectiveAcademicYear};
       for (var i = 0; i < enriched.length; i += 350) {
         final chunk = enriched.skip(i).take(350);
         final batch = db.batch();
-        if (i == 0) {
-          for (final yr in yearsTouched) {
-            _touchYearDoc(batch, db, 'assessments_by_year', yr);
-          }
-        }
         for (final e in chunk) {
           batch.set(
-            db
-                .collection('assessments_by_year')
-                .doc(e.effectiveAcademicYear)
-                .collection('entries')
-                .doc(e.id),
+            db.collection('assessment_entries').doc(e.id),
             e.toMap(),
           );
         }
@@ -4790,27 +4138,16 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
     state = state.copyWith(assessments: [enriched, ...state.assessments]);
     await _writeFirestore(
-      (db) {
-        final batch = db.batch();
-        _touchYearDoc(batch, db, 'assessments_by_year', targetYear);
-        batch.set(
-          db
-              .collection('assessments_by_year')
-              .doc(targetYear)
-              .collection('entries')
-              .doc(enriched.id),
-          enriched.toMap(),
-        );
-        return batch.commit();
-      },
+      (db) => db
+          .collection('assessment_entries')
+          .doc(enriched.id)
+          .set(enriched.toMap()),
       offlineFallbackOps: () => [
         OfflineWriteOp(
-          id: 'asm_${targetYear}_${enriched.id}',
-          collectionPath: 'assessments_by_year/$targetYear/entries',
+          id: 'asm_${enriched.id}',
+          collectionPath: 'assessment_entries',
           docId: enriched.id,
           payload: enriched.toMap(),
-          yearRootCollection: 'assessments_by_year',
-          yearId: targetYear,
           label: 'Assessment ${enriched.scorePercent}%',
           queuedAt: _nowIso(),
         ),
@@ -4910,27 +4247,16 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
     state = state.copyWith(assessments: nextAssessments);
     await _writeFirestore(
-      (db) {
-        final batch = db.batch();
-        _touchYearDoc(batch, db, 'assessments_by_year', resolvedYear);
-        batch.set(
-          db
-              .collection('assessments_by_year')
-              .doc(resolvedYear)
-              .collection('entries')
-              .doc(updatedEntry.id),
-          updatedEntry.toMap(),
-        );
-        return batch.commit();
-      },
+      (db) => db
+          .collection('assessment_entries')
+          .doc(updatedEntry.id)
+          .set(updatedEntry.toMap()),
       offlineFallbackOps: () => [
         OfflineWriteOp(
-          id: 'asm_${resolvedYear}_${updatedEntry.id}',
-          collectionPath: 'assessments_by_year/$resolvedYear/entries',
+          id: 'asm_${updatedEntry.id}',
+          collectionPath: 'assessment_entries',
           docId: updatedEntry.id,
           payload: updatedEntry.toMap(),
-          yearRootCollection: 'assessments_by_year',
-          yearId: resolvedYear,
           label: 'Quick rating ${updatedEntry.mastery.label}',
           queuedAt: _nowIso(),
         ),
@@ -5036,14 +4362,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     state = state.copyWith(assessments: currentAssessments);
     await _writeFirestore((db) {
       final batch = db.batch();
-      _touchYearDoc(batch, db, 'assessments_by_year', resolvedYear);
       for (final entry in touchedEntries) {
         batch.set(
-          db
-              .collection('assessments_by_year')
-              .doc(resolvedYear)
-              .collection('entries')
-              .doc(entry.id),
+          db.collection('assessment_entries').doc(entry.id),
           entry.toMap(),
         );
       }
@@ -5080,18 +4401,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       assessments: state.assessments.where((a) => a.id != assessmentId).toList(),
     );
 
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.delete(
-        db
-            .collection('assessments_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc(assessmentId),
-      );
-      batch.delete(db.collection('assessment_entries').doc(assessmentId));
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) => db.collection('assessment_entries').doc(assessmentId).delete(),
+    );
 
     await _recordAudit(
       action: 'deleted',
@@ -5138,23 +4450,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     if (localConflict != null) {
       return localConflict;
     }
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.set(
-        db.collection('lessons_by_year').doc(targetYear),
-        _yearDocPayload(targetYear),
-        SetOptions(merge: true),
-      );
-      batch.set(
-        db
-            .collection('lessons_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc(enriched.id),
-        enriched.toMap(),
-      );
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) => db
+          .collection('lesson_plans')
+          .doc(enriched.id)
+          .set(enriched.toMap()),
+    );
     state = state.copyWith(
       lessonPlans: [enriched, ...state.lessonPlans],
     );
@@ -5208,32 +4509,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     if (localConflict != null) {
       return localConflict;
     }
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.set(
-        db.collection('lessons_by_year').doc(targetYear),
-        _yearDocPayload(targetYear),
-        SetOptions(merge: true),
-      );
-      batch.set(
-        db
-            .collection('lessons_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc(enriched.id),
-        enriched.toMap(),
-      );
-      if (oldYear != null && oldYear != targetYear) {
-        batch.delete(
-          db
-              .collection('lessons_by_year')
-              .doc(oldYear)
-              .collection('entries')
-              .doc(enriched.id),
-        );
-      }
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) => db
+          .collection('lesson_plans')
+          .doc(enriched.id)
+          .set(enriched.toMap()),
+    );
     state = state.copyWith(
       lessonPlans: state.lessonPlans
           .map((lp) => lp.id == enriched.id ? enriched : lp)
@@ -5265,18 +4546,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     state = state.copyWith(
       lessonPlans: state.lessonPlans.where((lp) => lp.id != planId).toList(),
     );
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.delete(
-        db
-            .collection('lessons_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc(planId),
-      );
-      batch.delete(db.collection('lesson_plans').doc(planId));
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) => db.collection('lesson_plans').doc(planId).delete(),
+    );
     if (target != null) {
       await _recordAudit(
         action: 'deleted',
@@ -5325,25 +4597,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
     await _writeFirestore((db) {
       if (updatedPlan != null) {
-        final batch = db.batch();
-        _touchYearDoc(batch, db, 'lessons_by_year', targetYear);
-        batch.set(
-          db
-              .collection('lessons_by_year')
-              .doc(targetYear)
-              .collection('entries')
-              .doc(planId),
-          updatedPlan.toMap(),
-          SetOptions(merge: true),
-        );
-        return batch.commit();
+        return db
+            .collection('lesson_plans')
+            .doc(planId)
+            .set(updatedPlan.toMap(), SetOptions(merge: true));
       }
-      return db
-          .collection('lessons_by_year')
-          .doc(targetYear)
-          .collection('entries')
-          .doc(planId)
-          .update({
+      return db.collection('lesson_plans').doc(planId).update({
         'status': nextStatus.key,
         'lessonsDelivered': deliveredCount,
         'taughtByTeacherId':
@@ -5399,27 +4658,16 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     state = state.copyWith(attendanceRecords: nextList);
     final attDocId = '${enriched.learnerId}_${enriched.date}';
     await _writeFirestore(
-      (db) {
-        final batch = db.batch();
-        _touchYearDoc(batch, db, 'attendance_by_year', targetYear);
-        batch.set(
-          db
-              .collection('attendance_by_year')
-              .doc(targetYear)
-              .collection('entries')
-              .doc(attDocId),
-          enriched.toMap(),
-        );
-        return batch.commit();
-      },
+      (db) => db
+          .collection('attendance_records')
+          .doc(attDocId)
+          .set(enriched.toMap()),
       offlineFallbackOps: () => [
         OfflineWriteOp(
-          id: 'att_${targetYear}_$attDocId',
-          collectionPath: 'attendance_by_year/$targetYear/entries',
+          id: 'att_$attDocId',
+          collectionPath: 'attendance_records',
           docId: attDocId,
           payload: enriched.toMap(),
-          yearRootCollection: 'attendance_by_year',
-          yearId: targetYear,
           label: 'Attendance ${enriched.date}',
           queuedAt: _nowIso(),
         ),
@@ -5496,13 +4744,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     await _writeFirestore(
       (db) {
         final batch = db.batch();
-        _touchYearDoc(batch, db, 'attendance_by_year', targetYear);
         for (final rec in updatedRecords) {
           batch.set(
             db
-                .collection('attendance_by_year')
-                .doc(targetYear)
-                .collection('entries')
+                .collection('attendance_records')
                 .doc('${rec.learnerId}_${rec.date}'),
             rec.toMap(),
           );
@@ -5512,12 +4757,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       offlineFallbackOps: () => [
         for (final rec in updatedRecords)
           OfflineWriteOp(
-            id: 'att_${targetYear}_${rec.learnerId}_${rec.date}',
-            collectionPath: 'attendance_by_year/$targetYear/entries',
+            id: 'att_${rec.learnerId}_${rec.date}',
+            collectionPath: 'attendance_records',
             docId: '${rec.learnerId}_${rec.date}',
             payload: rec.toMap(),
-            yearRootCollection: 'attendance_by_year',
-            yearId: targetYear,
             label: 'Register $date',
             queuedAt: _nowIso(),
           ),
@@ -5626,13 +4869,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     await _writeFirestore(
       (db) {
         final batch = db.batch();
-        _touchYearDoc(batch, db, 'attendance_by_year', targetYear);
         for (final rec in copiedRecords) {
           batch.set(
             db
-                .collection('attendance_by_year')
-                .doc(targetYear)
-                .collection('entries')
+                .collection('attendance_records')
                 .doc('${rec.learnerId}_${rec.date}'),
             rec.toMap(),
           );
@@ -5642,12 +4882,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       offlineFallbackOps: () => [
         for (final rec in copiedRecords)
           OfflineWriteOp(
-            id: 'att_${targetYear}_${rec.learnerId}_${rec.date}',
-            collectionPath: 'attendance_by_year/$targetYear/entries',
+            id: 'att_${rec.learnerId}_${rec.date}',
+            collectionPath: 'attendance_records',
             docId: '${rec.learnerId}_${rec.date}',
             payload: rec.toMap(),
-            yearRootCollection: 'attendance_by_year',
-            yearId: targetYear,
             label: 'Register $toDate',
             queuedAt: _nowIso(),
           ),
@@ -5726,18 +4964,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         normalized.toMap(),
       );
       for (final s in updatedSlots) {
-        final yr = s.effectiveAcademicYear;
         batch.set(
-          db.collection('timetable_by_year').doc(yr),
-          _yearDocPayload(yr),
-          SetOptions(merge: true),
-        );
-        batch.set(
-          db
-              .collection('timetable_by_year')
-              .doc(yr)
-              .collection('entries')
-              .doc(s.id),
+          db.collection('timetable_slots').doc(s.id),
           s.toMap(),
         );
       }
@@ -5796,13 +5024,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       final batch = db.batch();
       batch.delete(db.collection('schedule_days').doc(dayId));
       for (final slot in removedSlots) {
-        batch.delete(
-          db
-              .collection('timetable_by_year')
-              .doc(slot.effectiveAcademicYear)
-              .collection('entries')
-              .doc(slot.id),
-        );
         batch.delete(db.collection('timetable_slots').doc(slot.id));
       }
       return batch.commit();
@@ -6013,9 +5234,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             .where((s) => removedSlotIds.contains(s.id))
             .toList();
 
-    final existing =
-        state.timetableSlots.where((s) => s.id == enriched.id).firstOrNull;
-    final oldYear = existing?.effectiveAcademicYear;
     final filteredSlots = state.timetableSlots
         .where((s) => !removedSlotIds.contains(s.id))
         .toList();
@@ -6032,34 +5250,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     await _writeFirestore((db) {
       final batch = db.batch();
       for (final rem in removedSlots) {
-        final yr = rem.effectiveAcademicYear;
-        batch.delete(
-          db
-              .collection('timetable_by_year')
-              .doc(yr)
-              .collection('entries')
-              .doc(rem.id),
-        );
         batch.delete(db.collection('timetable_slots').doc(rem.id));
       }
-      _touchYearDoc(batch, db, 'timetable_by_year', targetYear);
       batch.set(
-        db
-            .collection('timetable_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc(enriched.id),
+        db.collection('timetable_slots').doc(enriched.id),
         enriched.toMap(),
       );
-      if (oldYear != null && oldYear != targetYear) {
-        batch.delete(
-          db
-              .collection('timetable_by_year')
-              .doc(oldYear)
-              .collection('entries')
-              .doc(enriched.id),
-        );
-      }
       return batch.commit();
     });
     if (removedSlots.isNotEmpty) {
@@ -6079,26 +5275,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   }
 
   Future<void> deleteTimetableSlot(String slotId) async {
-    final target =
-        state.timetableSlots.where((s) => s.id == slotId).firstOrNull;
-    final targetYear = target?.effectiveAcademicYear ??
-        normalizeAcademicYear(state.activeAcademicYear);
-
     state = state.copyWith(
       timetableSlots: state.timetableSlots.where((s) => s.id != slotId).toList(),
     );
-    await _writeFirestore((db) {
-      final batch = db.batch();
-      batch.delete(
-        db
-            .collection('timetable_by_year')
-            .doc(targetYear)
-            .collection('entries')
-            .doc(slotId),
-      );
-      batch.delete(db.collection('timetable_slots').doc(slotId));
-      return batch.commit();
-    });
+    await _writeFirestore(
+      (db) => db.collection('timetable_slots').doc(slotId).delete(),
+    );
   }
 
   Future<UniqueConflict?> registerDynamicField(
@@ -6416,14 +5598,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
               .map((g) => g.id == learnerId ? nextRecord : g)
               .toList(),
         );
-        await _writeFirestore((db) {
-          return db
-              .collection('graduated')
-              .doc(exitedExisting.exitYear)
-              .collection('students')
+        await _writeFirestore(
+          (db) => db
+              .collection('exited_learners')
               .doc(learnerId)
-              .set(nextRecord.toMap());
-        });
+              .set(nextRecord.toMap()),
+        );
         await _recordAudit(
           action: 'updated',
           entityType: 'learner',
@@ -6463,14 +5643,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
               .map((t) => t.id == learnerId ? nextRecord : t)
               .toList(),
         );
-        await _writeFirestore((db) {
-          return db
-              .collection('transferred')
-              .doc(exitedExisting.exitYear)
-              .collection('students')
+        await _writeFirestore(
+          (db) => db
+              .collection('exited_learners')
               .doc(learnerId)
-              .set(nextRecord.toMap());
-        });
+              .set(nextRecord.toMap()),
+        );
         await _recordAudit(
           action: 'updated',
           entityType: 'learner',
@@ -6886,7 +6064,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   Future<void> deleteLearner(String learnerId) =>
       archiveLearner(learnerId, reason: 'Archived by administrator');
 
-  /// Moves a learner out of active `learners` into `graduated/{year}/students/{learnerId}`.
+  /// Moves a learner out of active `learners` into flat `exited_learners/{learnerId}`.
   Future<void> graduateLearner({
     required String learnerId,
     required String year,
@@ -6933,36 +6111,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
     await _writeFirestore((db) {
       final batch = db.batch();
-      _touchYearDoc(batch, db, 'graduated', cleanYear);
       batch.set(
-        db
-            .collection('graduated')
-            .doc(cleanYear)
-            .collection('students')
-            .doc(learnerId),
+        db.collection('exited_learners').doc(learnerId),
         record.toMap(),
       );
       if (active != null) {
         batch.delete(db.collection('learners').doc(learnerId));
-      }
-      if (exited != null && exited.isTransferred) {
-        batch.delete(
-          db
-              .collection('transferred')
-              .doc(exited.exitYear)
-              .collection('students')
-              .doc(learnerId),
-        );
-      } else if (exited != null &&
-          exited.isGraduated &&
-          exited.exitYear != cleanYear) {
-        batch.delete(
-          db
-              .collection('graduated')
-              .doc(exited.exitYear)
-              .collection('students')
-              .doc(learnerId),
-        );
       }
       return batch.commit();
     });
@@ -6973,14 +6127,14 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       entityId: learnerId,
       targetLabel: graduatedEntity.name,
       detail:
-          'Moved ${graduatedEntity.admissionNo} to graduated/$cleanYear/students · $cleanReason',
+          'Moved ${graduatedEntity.admissionNo} to exited_learners ($cleanYear) · $cleanReason',
       academicYear: cleanYear,
       classroomId: graduatedEntity.classroomId,
       learnerId: learnerId,
     );
   }
 
-  /// Moves a learner out of active `learners` into `transferred/{year}/students/{learnerId}`.
+  /// Moves a learner out of active `learners` into flat `exited_learners/{learnerId}`.
   Future<void> transferLearner({
     required String learnerId,
     required String year,
@@ -7031,36 +6185,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
     await _writeFirestore((db) {
       final batch = db.batch();
-      _touchYearDoc(batch, db, 'transferred', cleanYear);
       batch.set(
-        db
-            .collection('transferred')
-            .doc(cleanYear)
-            .collection('students')
-            .doc(learnerId),
+        db.collection('exited_learners').doc(learnerId),
         record.toMap(),
       );
       if (active != null) {
         batch.delete(db.collection('learners').doc(learnerId));
-      }
-      if (exited != null && exited.isGraduated) {
-        batch.delete(
-          db
-              .collection('graduated')
-              .doc(exited.exitYear)
-              .collection('students')
-              .doc(learnerId),
-        );
-      } else if (exited != null &&
-          exited.isTransferred &&
-          exited.exitYear != cleanYear) {
-        batch.delete(
-          db
-              .collection('transferred')
-              .doc(exited.exitYear)
-              .collection('students')
-              .doc(learnerId),
-        );
       }
       return batch.commit();
     });
@@ -7074,7 +6204,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       entityId: learnerId,
       targetLabel: transferredEntity.name,
       detail:
-          'Moved ${transferredEntity.admissionNo} to transferred/$cleanYear/students$destSuffix · Reason: $cleanReason',
+          'Moved ${transferredEntity.admissionNo} to exited_learners ($cleanYear)$destSuffix · Reason: $cleanReason',
       academicYear: cleanYear,
       classroomId: transferredEntity.classroomId,
       learnerId: learnerId,
@@ -7134,13 +6264,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         db.collection('learners').doc(learnerId),
         restored.toMap(),
       );
-      batch.delete(
-        db
-            .collection(record.isGraduated ? 'graduated' : 'transferred')
-            .doc(record.exitYear)
-            .collection('students')
-            .doc(learnerId),
-      );
+      batch.delete(db.collection('exited_learners').doc(learnerId));
       return batch.commit();
     });
 
@@ -7150,7 +6274,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       entityId: learnerId,
       targetLabel: restored.name,
       detail:
-          'Re-enrolled ${restored.admissionNo} from ${record.exitType}/${record.exitYear}/students to active learners',
+          'Re-enrolled ${restored.admissionNo} from exited_learners (${record.exitType} ${record.exitYear}) to active learners',
       classroomId: restored.classroomId,
       learnerId: learnerId,
     );
@@ -7376,230 +6500,299 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   Future<void> deleteClassroom(String classroomId) =>
       archiveClassroom(classroomId, reason: 'Archived by administrator');
 
-  Future<({int migratedCount, Set<String> yearsTouched})>
-      migrateLegacyRecordsToYearGroups() async {
+  /// Consolidates legacy year-partitioned operational collections,
+  /// `schemes_by_year` / `scheme_strands` / `scheme_substrands`, `graduated` /
+  /// `transferred`, and flat `audit_logs` / `audits/{year}/entries` into:
+  /// - Year-independent `schemes_of_work/{strandId}` (embedded `substrands`)
+  /// - Flat operational collections (`diary_entries`, `assessment_entries`,
+  ///   `lesson_plans`, `attendance_records`, `timetable_slots`, `school_events`,
+  ///   `exited_learners`)
+  /// - Categorized `audits/{year}/{auditCategory}/{entryId}`
+  Future<({int consolidatedCount, int schemesMerged, Set<String> auditYearsTouched})>
+      consolidateLegacyCollections() async {
     if (!useFirestore || _db == null) {
-      return (migratedCount: 0, yearsTouched: <String>{});
+      return (
+        consolidatedCount: 0,
+        schemesMerged: 0,
+        auditYearsTouched: <String>{},
+      );
     }
     final role = _currentUser?.role ?? PortalRole.admin;
     if (role != PortalRole.admin) {
-      throw StateError('Only school administrators can migrate year archives.');
+      throw StateError('Only school administrators can consolidate legacy collections.');
     }
 
     final db = _db;
-    final snaps = await Future.wait([
-      db.collection('scheme_strands').get(),
-      db.collection('scheme_substrands').get(),
-      db.collection('diary_entries').get(),
-      db.collection('assessment_entries').get(),
-      db.collection('lesson_plans').get(),
-      db.collection('attendance_records').get(),
-      db.collection('timetable_slots').get(),
-      db.collection('school_events').get(),
-      db.collection('audit_logs').get(),
-    ]);
+    final knownYears = <String>{
+      ...state.academicYears.map((y) => y.year),
+      state.activeAcademicYear,
+      '2024',
+      '2025',
+      '2026',
+      '2027',
+    };
 
     final ops = <({DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data, bool merge})>[];
-    final touchedYearRoots = <String, Set<String>>{};
-    final yearsTouched = <String>{};
-    var migrated = 0;
+    final auditYearsTouched = <String>{};
+    var consolidated = 0;
 
-    void stageYearDoc(String root, String year) {
-      yearsTouched.add(year);
-      touchedYearRoots.putIfAbsent(root, () => {}).add(year);
+    // 1. Consolidate legacy Schemes into year-independent `schemes_of_work`
+    final existingUnifiedSnaps = await Future.wait([
+      db.collection('schemes_of_work').get(),
+      db.collection('scheme_strands').get(),
+      db.collection('scheme_substrands').get(),
+    ]);
+
+    final mergedStrandsByKey = <String, SchemeStrandEntity>{};
+    final strandKeyById = <String, String>{};
+    final embeddedSubsByStrandKey = <String, Map<String, SchemeSubstrandEntity>>{};
+
+    String strandDedupKey(SchemeStrandEntity s) {
+      final resolvedGrade = (s.gradeLevel != null && s.gradeLevel!.trim().isNotEmpty)
+          ? normalizeGradeLevel(s.gradeLevel!)
+          : (_gradeForClassroom(s.classroomId) ?? s.classroomId.trim().toLowerCase());
+      return '${resolvedGrade.toLowerCase()}::${s.subjectId.trim().toLowerCase()}::${s.code.trim().toUpperCase()}';
     }
 
-    final strandYearById = <String, String>{
-      for (final s in state.strands) s.id: s.effectiveAcademicYear,
-    };
-    final strandGradeById = <String, String?>{
-      for (final s in state.strands) s.id: s.gradeLevel ?? _gradeForClassroom(s.classroomId),
-    };
-
-    for (final doc in snaps[0].docs) {
-      final s = SchemeStrandEntity.fromMap(doc.id, doc.data());
-      final yr = s.effectiveAcademicYear;
-      final enriched = s.copyWith(
-        academicYear: yr,
-        gradeLevel: s.gradeLevel ?? _gradeForClassroom(s.classroomId),
+    void absorbStrand(SchemeStrandEntity raw) {
+      final resolvedGrade =
+          (raw.gradeLevel != null && raw.gradeLevel!.trim().isNotEmpty)
+              ? normalizeGradeLevel(raw.gradeLevel!)
+              : _gradeForClassroom(raw.classroomId);
+      final normalized = raw.copyWith(
+        classroomId: resolvedGrade != null ? '' : raw.classroomId,
+        gradeLevel: resolvedGrade,
       );
-      strandYearById[s.id] = yr;
-      strandGradeById[s.id] = enriched.gradeLevel;
-      stageYearDoc('schemes_by_year', yr);
-      ops.add((
-        ref: db.collection('schemes_by_year').doc(yr).collection('strands').doc(s.id),
-        data: enriched.toMap(),
-        merge: true,
-      ));
-      migrated++;
+      final key = strandDedupKey(normalized);
+      final existing = mergedStrandsByKey[key];
+      final canonicalStrand = existing ?? normalized.copyWith(substrands: const []);
+      mergedStrandsByKey[key] = canonicalStrand;
+      strandKeyById[raw.id] = key;
+      strandKeyById[canonicalStrand.id] = key;
+      final bucket = embeddedSubsByStrandKey.putIfAbsent(key, () => {});
+      for (final sub in normalized.substrands) {
+        final subKey = sub.code.trim().toUpperCase();
+        bucket.putIfAbsent(
+          subKey,
+          () => sub.copyWith(
+            strandId: canonicalStrand.id,
+            subjectId: canonicalStrand.subjectId,
+            gradeLevel: canonicalStrand.gradeLevel,
+          ),
+        );
+      }
     }
 
-    for (final doc in snaps[1].docs) {
-      final sub = SchemeSubstrandEntity.fromMap(doc.id, doc.data());
-      final yr = sub.academicYear ?? strandYearById[sub.strandId] ?? sub.effectiveAcademicYear;
-      final enriched = sub.copyWith(
-        academicYear: yr,
-        gradeLevel: sub.gradeLevel ?? strandGradeById[sub.strandId],
+    void absorbSubstrand(SchemeSubstrandEntity sub) {
+      final key = strandKeyById[sub.strandId];
+      if (key == null) return;
+      final canonicalStrand = mergedStrandsByKey[key];
+      if (canonicalStrand == null) return;
+      final bucket = embeddedSubsByStrandKey.putIfAbsent(key, () => {});
+      final subKey = sub.code.trim().toUpperCase();
+      bucket.putIfAbsent(
+        subKey,
+        () => sub.copyWith(
+          strandId: canonicalStrand.id,
+          subjectId: canonicalStrand.subjectId,
+          gradeLevel: canonicalStrand.gradeLevel,
+        ),
       );
-      stageYearDoc('schemes_by_year', yr);
-      ops.add((
-        ref: db.collection('schemes_by_year').doc(yr).collection('substrands').doc(sub.id),
-        data: enriched.toMap(),
-        merge: true,
-      ));
-      migrated++;
     }
 
-    for (final doc in snaps[2].docs) {
-      final e = DiaryEntryEntity.fromMap(doc.id, doc.data());
-      final yr = e.effectiveAcademicYear;
-      final enriched = e.copyWith(
-        academicYear: yr,
-        gradeLevel: e.gradeLevel ?? _gradeForClassroom(e.classroomId),
-      );
-      stageYearDoc('diary_by_year', yr);
-      ops.add((
-        ref: db.collection('diary_by_year').doc(yr).collection('entries').doc(e.id),
-        data: enriched.toMap(),
-        merge: true,
-      ));
-      migrated++;
+    for (final doc in existingUnifiedSnaps[0].docs) {
+      absorbStrand(SchemeStrandEntity.fromMap(doc.id, doc.data()));
+    }
+    for (final doc in existingUnifiedSnaps[1].docs) {
+      absorbStrand(SchemeStrandEntity.fromMap(doc.id, doc.data()));
+    }
+    for (final doc in existingUnifiedSnaps[2].docs) {
+      absorbSubstrand(SchemeSubstrandEntity.fromMap(doc.id, doc.data()));
     }
 
-    for (final doc in snaps[3].docs) {
-      final a = AssessmentEntryEntity.fromMap(doc.id, doc.data());
-      final yr = a.effectiveAcademicYear;
-      final lrn = state.findAnyLearnerById(a.learnerId);
-      final clsId = a.classroomId ?? lrn?.classroomId;
-      final enriched = a.copyWith(
-        academicYear: yr,
-        classroomId: clsId,
-        gradeLevel: a.gradeLevel ?? _gradeForClassroom(clsId),
-      );
-      stageYearDoc('assessments_by_year', yr);
-      ops.add((
-        ref: db.collection('assessments_by_year').doc(yr).collection('entries').doc(a.id),
-        data: enriched.toMap(),
-        merge: true,
-      ));
-      migrated++;
+    for (final yr in knownYears) {
+      final snaps = await Future.wait([
+        db.collection('schemes_by_year').doc(yr).collection('strands').get(),
+        db.collection('schemes_by_year').doc(yr).collection('substrands').get(),
+      ]);
+      for (final doc in snaps[0].docs) {
+        absorbStrand(SchemeStrandEntity.fromMap(doc.id, doc.data()));
+        consolidated++;
+      }
+      for (final doc in snaps[1].docs) {
+        absorbSubstrand(SchemeSubstrandEntity.fromMap(doc.id, doc.data()));
+        consolidated++;
+      }
     }
 
-    for (final doc in snaps[4].docs) {
-      final lp = LessonPlanEntity.fromMap(doc.id, doc.data());
-      final yr = lp.effectiveAcademicYear;
-      final enriched = lp.copyWith(
-        academicYear: yr,
-        gradeLevel: lp.gradeLevel ?? _gradeForClassroom(lp.classroomId),
-      );
-      stageYearDoc('lessons_by_year', yr);
+    final consolidatedStrands = <SchemeStrandEntity>[];
+    for (final entry in mergedStrandsByKey.entries) {
+      final subs = (embeddedSubsByStrandKey[entry.key]?.values.toList() ?? [])
+        ..sort((a, b) => a.code.compareTo(b.code));
+      final cappedSubs = subs.length > 50 ? subs.sublist(0, 50) : subs;
+      final finalStrand = entry.value.copyWith(substrands: cappedSubs);
+      consolidatedStrands.add(finalStrand);
       ops.add((
-        ref: db.collection('lessons_by_year').doc(yr).collection('entries').doc(lp.id),
-        data: enriched.toMap(),
-        merge: true,
+        ref: db.collection('schemes_of_work').doc(finalStrand.id),
+        data: finalStrand.toMap(),
+        merge: false,
       ));
-      migrated++;
     }
 
-    for (final doc in snaps[5].docs) {
-      final r = AttendanceRecordEntity.fromMap(doc.id, doc.data());
-      final yr = r.effectiveAcademicYear;
-      final enriched = r.copyWith(
-        academicYear: yr,
-        gradeLevel: r.gradeLevel ?? _gradeForClassroom(r.classroomId),
-      );
-      stageYearDoc('attendance_by_year', yr);
-      ops.add((
-        ref: db.collection('attendance_by_year').doc(yr).collection('entries').doc(doc.id),
-        data: enriched.toMap(),
-        merge: true,
-      ));
-      migrated++;
+    // 2. Flatten legacy year-partitioned operational collections
+    for (final yr in knownYears) {
+      final snaps = await Future.wait([
+        db.collection('diary_by_year').doc(yr).collection('entries').get(),
+        db.collection('assessments_by_year').doc(yr).collection('entries').get(),
+        db.collection('lessons_by_year').doc(yr).collection('entries').get(),
+        db.collection('attendance_by_year').doc(yr).collection('entries').get(),
+        db.collection('timetable_by_year').doc(yr).collection('entries').get(),
+        db.collection('events_by_year').doc(yr).collection('entries').get(),
+        db.collection('graduated').doc(yr).collection('students').get(),
+        db.collection('transferred').doc(yr).collection('students').get(),
+      ]);
+      for (final doc in snaps[0].docs) {
+        final e = DiaryEntryEntity.fromMap(doc.id, doc.data());
+        ops.add((
+          ref: db.collection('diary_entries').doc(e.id),
+          data: e.copyWith(academicYear: yr).toMap(),
+          merge: true,
+        ));
+        consolidated++;
+      }
+      for (final doc in snaps[1].docs) {
+        final a = AssessmentEntryEntity.fromMap(doc.id, doc.data());
+        ops.add((
+          ref: db.collection('assessment_entries').doc(a.id),
+          data: a.copyWith(academicYear: yr).toMap(),
+          merge: true,
+        ));
+        consolidated++;
+      }
+      for (final doc in snaps[2].docs) {
+        final lp = LessonPlanEntity.fromMap(doc.id, doc.data());
+        ops.add((
+          ref: db.collection('lesson_plans').doc(lp.id),
+          data: lp.copyWith(academicYear: yr).toMap(),
+          merge: true,
+        ));
+        consolidated++;
+      }
+      for (final doc in snaps[3].docs) {
+        final r = AttendanceRecordEntity.fromMap(doc.id, doc.data());
+        ops.add((
+          ref: db.collection('attendance_records').doc(doc.id),
+          data: r.copyWith(academicYear: yr).toMap(),
+          merge: true,
+        ));
+        consolidated++;
+      }
+      for (final doc in snaps[4].docs) {
+        final s = TimetableSlotEntity.fromMap(doc.id, doc.data());
+        ops.add((
+          ref: db.collection('timetable_slots').doc(s.id),
+          data: s.copyWith(academicYear: yr).toMap(),
+          merge: true,
+        ));
+        consolidated++;
+      }
+      for (final doc in snaps[5].docs) {
+        final ev = SchoolEventEntity.fromMap(doc.id, doc.data());
+        ops.add((
+          ref: db.collection('school_events').doc(ev.id),
+          data: ev.copyWith(academicYear: yr).toMap(),
+          merge: true,
+        ));
+        consolidated++;
+      }
+      for (final doc in snaps[6].docs) {
+        final rec = ExitedLearnerRecord.fromMap(
+          doc.id,
+          doc.data(),
+          defaultExitType: 'graduated',
+          defaultYear: yr,
+        );
+        ops.add((
+          ref: db.collection('exited_learners').doc(rec.id),
+          data: rec.toMap(),
+          merge: true,
+        ));
+        consolidated++;
+      }
+      for (final doc in snaps[7].docs) {
+        final rec = ExitedLearnerRecord.fromMap(
+          doc.id,
+          doc.data(),
+          defaultExitType: 'transferred',
+          defaultYear: yr,
+        );
+        ops.add((
+          ref: db.collection('exited_learners').doc(rec.id),
+          data: rec.toMap(),
+          merge: true,
+        ));
+        consolidated++;
+      }
     }
 
-    for (final doc in snaps[6].docs) {
-      final s = TimetableSlotEntity.fromMap(doc.id, doc.data());
-      final yr = s.effectiveAcademicYear;
-      final enriched = s.copyWith(
-        academicYear: yr,
-        gradeLevel: s.gradeLevel ?? _gradeForClassroom(s.classroomId),
-      );
-      stageYearDoc('timetable_by_year', yr);
-      ops.add((
-        ref: db.collection('timetable_by_year').doc(yr).collection('entries').doc(s.id),
-        data: enriched.toMap(),
-        merge: true,
-      ));
-      migrated++;
-    }
-
-    for (final doc in snaps[7].docs) {
-      final ev = SchoolEventEntity.fromMap(doc.id, doc.data());
-      final yr = ev.effectiveAcademicYear;
-      final enriched = ev.copyWith(
-        academicYear: yr,
-        gradeLevel: ev.gradeLevel ?? _gradeForClassroom(ev.classroomId),
-      );
-      stageYearDoc('events_by_year', yr);
-      ops.add((
-        ref: db.collection('events_by_year').doc(yr).collection('entries').doc(ev.id),
-        data: enriched.toMap(),
-        merge: true,
-      ));
-      migrated++;
-    }
-
-    for (final doc in snaps[8].docs) {
+    // 3. Re-bucket legacy `audit_logs` and `audits/{yr}/entries` into `audits/{yr}/{auditCategory}`
+    final flatAuditSnap = await db.collection('audit_logs').get();
+    for (final doc in flatAuditSnap.docs) {
       final log = AuditLogEntry.fromMap(doc.id, doc.data());
       final yr = log.effectiveAcademicYear;
+      final cat = log.resolvedCategory;
       final enriched = log.copyWith(
+        auditCategory: cat.collectionName,
         academicYear: yr,
         gradeLevel: log.gradeLevel ??
             _gradeForClassroom(log.classroomId) ??
             _gradeForLearner(log.learnerId),
       );
-      stageYearDoc('audits', yr);
+      auditYearsTouched.add(yr);
       ops.add((
-        ref: db.collection('audits').doc(yr).collection('entries').doc(log.id),
+        ref: db
+            .collection('audits')
+            .doc(yr)
+            .collection(cat.collectionName)
+            .doc(enriched.id),
         data: enriched.toMap(),
         merge: true,
       ));
-      migrated++;
+      consolidated++;
     }
-
-    for (final root in touchedYearRoots.entries) {
-      for (final yr in root.value) {
-        ops.add((
-          ref: db.collection(root.key).doc(yr),
-          data: _yearDocPayload(yr),
-          merge: true,
-        ));
-      }
-    }
-
-    final existingYearIds = state.academicYears.map((y) => y.year).toSet();
-    final updatedYearList = [...state.academicYears];
-    for (final yr in yearsTouched) {
-      if (!existingYearIds.contains(yr)) {
-        final yearDoc = AcademicYearEntity(
-          year: yr,
-          label: 'Academic Year $yr',
-          status: yr == state.activeAcademicYear
-              ? AcademicYearStatus.active
-              : (yr.compareTo(state.activeAcademicYear) > 0
-                  ? AcademicYearStatus.planned
-                  : AcademicYearStatus.archived),
-          createdAt: _nowIso(),
-          updatedAt: _nowIso(),
-          updatedBy: _actorName,
+    for (final yr in knownYears) {
+      final oldAuditSnap =
+          await db.collection('audits').doc(yr).collection('entries').get();
+      for (final doc in oldAuditSnap.docs) {
+        final log = AuditLogEntry.fromMap(doc.id, doc.data());
+        final cat = log.resolvedCategory;
+        final enriched = log.copyWith(
+          auditCategory: cat.collectionName,
+          academicYear: yr,
+          gradeLevel: log.gradeLevel ??
+              _gradeForClassroom(log.classroomId) ??
+              _gradeForLearner(log.learnerId),
         );
-        updatedYearList.add(yearDoc);
+        auditYearsTouched.add(yr);
         ops.add((
-          ref: db.collection('academic_years').doc(yr),
-          data: yearDoc.toMap(),
+          ref: db
+              .collection('audits')
+              .doc(yr)
+              .collection(cat.collectionName)
+              .doc(enriched.id),
+          data: enriched.toMap(),
           merge: true,
         ));
+        consolidated++;
       }
+    }
+
+    for (final yr in auditYearsTouched) {
+      ops.add((
+        ref: db.collection('audits').doc(yr),
+        data: _yearDocPayload(yr),
+        merge: true,
+      ));
     }
 
     if (ops.isNotEmpty) {
@@ -7621,19 +6814,30 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       });
     }
 
-    state = state.copyWith(
-      academicYears: sortAcademicYearsDescending(updatedYearList),
-    );
+    if (consolidatedStrands.isNotEmpty) {
+      final nextSubs = [for (final s in consolidatedStrands) ...s.substrands];
+      state = state.copyWith(
+        strands: consolidatedStrands,
+        substrands: nextSubs,
+      );
+      _refCache.saveFromState(state);
+    }
+
     await _recordAudit(
-      action: 'migrated',
+      action: 'consolidated',
       entityType: 'academic_year',
-      entityId: 'legacy_year_partition',
-      targetLabel: 'Chronological year partition sync',
-      detail: 'Copied $migrated legacy records into ${yearsTouched.length} academic year partition${yearsTouched.length == 1 ? '' : 's'} (${(yearsTouched.toList()..sort()).join(', ')})',
+      entityId: 'legacy_consolidation',
+      targetLabel: 'Unified collections & categorized audits sync',
+      detail:
+          'Consolidated $consolidated legacy record(s), merged ${consolidatedStrands.length} year-independent scheme strand(s), and organized ${auditYearsTouched.length} audit year(s) by workflow category',
       academicYear: state.activeAcademicYear,
     );
 
-    return (migratedCount: migrated, yearsTouched: yearsTouched);
+    return (
+      consolidatedCount: consolidated,
+      schemesMerged: consolidatedStrands.length,
+      auditYearsTouched: auditYearsTouched,
+    );
   }
 
   Future<void> removeSampleData() async {
@@ -7650,13 +6854,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           sourceCollection: 'learners',
         ),
     ];
-    final knownYears = {
-      ...state.academicYears.map((y) => y.year),
-      state.activeAcademicYear,
-      '2025',
-      '2026',
-      '2027',
-    };
     state = state.copyWith(
       learners: const [],
       archivedLearners: [
@@ -7697,20 +6894,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         final snap = await db.collection(col).get();
         for (final doc in snap.docs) {
           refsToDelete.add(doc.reference);
-        }
-      }
-      for (final yr in knownYears) {
-        for (final root in [
-          'diary_by_year',
-          'assessments_by_year',
-          'attendance_by_year',
-          'lessons_by_year',
-          'timetable_by_year',
-        ]) {
-          final snap = await db.collection(root).doc(yr).collection('entries').get();
-          for (final doc in snap.docs) {
-            refsToDelete.add(doc.reference);
-          }
         }
       }
       const chunkSize = 350;

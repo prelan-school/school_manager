@@ -311,8 +311,8 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                           children: [
                             Text(
                               isTransferStatus
-                                  ? 'Moves learner to transferred/{year}/students'
-                                  : 'Moves learner to graduated/{year}/students',
+                                  ? 'Moves learner to exited_learners (Transferred)'
+                                  : 'Moves learner to exited_learners (Graduated)',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
