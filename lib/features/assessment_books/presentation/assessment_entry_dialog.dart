@@ -268,12 +268,14 @@ Future<void> showAssessmentEntryDialog({
                     ),
                     const SizedBox(height: 12),
                     ScholaLottieDropdownField(
-                      isLoading: isSchemesLoading ||
-                          (liveState.hasAnyLoadingScope && strands.isEmpty),
+                      isLoading: isSchemesLoading,
                       needsFetch: needsSchemesFetch && strands.isEmpty,
                       onBeforeOpenFetch: () => dialogRef
                           .read(schoolEcsProvider.notifier)
-                          .ensureSchemesLoaded(),
+                          .ensureSchemesLoaded(
+                            gradeLevel: learnerCls?.gradeLevel,
+                            subjectId: selectedSubjectId,
+                          ),
                       loadingMessage: 'Loading strands...',
                       labelText: classStrands.isNotEmpty
                           ? 'Strand (${learnerCls?.gradeLevel ?? 'Class'} Scheme)'
@@ -314,12 +316,14 @@ Future<void> showAssessmentEntryDialog({
                     ),
                     const SizedBox(height: 12),
                     ScholaLottieDropdownField(
-                      isLoading: isSchemesLoading ||
-                          (liveState.hasAnyLoadingScope && substrands.isEmpty),
+                      isLoading: isSchemesLoading,
                       needsFetch: needsSchemesFetch && substrands.isEmpty,
                       onBeforeOpenFetch: () => dialogRef
                           .read(schoolEcsProvider.notifier)
-                          .ensureSchemesLoaded(),
+                          .ensureSchemesLoaded(
+                            gradeLevel: learnerCls?.gradeLevel,
+                            subjectId: selectedSubjectId,
+                          ),
                       loadingMessage: 'Loading substrands...',
                       labelText: 'Substrand (Linked)',
                       isDense: true,

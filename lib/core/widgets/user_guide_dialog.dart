@@ -5,9 +5,9 @@ import '../docs/schola_user_guide.dart';
 import '../platform/web_io.dart';
 import 'action_feedback.dart';
 
-/// Opens an interactive Adobe-manual-style User Guide dialog with clickable Table
-/// of Contents, section-by-section navigation, and one-click Web HTML / PDF
-/// export.
+/// Opens an interactive manual-style User Guide dialog with role filtering,
+/// searchable Table of Contents, subsection jump chips, and one-click Web HTML
+/// or PDF export.
 Future<void> showScholaUserGuideDialog(
   BuildContext context, {
   String? initialSectionId,
@@ -17,6 +17,16 @@ Future<void> showScholaUserGuideDialog(
     builder: (dialogCtx) =>
         _ScholaUserGuideDialog(initialSectionId: initialSectionId),
   );
+}
+
+enum _GuideRoleFilter {
+  all('All'),
+  admin('Admins'),
+  teacher('Teachers'),
+  parent('Parents');
+
+  const _GuideRoleFilter(this.label);
+  final String label;
 }
 
 class _ScholaUserGuideDialog extends StatefulWidget {
@@ -31,9 +41,11 @@ class _ScholaUserGuideDialog extends StatefulWidget {
 class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
   final _searchCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
+  final Map<String, GlobalKey> _subsectionKeys = {};
 
   // Null means the user is viewing the Table of Contents cover/index view.
   String? _activeSectionId;
+  _GuideRoleFilter _roleFilter = _GuideRoleFilter.all;
 
   @override
   void initState() {
@@ -51,6 +63,10 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
     super.dispose();
   }
 
+  GlobalKey _keyForSubsection(String id) {
+    return _subsectionKeys.putIfAbsent(id, () => GlobalKey());
+  }
+
   void _selectSection(String? sectionId) {
     setState(() {
       _activeSectionId = sectionId;
@@ -60,13 +76,40 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
     }
   }
 
+  void _jumpToSubsection(String subId) {
+    final key = _subsectionKeys[subId];
+    final targetCtx = key?.currentContext;
+    if (targetCtx == null) return;
+    Scrollable.ensureVisible(
+      targetCtx,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      alignment: 0.04,
+    );
+  }
+
+  bool _matchesRole(GuideSection sec) {
+    if (_roleFilter == _GuideRoleFilter.all) return true;
+    final lower = sec.audience.toLowerCase();
+    if (lower == 'all users') return true;
+    return switch (_roleFilter) {
+      _GuideRoleFilter.all => true,
+      _GuideRoleFilter.admin => lower.contains('admin'),
+      _GuideRoleFilter.teacher => lower.contains('teacher'),
+      _GuideRoleFilter.parent =>
+        lower.contains('parent') || lower.contains('guardian'),
+    };
+  }
+
   List<GuideSection> _filteredSections(String query) {
     final q = query.trim().toLowerCase();
-    if (q.isEmpty) return scholaUserGuideSections;
     return scholaUserGuideSections.where((sec) {
+      if (!_matchesRole(sec)) return false;
+      if (q.isEmpty) return true;
       if (sec.title.toLowerCase().contains(q) ||
           sec.audience.toLowerCase().contains(q) ||
-          sec.summary.toLowerCase().contains(q)) {
+          sec.summary.toLowerCase().contains(q) ||
+          (sec.pathHint?.toLowerCase().contains(q) ?? false)) {
         return true;
       }
       for (final sub in sec.subsections) {
@@ -78,14 +121,31 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
         }
       }
       if (sec.table != null) {
+        if ((sec.table!.caption?.toLowerCase().contains(q) ?? false) ||
+            sec.table!.headers.any((h) => h.toLowerCase().contains(q))) {
+          return true;
+        }
         for (final row in sec.table!.rows) {
           if (row.any((cell) => cell.toLowerCase().contains(q))) {
             return true;
           }
         }
       }
+      if (sec.callout != null) {
+        if (sec.callout!.title.toLowerCase().contains(q) ||
+            sec.callout!.body.toLowerCase().contains(q)) {
+          return true;
+        }
+      }
       return false;
     }).toList();
+  }
+
+  void _resetFilters() {
+    setState(() {
+      _searchCtrl.clear();
+      _roleFilter = _GuideRoleFilter.all;
+    });
   }
 
   @override
@@ -113,7 +173,7 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: 1080,
+          maxWidth: 1100,
           maxHeight: size.height * 0.9,
         ),
         child: Column(
@@ -231,7 +291,7 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Container(
-                          width: 285,
+                          width: 292,
                           decoration: BoxDecoration(
                             color: p.surfaceSubtle,
                             border: Border(
@@ -261,42 +321,65 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
                               bottom: BorderSide(color: p.border),
                             ),
                           ),
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Expanded(
-                                child: DropdownButtonFormField<String?>(
-                                  key: ValueKey(_activeSectionId),
-                                  initialValue: _activeSectionId,
-                                  isExpanded: true,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Jump to Section',
-                                    isDense: true,
-                                  ),
-                                  items: [
-                                    const DropdownMenuItem<String?>(
-                                      value: null,
-                                      child: Text('Table of Contents'),
-                                    ),
-                                    ...scholaUserGuideSections.map(
-                                      (sec) => DropdownMenuItem<String?>(
-                                        value: sec.id,
-                                        child: Text(
-                                          '${sec.number}. ${sec.title}',
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: DropdownButtonFormField<String?>(
+                                      key: ValueKey((
+                                        _activeSectionId,
+                                        _roleFilter,
+                                        filtered.length,
+                                      )),
+                                      initialValue:
+                                          _activeSectionId != null &&
+                                              filtered.any(
+                                                (s) => s.id == _activeSectionId,
+                                              )
+                                          ? _activeSectionId
+                                          : null,
+                                      isExpanded: true,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Jump to Section',
+                                        isDense: true,
                                       ),
+                                      items: [
+                                        const DropdownMenuItem<String?>(
+                                          value: null,
+                                          child: Text('Table of Contents'),
+                                        ),
+                                        ...filtered.map(
+                                          (sec) => DropdownMenuItem<String?>(
+                                            value: sec.id,
+                                            child: Text(
+                                              '${sec.number}. ${sec.title}',
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                      onChanged: _selectSection,
+                                    ),
+                                  ),
+                                  if (_activeSectionId != null) ...[
+                                    const SizedBox(width: 8),
+                                    OutlinedButton(
+                                      onPressed: () => _selectSection(null),
+                                      child: const Text('Contents'),
                                     ),
                                   ],
-                                  onChanged: _selectSection,
-                                ),
+                                ],
                               ),
-                              if (_activeSectionId != null) ...[
-                                const SizedBox(width: 8),
-                                OutlinedButton(
-                                  onPressed: () => _selectSection(null),
-                                  child: const Text('Contents'),
-                                ),
-                              ],
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(child: _buildSearchField(context)),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              _buildRoleFilterStrip(context),
                             ],
                           ),
                         ),
@@ -317,6 +400,61 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
     );
   }
 
+  Widget _buildSearchField(BuildContext context) {
+    return TextField(
+      controller: _searchCtrl,
+      decoration: InputDecoration(
+        hintText: 'Search steps, pages, or codes...',
+        prefixIcon: const Icon(Icons.search, size: 17),
+        isDense: true,
+        suffixIcon: _searchCtrl.text.isEmpty
+            ? null
+            : IconButton(
+                tooltip: 'Clear search',
+                icon: const Icon(Icons.close, size: 16),
+                onPressed: () {
+                  _searchCtrl.clear();
+                  setState(() {});
+                },
+              ),
+      ),
+      onChanged: (_) => setState(() {}),
+    );
+  }
+
+  Widget _buildRoleFilterStrip(BuildContext context) {
+    final p = context.schola;
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: _GuideRoleFilter.values.map((filter) {
+        final active = _roleFilter == filter;
+        return InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => setState(() => _roleFilter = filter),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            decoration: BoxDecoration(
+              color: active ? p.primarySoftBg : p.surface,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: active ? p.primarySoftBorder : p.border,
+              ),
+            ),
+            child: Text(
+              filter.label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: active ? p.primary : p.textSecondary,
+              ),
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
   Widget _buildTocRail(BuildContext context, List<GuideSection> filtered) {
     final p = context.schola;
     return Column(
@@ -324,28 +462,27 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-          child: TextField(
-            controller: _searchCtrl,
-            decoration: InputDecoration(
-              hintText: 'Filter guide...',
-              prefixIcon: const Icon(Icons.search, size: 17),
-              isDense: true,
-              suffixIcon: _searchCtrl.text.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.close, size: 16),
-                      onPressed: () {
-                        _searchCtrl.clear();
-                        setState(() {});
-                      },
-                    ),
+          child: _buildSearchField(context),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: _buildRoleFilterStrip(context),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 12, 6),
+          child: Text(
+            '${filtered.length} OF ${scholaUserGuideSections.length} CHAPTERS',
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.7,
+              color: p.textMuted,
             ),
-            onChanged: (_) => setState(() {}),
           ),
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(10, 4, 10, 14),
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 14),
             children: [
               _railTile(
                 context,
@@ -466,7 +603,7 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Everything You Need to Use Schola',
+                    'Step-by-Step Guide to the Updated Schola Workspace',
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
@@ -476,7 +613,7 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Select any chapter below to jump directly to step-by-step instructions. To keep an offline Adobe-style PDF with clickable links, click Save / Print PDF above.',
+                    'Filter by role or search for any task (for example, Load Logs, Quick Jump, Data Templates, or Copy From). Click Save / Print PDF above for an offline copy with working links.',
                     style: TextStyle(
                       fontSize: 13,
                       height: 1.45,
@@ -487,93 +624,139 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
               ),
             ),
             const SizedBox(height: 16),
-            for (final sec in filtered)
+            if (filtered.isEmpty)
               Container(
-                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(22),
                 decoration: BoxDecoration(
-                  color: p.surface,
+                  color: p.surfaceSubtle,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: p.border),
                 ),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => _selectSection(sec.id),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 13,
+                child: Column(
+                  children: [
+                    Icon(Icons.search_off_outlined, size: 28, color: p.textMuted),
+                    const SizedBox(height: 8),
+                    Text(
+                      'No matching guide chapters',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
                     ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 30,
-                          height: 30,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: p.primarySoftBg,
-                            borderRadius: BorderRadius.circular(7),
-                            border: Border.all(color: p.primarySoftBorder),
-                          ),
-                          child: Text(
-                            sec.number,
-                            style: TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: p.primary,
+                    const SizedBox(height: 4),
+                    Text(
+                      'Try a broader keyword or switch the role filter back to All.',
+                      style: TextStyle(fontSize: 12.5, color: p.textMuted),
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton(
+                      onPressed: _resetFilters,
+                      child: const Text('Reset Filters'),
+                    ),
+                  ],
+                ),
+              )
+            else
+              for (final sec in filtered)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => _selectSection(sec.id),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 13,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 30,
+                            height: 30,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: p.primarySoftBg,
+                              borderRadius: BorderRadius.circular(7),
+                              border: Border.all(color: p.primarySoftBorder),
+                            ),
+                            child: Text(
+                              sec.number,
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: p.primary,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      sec.title,
+                                      style: TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                    ScholaBadge(
+                                      label: sec.audience,
+                                      foreground: p.textSecondary,
+                                      background: p.surfaceMuted,
+                                      borderColor: p.border,
+                                    ),
+                                  ],
+                                ),
+                                if (sec.pathHint != null &&
+                                    sec.pathHint!.isNotEmpty) ...[
+                                  const SizedBox(height: 3),
                                   Text(
-                                    sec.title,
+                                    sec.pathHint!,
                                     style: TextStyle(
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.textPrimary,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textMuted,
                                     ),
                                   ),
-                                  ScholaBadge(
-                                    label: sec.audience,
-                                    foreground: p.textSecondary,
-                                    background: p.surfaceMuted,
-                                    borderColor: p.border,
-                                  ),
                                 ],
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                sec.summary,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  height: 1.4,
-                                  color: p.textSecondary,
+                                const SizedBox(height: 4),
+                                Text(
+                                  sec.summary,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    height: 1.4,
+                                    color: p.textSecondary,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Icon(
-                          Icons.arrow_forward,
-                          size: 18,
-                          color: p.primary,
-                        ),
-                      ],
+                          const SizedBox(width: 10),
+                          Icon(
+                            Icons.arrow_forward,
+                            size: 18,
+                            color: p.primary,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
           ],
         ),
       );
@@ -628,6 +811,26 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
               ),
             ],
           ),
+          if (activeSection.pathHint != null &&
+              activeSection.pathHint!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Icon(Icons.place_outlined, size: 14, color: p.textMuted),
+                Text(
+                  'Where to find it: ${activeSection.pathHint!}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: p.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 10),
           Divider(height: 1, color: p.border),
           const SizedBox(height: 12),
@@ -639,79 +842,125 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
               color: p.textSecondary,
             ),
           ),
-          for (final sub in activeSection.subsections) ...[
-            const SizedBox(height: 20),
+          if (activeSection.subsections.length > 1) ...[
+            const SizedBox(height: 12),
             Text(
-              sub.title,
+              'IN THIS SECTION',
               style: TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w700,
-                color: p.textPrimary,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.7,
+                color: p.textMuted,
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              sub.summary,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.45,
-                color: p.textSecondary,
-              ),
-            ),
-            if (sub.steps.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              for (var s = 0; s < sub.steps.length; s++)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.surfaceSubtle,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 22,
-                        height: 22,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: activeSection.subsections
+                  .map(
+                    (sub) => ActionChip(
+                      label: Text(
+                        sub.title,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
                           color: p.textPrimary,
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: Text(
-                          '${s + 1}',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: p.surface,
-                          ),
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          sub.steps[s],
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1.45,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-            if (sub.bullets.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              for (final b in sub.bullets) _bulletRow(context, b),
-            ],
+                      backgroundColor: p.surfaceSubtle,
+                      side: BorderSide(color: p.border),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _jumpToSubsection(sub.id),
+                    ),
+                  )
+                  .toList(),
+            ),
           ],
+          for (final sub in activeSection.subsections)
+            Container(
+              key: _keyForSubsection(sub.id),
+              margin: const EdgeInsets.only(top: 18),
+              padding: const EdgeInsets.only(top: 14),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: p.border)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    sub.title,
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    sub.summary,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.45,
+                      color: p.textSecondary,
+                    ),
+                  ),
+                  if (sub.steps.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    for (var s = 0; s < sub.steps.length; s++)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 22,
+                              height: 22,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: p.textPrimary,
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                '${s + 1}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.surface,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                sub.steps[s],
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.45,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  if (sub.bullets.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    for (final b in sub.bullets) _bulletRow(context, b),
+                  ],
+                ],
+              ),
+            ),
           if (activeSection.table != null) ...[
             const SizedBox(height: 18),
             _buildTable(context, activeSection.table!),

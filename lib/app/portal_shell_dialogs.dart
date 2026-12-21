@@ -332,11 +332,7 @@ void showPortalQuickJumpDialog(
   Timer? debounce;
   var query = '';
   var dialogOpen = true;
-
-  if (role != PortalRole.parent &&
-      !ref.read(schoolEcsProvider).isScopeLoaded('learners:ALL')) {
-    unawaited(ref.read(schoolEcsProvider.notifier).ensureLearnersLoaded());
-  }
+  var loadingLearners = false;
 
   showDialog<void>(
     context: context,
@@ -650,6 +646,57 @@ void showPortalQuickJumpDialog(
                                 ),
                               ),
                               Divider(height: 16, color: p.divider),
+                            ],
+                            if (role != PortalRole.parent &&
+                                !ecsState.isScopeLoaded('learners:ALL')) ...[
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  alignment: WrapAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      query.isEmpty
+                                          ? 'Showing already-loaded learners only.'
+                                          : 'Load all learners to search the whole school.',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: p.textMuted,
+                                      ),
+                                    ),
+                                    TextButton.icon(
+                                      onPressed: loadingLearners
+                                          ? null
+                                          : () async {
+                                              setDialogState(
+                                                () => loadingLearners = true,
+                                              );
+                                              await ref
+                                                  .read(
+                                                    schoolEcsProvider.notifier,
+                                                  )
+                                                  .ensureLearnersLoaded();
+                                              if (dialogOpen) {
+                                                setDialogState(
+                                                  () => loadingLearners = false,
+                                                );
+                                              }
+                                            },
+                                      icon: const Icon(
+                                        Icons.download_for_offline_outlined,
+                                        size: 15,
+                                      ),
+                                      label: Text(
+                                        loadingLearners
+                                            ? 'Loading...'
+                                            : 'Load All Learners',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ],
                             if (matchingLearners.isNotEmpty) ...[
                               Text(

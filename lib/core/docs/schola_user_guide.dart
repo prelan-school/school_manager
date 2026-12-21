@@ -47,6 +47,7 @@ class GuideSection {
     required this.title,
     required this.audience,
     required this.summary,
+    this.pathHint,
     this.subsections = const [],
     this.table,
     this.callout,
@@ -57,51 +58,67 @@ class GuideSection {
   final String title;
   final String audience;
   final String summary;
+  final String? pathHint;
   final List<GuideSubsection> subsections;
   final GuideTableData? table;
   final GuideCallout? callout;
 }
 
-const String scholaUserGuideEdition = 'Edition 2026 · School Operations Manual';
+const String scholaUserGuideEdition =
+    'Edition 2026 · Updated Layout & Operations Manual';
 
 const List<GuideSection> scholaUserGuideSections = [
   GuideSection(
     id: 'sec-01',
     number: '01',
-    title: 'Getting Started & Workspace Basics',
+    title: 'Getting Started & Top Bar Layout',
     audience: 'All Users',
+    pathHint: 'Top Bar · Settings Menu · Left Sidebar',
     summary:
-        'Sign in with your school email or Google account, stay signed in automatically, and move cleanly between pages.',
+        'Sign in securely, learn the streamlined top bar, and find every common tool in one place without duplicate menus.',
     subsections: [
       GuideSubsection(
         id: 'sec-01-signin',
         title: 'Signing In & Verifying Your Account',
         summary:
-            'Your school administrator registers your email address before your first visit. Sign in using either your email and password or Google.',
+            'Your school administrator creates your account email before your first visit. Use email/password or Google to sign in.',
         steps: [
-          'Open the Schola portal in your browser and enter your registered school email address and password, or select Continue with Google.',
-          'If this is your first email sign-in, open the verification link sent to your inbox, then select "I\'ve Verified — Continue" to enter your dashboard.',
-          'Once verified and signed in, future visits open your dashboard automatically without asking you to sign in again.',
-          'To reset a forgotten password before signing in, choose "Forgot / reset password?" on the sign-in card. Once signed in, use Settings > Update Password anytime.',
+          'Open the Schola portal in your browser and enter your registered school email and password, or click Continue with Google.',
+          'For first-time email sign-ins, open the verification email sent to your inbox, then click "I\'ve Verified — Continue" to open your dashboard.',
+          'After verification, Schola keeps your session active so future visits open straight to your home workspace.',
+          'If you forget your password before signing in, click "Forgot / reset password?" on the sign-in screen. Once signed in, change it anytime from Settings > Update Password.',
         ],
       ),
       GuideSubsection(
-        id: 'sec-01-navigation',
-        title: 'Everyday Controls & Shortcuts',
+        id: 'sec-01-topbar',
+        title: 'Streamlined Top Bar & Settings Menu',
         summary:
-            'Key tools stay anchored along the top bar and side menu across desktop, tablet, and phone screens.',
+            'All global tools live once in the top bar so screens stay calm and uncluttered across desktop, tablet, and phone.',
         bullets: [
-          'Left Navigation Menu: Organized into Daily Operations, Learner Progress, Curriculum & Lessons, and Administration & Mapping. Collapse or expand it using the sidebar button at the top left.',
-          'Quick Jump (Ctrl + K / Cmd + K): Press the keyboard shortcut or click Quick Jump in the top bar to search pages, learners, or classrooms immediately.',
-          'Academic Year Switcher: Switch between Planned, Active, and Archived school years at the top right to review timetables, schemes, lessons, and assessments for that year.',
-          'Theme & Language: Switch between Light and Dark appearance under Settings, and toggle English or Kiswahili on the sign-in screen.',
+          'Sidebar Toggle & Breadcrumb: Collapse or expand the left menu from the top-left button. The active module name expands cleanly across the available width.',
+          'Quick Jump (Ctrl + K / Cmd + K): Search and jump to instant Actions (Take Attendance Register, Open Weekly Timetable, Enroll / Manage Learners, Manage Teachers, Manage Classrooms, School Years & Rollover), sections, learners, or classrooms.',
+          'Quick Actions (Admins & Teachers): One unified menu in the top bar for Take Register, Log Absence, and (for admins) enrolling a learner.',
+          'Academic Year Switcher: Switch between Planned, Active, and Archived years at the top right to review year-specific timetables, schemes, lesson plans, and assessments.',
+          'Settings Menu (Gear Icon): Houses User Guide (Web & PDF), Data Templates (admins and teachers), Light / Dark appearance toggle, Update Password, and Sign Out.',
+        ],
+      ),
+      GuideSubsection(
+        id: 'sec-01-sidebar',
+        title: 'Left Navigation Groups',
+        summary:
+            'Menu items are grouped by daily school flow and tailored to your role.',
+        bullets: [
+          'Daily Operations: Home & Calendar, Timetable & Days, and Class Register.',
+          'Learner Progress: Learners Directory (or My Child\'s Details for parents), School Diary, and Assessment Books.',
+          'Curriculum & Lessons: Schemes of Work and Lesson Plans.',
+          'Administration & Mapping (Admins): Coverage & Attribution, Classrooms & Teachers, Families & Bus Zones, School Setup, Staff & Guardian Access, and Custom Fields & Layout.',
         ],
       ),
     ],
     callout: GuideCallout(
-      title: 'Good to Know',
+      title: 'Where Did Templates, Guide & Theme Go?',
       body:
-          'Teachers and parents do not self-register. If your email is not recognized, ask your school administrator to add it under Staff & Guardian Access.',
+          'To remove clutter and duplicate buttons, User Guide (Web & PDF), Data Templates, and the Light/Dark theme switch are now centralized under the top-right Settings gear menu. The User Guide is also accessible directly from the sign-in screen.',
       tone: GuideCalloutTone.tip,
     ),
   ),
@@ -110,156 +127,225 @@ const List<GuideSection> scholaUserGuideSections = [
     number: '02',
     title: 'Roles & What You Can See',
     audience: 'All Users',
+    pathHint: 'Role-Based Access Overview',
     summary:
-        'Each person sees only the workspaces and records appropriate for their school role.',
+        'Each user sees only the workspaces, menus, and learner records appropriate for their assigned school role.',
     table: GuideTableData(
-      caption: 'Access Summary by School Role',
-      headers: ['Workspace Area', 'Administrator', 'Teacher', 'Parent / Guardian'],
+      caption: 'Workspace Access by School Role',
+      headers: [
+        'Workspace Area',
+        'Administrator',
+        'Teacher',
+        'Parent / Guardian',
+      ],
       rows: [
         [
           'Home & Calendar',
-          'Full school events, daily alerts, and priority summary',
-          'Class events, teaching checklist, and schedule',
+          'Full school events, daily alerts, and priority insights',
+          'Class events, teaching checklist, and daily schedule',
           'School & child calendar events and daily summary',
         ],
         [
-          'Timetable & Class Register',
-          'Configure days, streams, periods, and take roll call',
-          'View My Teaching Matrix timetable; record daily attendance for assigned classes',
-          'View linked child timetable & attendance on Child Details',
+          'Timetable & Days',
+          'Full day mapping, shared blocks, copy tools, and PDF exports',
+          'Teacher Schedule showing assigned days, classes, and learning areas',
+          'Linked child timetable shown inside My Child\'s Details',
+        ],
+        [
+          'Class Register',
+          'Take and review daily attendance for any class stream',
+          'Record daily attendance for assigned classes',
+          'Child attendance history inside My Child\'s Details',
         ],
         [
           'Learners & Reports',
-          'All enrolled, graduated, and transferred cohorts',
-          'View learners and reports for assigned class teacher streams',
-          'Linked children only (switch children in sidebar)',
+          'All enrolled, graduated, and transferred cohorts (loaded on demand)',
+          'Learners and reports for assigned streams',
+          'Linked children only (switch via Active Child Profile)',
         ],
         [
           'Diary & Assessment Books',
-          'Write notes, review sign-offs, and record/audit scores',
+          'Write notes, review sign-offs, and record or audit scores',
           'Send diary notes to assigned classes; grade assigned subjects',
           'Read diary notes, sign off homework, and view mastery',
         ],
         [
           'Schemes & Lesson Plans',
-          'Manage school-wide schemes, rubrics, and lesson plans',
-          'View and manage schemes and lesson plans for assigned subjects',
+          'Manage school-wide schemes, codes, and lesson plans',
+          'Manage schemes and lesson plans for assigned subjects',
           'Not shown',
         ],
         [
           'Setup, Users & Rollover',
-          'Full setup, spreadsheet imports, rollover, and archives',
+          'Full setup, access control, custom fields, rollover, and archive',
           'Not shown',
           'Not shown',
         ],
       ],
     ),
     callout: GuideCallout(
-      title: 'Multiple Children in One Family',
+      title: 'Parents with More Than One Child',
       body:
-          'Parents with more than one child at the school can switch between children from the Active Child Profile selector at the top of the left sidebar.',
+          'Use the Active Child Profile selector at the top of the left sidebar to switch cleanly between linked children. Teachers and parents do not self-register; ask your school administrator if your email needs to be added or updated.',
       tone: GuideCalloutTone.info,
     ),
   ),
   GuideSection(
     id: 'sec-03',
     number: '03',
-    title: 'Home Dashboard & School Calendar',
+    title: 'How On-Demand Loading Works',
     audience: 'All Users',
+    pathHint: 'Learners · Diary · Assessments · Schemes · Lessons · Families · Setup',
     summary:
-        'Start each morning with a clear summary strip, prioritized tasks, and a shared school calendar.',
+        'Schola does not dump your entire school database onto the screen when you open a page. Pick the exact class, date, subject, or year you want, then click Load.',
     subsections: [
       GuideSubsection(
-        id: 'sec-03-home',
-        title: 'Daily Overview & Attention Checklist',
+        id: 'sec-03-why',
+        title: 'Why Screens Wait for You to Choose First',
         summary:
-            'The Home screen highlights what matters most for your role today.',
+            'Targeted loading keeps every page calm, responsive, and light on school laptops, tablets, and data bundles.',
         bullets: [
-          'Summary Cards: See today\'s attendance status, active lessons, upcoming events, and mastery highlights at a glance.',
-          'What Needs Attention Today: Direct action items such as unmarked registers, pending parent diary sign-offs, or upcoming lessons.',
-          'Priority School Insights (Administrators): Highlights pacing gaps, class averages, and operational priorities across the school.',
-        ],
-      ),
-      GuideSubsection(
-        id: 'sec-03-calendar',
-        title: 'Using the School Calendar',
-        summary:
-            'Keep track of exams, term holidays, meetings, sports days, and classroom activities in one view.',
-        steps: [
-          'Select any category filter (All, Holiday, Exam, Meeting, Sports, Event) to focus the calendar.',
-          'Click any date cell on the calendar to open the Day Events window and read full event details.',
-          'Administrators and Teachers can select Add Event inside the calendar dialog to publish school-wide or class-specific dates.',
+          'No Sudden Jitter: Opening a page loads lightweight school setup catalogs first so dropdowns are ready immediately.',
+          'Exact Scopes Only: You fetch only the class stream, date, grade/subject, or exit cohort you actually need to inspect or edit.',
+          'Manual Refresh: After loading a selection, the button switches to Refresh so you can pull fresh updates anytime.',
+          'Parent Exception: Parents automatically see their own linked children immediately without extra clicks.',
         ],
       ),
     ],
-  ),
-  GuideSection(
-    id: 'sec-04',
-    number: '04',
-    title: 'Timetable & Daily Attendance',
-    audience: 'Administrators & Teachers',
-    summary:
-        'Organize weekly class periods and mark daily attendance in seconds.',
-    subsections: [
-      GuideSubsection(
-        id: 'sec-04-timetable',
-        title: 'Weekly Timetable, My Teaching Matrix & Day Mapping',
-        summary:
-            'Teachers open directly to their own green-highlighted Days by Classes and Learning Areas table, while administrators configure school-wide schedules and day mapping.',
-        steps: [
-          'Open Timetable & Days from Daily Operations. Teachers automatically see My Teaching Matrix showing only their mapped days, classes/streams, periods, time slots, and learning areas highlighted in green.',
-          'Filter My Teaching Matrix by a specific assigned learning area or review your scheduled classes across mapped school days.',
-          'Administrators can switch between My Teaching Matrix, Single Class Schedule, and School-Wide Day Matrix, or configure Day Mapping, Class Streams, Teacher, Learning Area, Time Range, and Room assignments.',
+    table: GuideTableData(
+      caption: 'On-Demand Loading Map Across Schola',
+      headers: ['Page', 'Pick First', 'Button to Click'],
+      rows: [
+        [
+          'Learners Directory',
+          'Enrolled: Class / Stream. Graduated or Transferred: Exit Cohort Year (or All Years).',
+          'Load Learners / Load Graduated / Load Transferred',
         ],
-      ),
-      GuideSubsection(
-        id: 'sec-04-register',
-        title: 'Taking the Daily Class Register',
-        summary:
-            'Record attendance statuses accurately with fast one-click shortcuts.',
-        steps: [
-          'Open Class Register, pick the date and classroom, and review the learner list.',
-          'Mark each learner as Present, Late, Absent, or Excused.',
-          'Use Mark All Present to start from a full class, or Same as Yesterday to carry forward the previous school day\'s statuses and adjust exceptions.',
-          'Staff members can optionally check the Uniform Check box during morning roll call.',
+        [
+          'School Setup > Learners',
+          'Class / Stream (or All Classrooms), or Exit Year, plus optional search.',
+          'Load Learners / Load Graduated / Load Transferred',
         ],
-      ),
-    ],
+        [
+          'School Diary',
+          'Class / Stream and Date.',
+          'Load Logs (then Refresh Logs)',
+        ],
+        [
+          'Assessment Books',
+          'Class / Stream and Subject (or Learning Area).',
+          'Load Scores / Load Selected (then Refresh Scores)',
+        ],
+        [
+          'Schemes of Work',
+          'Grade and Subject.',
+          'Load Schemes (then Refresh Schemes)',
+        ],
+        [
+          'Lesson Plans',
+          'Class / Stream filter.',
+          'Load Plans (then Refresh)',
+        ],
+        [
+          'Families & Bus Zones',
+          'No extra filter required before loading.',
+          'Load Families (then Refresh)',
+        ],
+      ],
+    ),
     callout: GuideCallout(
-      title: 'Attendance Privacy',
+      title: 'Empty Count Before Loading Is Normal',
       body:
-          'Parents see their child\'s daily attendance history on the Child Details page, while internal staff uniform notes remain visible only to teachers and administrators.',
+          'Before you click Load on a scoped screen, Schola shows a "Ready to load" prompt and hides misleading (0) counts on cohort tabs until records are fetched.',
       tone: GuideCalloutTone.note,
     ),
   ),
   GuideSection(
-    id: 'sec-05',
-    number: '05',
-    title: 'Learners Directory, Profiles & Official Reports',
+    id: 'sec-04',
+    number: '04',
+    title: 'Home Dashboard & School Calendar',
     audience: 'All Users',
+    pathHint: 'Daily Operations > Home & Calendar',
     summary:
-        'Browse enrolled learners, review historical graduate and transfer cohorts, and print clean PDF student reports.',
+        'Start the day with a focused overview, action checklist, and shared school calendar.',
     subsections: [
       GuideSubsection(
-        id: 'sec-05-directory',
-        title: 'Enrolled, Graduated & Transferred Learners',
+        id: 'sec-04-home',
+        title: 'Daily Overview & Priority Checklist',
         summary:
-            'Currently enrolled learners always stay visible regardless of which Academic Year you are inspecting.',
+            'The Home workspace adapts to your role and keeps key daily items visible without crowding the screen.',
         bullets: [
-          'Enrolled Tab: Shows every active student across all classrooms. Filter by classroom or search by learner name or admission number.',
-          'Graduated & Transferred Tabs: Displays learners who exited the school, neatly grouped by Cohort Year (for example, Class of 2026) so historical records never clutter current classes.',
-          'Re-Enroll & Export: Administrators can re-enroll a previously exited learner back into an active class or click Export CSV for a spreadsheet roster.',
+          'Summary Strip: Attendance status, active lessons, upcoming events, and mastery highlights at a glance.',
+          'What Needs Attention Today: Direct links for unmarked registers, pending parent diary sign-offs, or upcoming lessons.',
+          'Priority School Insights (Admins): Flags pacing gaps, class trends, and operational priorities across the school.',
+          'Fast Actions: Use the Quick Actions button in the top bar (Take Register, Log Absence, Enroll Learner) from any page instead of returning to Home.',
         ],
       ),
       GuideSubsection(
-        id: 'sec-05-profile',
-        title: 'Learner Details & Printable PDF Report',
+        id: 'sec-04-calendar',
+        title: 'Managing the School Calendar',
         summary:
-            'Click any learner card to open their complete longitudinal profile.',
+            'Track term dates, exams, meetings, holidays, and sports days in one shared calendar.',
         steps: [
-          'Filter the profile by timeframe (This Week, This Month, Full Year, or All Time) to inspect subject mastery progress, growth charts, attendance breakdown, and diary history.',
-          'Click Print / Save PDF to generate an official formatted learner report ready to print or save as a PDF.',
-          'Administrators and Teachers can edit learner details (name, guardian contact, transport zone, or enrollment status including Graduation or Transfer) using the Edit Profile action.',
+          'Use the category filters (All, Holiday, Exam, Meeting, Sports, Event) to focus on specific dates.',
+          'Click any day cell to open the Day Events window and review event details.',
+          'Administrators and Teachers can choose Add Event inside the calendar window to publish school-wide or class-specific entries.',
+        ],
+      ),
+    ],
+  ),
+  GuideSection(
+    id: 'sec-05',
+    number: '05',
+    title: 'Weekly Timetable & Day Mapping',
+    audience: 'Administrators & Teachers',
+    pathHint: 'Daily Operations > Timetable & Days',
+    summary:
+        'Map school days quickly, place lessons and shared break/assembly blocks, copy schedules across streams, and print clean PDFs.',
+    subsections: [
+      GuideSubsection(
+        id: 'sec-05-views',
+        title: 'Choosing the Right Timetable View',
+        summary:
+            'Switch smoothly between three structured schedule views depending on your role.',
+        bullets: [
+          'Single Class Schedule (Admins): Build and review one classroom stream\'s weekly periods, breaks, and teacher assignments.',
+          'School Day View (Admins): Inspect how all classes line up across a mapped school day.',
+          'Teacher Schedule (Admins & Teachers): Teachers open directly to their own assigned days, classes, time slots, and learning areas. Admins can inspect any teacher\'s schedule.',
+        ],
+      ),
+      GuideSubsection(
+        id: 'sec-05-setup',
+        title: 'Quick First-Time Setup & Copying Schedules',
+        summary:
+            'Avoid manual repetition when setting up a new classroom stream or academic year.',
+        steps: [
+          'If a classroom has 0 active days mapped, the empty screen gives you two direct choices: click Use Standard Mon–Fri for an instant Monday-to-Friday setup, or click Choose Days to pick custom days.',
+          'Use Day Mapping in the toolbar whenever you need to adjust active days or create a new class stream.',
+          'Once one stream is complete (for example, Grade 1 — A), open the next stream and click Copy From... to duplicate its structure and break blocks in one click.',
+          'Add Period Slot becomes active once at least one active day is mapped for the selected classroom.',
+        ],
+      ),
+      GuideSubsection(
+        id: 'sec-05-blocks',
+        title: 'Teaching Periods vs. Shared Non-Teaching Blocks',
+        summary:
+            'Keep real school routines accurate without triggering false clash warnings.',
+        bullets: [
+          'Teaching Lessons: Assign a subject/learning area, teacher, time range, and room. Schola checks for teacher and room collisions automatically.',
+          'Shared Non-Teaching Blocks: Add Assembly, Tea Break, Lunch, or Games across selected classes. Non-teaching blocks skip teacher and room clash warnings.',
+          'Cover / Substitute Teachers: When a teacher is away, assign a substitute teacher on the slot so the matrix clearly marks coverage.',
+        ],
+      ),
+      GuideSubsection(
+        id: 'sec-05-print',
+        title: 'Printing & Saving Timetable PDFs',
+        summary:
+            'Export crisp printable schedules for classroom walls, staff rooms, and parent handouts.',
+        steps: [
+          'Click Print / PDF in the top-right toolbar of the Timetable page.',
+          'Choose Print Class Timetable, Print Teacher Timetable, or Print Master School Grid.',
+          'In your browser print dialog, choose "Save as PDF" or select your school printer.',
         ],
       ),
     ],
@@ -267,95 +353,102 @@ const List<GuideSection> scholaUserGuideSections = [
   GuideSection(
     id: 'sec-06',
     number: '06',
-    title: 'School Diary & Assessment Books',
-    audience: 'All Users',
+    title: 'Daily Class Register & Attendance',
+    audience: 'Administrators & Teachers',
+    pathHint: 'Daily Operations > Class Register',
     summary:
-        'Connect classroom learning with families through daily diary sign-offs and competency-based mastery tracking.',
+        'Take morning roll call quickly with one-click defaults and keep internal uniform notes private.',
     subsections: [
       GuideSubsection(
-        id: 'sec-06-diary',
-        title: 'CBE School Diary & Parent Sign-Off',
+        id: 'sec-06-steps',
+        title: 'Taking & Saving the Register',
         summary:
-            'Teachers send structured daily notes and homework reminders; guardians confirm they have reviewed them.',
+            'Complete a full class register in seconds from any device.',
         steps: [
-          'Open School Diary and choose Add Entry for an individual learner, or Class Broadcast to notify an entire classroom at once.',
-          'Pick a ready-made CBE template to auto-fill competency, core values, and reflection prompts, or write a custom note.',
-          'Parents open their child\'s profile or diary feed and click Sign Off Diary to confirm receipt. Teachers can filter Pending Sign-Off vs Signed to follow up.',
-        ],
-      ),
-      GuideSubsection(
-        id: 'sec-06-assessments',
-        title: 'Assessment Books & Mastery Rubrics',
-        summary:
-            'Evaluate learner performance across four standard CBE mastery levels.',
-        bullets: [
-          'Mastery Scale: EE = Exceeding Expectations (75–100%), ME = Meeting Expectations (50–74%), AE = Approaching Expectations (25–49%), BE = Below Expectations (0–24%).',
-          'Class Matrix: Record scores across an entire class and substrand side by side.',
-          'Student Book: Inspect an individual learner\'s portfolio and print their Official CBE Report Card.',
-          'Scheme Audit & Evaluations Log: Verify which substrands have been assessed and review or filter every logged evaluation.',
+          'Open Class Register from the sidebar (or Quick Actions > Take Register in the top bar).',
+          'Select the Classroom and Date to display that class\'s roll sheet.',
+          'Use Mark All Present to start from a full class, or Same as Yesterday to copy the previous school day\'s statuses and update only exceptions.',
+          'Mark individual learners as Present, Late, Absent, or Excused, and optionally tick the Uniform Check box.',
+          'Review and save. You can also export that day\'s register sheet as CSV when needed.',
         ],
       ),
     ],
+    callout: GuideCallout(
+      title: 'Attendance Privacy',
+      body:
+          'Parents can view their child\'s attendance history inside My Child\'s Details. Internal staff uniform checks remain visible only to teachers and administrators.',
+      tone: GuideCalloutTone.note,
+    ),
   ),
   GuideSection(
     id: 'sec-07',
     number: '07',
-    title: 'Schemes of Work & Lesson Plans',
-    audience: 'Administrators & Teachers',
+    title: 'Learners Directory, Cohorts & Profiles',
+    audience: 'All Users',
+    pathHint: 'Learner Progress > Learners Directory (or My Child\'s Details)',
     summary:
-        'Plan term-by-term curriculum coverage and track lesson delivery against target periods.',
+        'Load enrolled, graduated, or transferred cohorts on demand, manage parent/guardian details, and print official student PDF reports.',
     subsections: [
       GuideSubsection(
-        id: 'sec-07-schemes',
-        title: 'Organizing Schemes of Work',
+        id: 'sec-07-cohorts',
+        title: 'Loading Enrolled, Graduated & Transferred Cohorts',
         summary:
-            'Build clear term structures for each grade and subject, shared automatically across all streams in that grade.',
-        bullets: [
-          'Select the Grade, Subject, and Term (Term 1, Term 2, or Term 3).',
-          'Create Strands (broad topic headings) and Substrands (specific units with a unique substrand code, week range, learning outcomes, target lessons, teaching resources, assessment methods, and registered EE/ME/AE/BE rubric codes). Every stream in the grade shares and teaches from the same scheme.',
-          'To upload many rows at once, download the Schemes template (which uses the grade column) and Upload Support Guide from Templates.',
+            'Active students persist across academic years, while exited students are safely organized by exit year.',
+        steps: [
+          'Open Learners Directory and choose a cohort tab: Enrolled, Graduated, or Transferred.',
+          'For Enrolled, select a specific Class / Stream and click Load Learners. For Graduated or Transferred, choose a Cohort Year (or All Years) and click Load Graduated or Load Transferred.',
+          'Use the search field to filter loaded learners by name or admission number, or click Refresh to pull updated records.',
+          'Administrators can click Export CSV on any loaded list or Re-enroll a graduated/transferred learner back into active classes.',
         ],
       ),
       GuideSubsection(
-        id: 'sec-07-lessons',
-        title: 'Creating & Tracking Lesson Plans',
+        id: 'sec-07-profile',
+        title: 'Learner Profiles, Guardian Edits & Official PDFs',
         summary:
-            'Link each daily lesson directly to a Scheme Substrand so syllabus coverage updates automatically.',
+            'Open any learner card to inspect longitudinal growth, attendance, and guardian contact details.',
         steps: [
-          'Open Lesson Plans and click New Lesson Plan (or upload multiple plans via spreadsheet).',
-          'Pick the classroom, subject, and matching substrand. Instructional fields from the scheme carry over automatically so you only adjust what is specific to that day.',
-          'Update lesson status from Planned to In Progress or Taught once delivered so school pacing reflects real classroom progress.',
+          'Switch the profile timeframe (This Week, This Month, Full Year, or All Time) to inspect subject mastery progress, growth charts, attendance breakdown, and diary history.',
+          'Click Print / PDF to generate a formatted official learner report ready for printing or saving as PDF.',
+          'Administrators can edit a learner\'s profile and guardian/parent email, phone, transport zone, or enrollment status (Active, Graduated, or Transferred).',
         ],
       ),
     ],
+    callout: GuideCallout(
+      title: 'Graduated & Transferred History Is Always Reversible',
+      body:
+          'Graduated and transferred learners move into the exited learners archive with their past assessments, attendance, and diary records intact. An administrator can restore any learner back to Enrolled anytime.',
+      tone: GuideCalloutTone.tip,
+    ),
   ),
   GuideSection(
     id: 'sec-08',
     number: '08',
-    title: 'Administration, Analytics & Families',
-    audience: 'Administrators',
+    title: 'School Diary & Guardian Sign-Off',
+    audience: 'All Users',
+    pathHint: 'Learner Progress > School Diary',
     summary:
-        'Monitor curriculum pacing, staff workload, household links, user accounts, and custom profile fields.',
+        'Share daily classroom notes and homework reminders per class and date, with clear parent sign-off tracking.',
     subsections: [
       GuideSubsection(
-        id: 'sec-08-coverage',
-        title: 'Coverage, Classrooms & Families',
+        id: 'sec-08-load',
+        title: 'Loading Logs for a Specific Class & Date',
         summary:
-            'Turn daily teaching and attendance records into clear operational visibility.',
-        bullets: [
-          'Coverage & Attribution: Inspect Classrooms & Teachers pacing, Teacher Workload (delivered lessons vs logged assessments), Substrand Pacing, Performance Trends, and the year-grouped Activity Trail.',
-          'Classrooms & Teachers: Drill down into any stream to view room codes, homeroom class teachers, enrollment counts, and subject coverage.',
-          'Families & Bus Zones: Group learners by guardian household, assign transport catchment zones, and monitor guardian diary sign-off rates.',
+            'Diary logs load strictly for the class stream and date you choose.',
+        steps: [
+          'Open School Diary and select the Class / Stream and Date.',
+          'Click Load Logs (or Refresh Logs after adding new entries) to inspect that day\'s diary messages.',
+          'Filter by Pending Sign-Off vs. Signed to follow up with guardians who have not yet acknowledged a note.',
         ],
       ),
       GuideSubsection(
-        id: 'sec-08-access',
-        title: 'Staff & Guardian Access & Custom Fields',
+        id: 'sec-08-write',
+        title: 'Sending Entries & Signing Off',
         summary:
-            'Control who can sign in and tailor learner or staff profiles to fit your school.',
+            'Create individual notes or broadcast to an entire class in one step.',
         steps: [
-          'Open Staff & Guardian Access to add administrator, teacher, or parent email accounts and link parents directly to their children.',
-          'Open Custom Fields & Layout to add extra school-specific fields (for example, medical notes, house/team, or transport card number) to Learner, Teacher, or Classroom forms.',
+          'Click Add Entry to log a note for one learner, or send a note to an entire class stream at once.',
+          'Select a built-in CBE template to prefill competencies, core values, and reflection prompts, or enter custom text.',
+          'Parents open their child\'s profile or diary feed and click Sign Off Diary to confirm they read the entry.',
         ],
       ),
     ],
@@ -363,85 +456,198 @@ const List<GuideSection> scholaUserGuideSections = [
   GuideSection(
     id: 'sec-09',
     number: '09',
-    title: 'School Setup, Spreadsheets & Annual Rollover',
-    audience: 'Administrators',
+    title: 'Assessment Books & Mastery Tracking',
+    audience: 'All Users',
+    pathHint: 'Learner Progress > Assessment Books',
     summary:
-        'Configure core school structures, bulk-edit spreadsheets safely with live codes, and transition cleanly between school years.',
+        'Load scores per class and subject, grade side-by-side in the Class Matrix, and print official CBE report cards.',
     subsections: [
       GuideSubsection(
-        id: 'sec-09-setup',
-        title: 'School Setup & Readiness Checklist',
+        id: 'sec-09-load',
+        title: 'Loading & Recording Assessments',
         summary:
-            'Work through the 5-step checklist in School Setup when onboarding your school or starting a new term.',
-        bullets: [
-          'Manage Subjects, Classrooms, Teachers, Learners, Content Codes (Learning Resources, Assessment Methods, Competencies, Core Values, PCIs, and Rubrics), and Academic Years (Planned, Active, or Archived) from dedicated tabs.',
-          'Use the Archive Vault tab to inspect or restore deleted or archived records whenever needed.',
-        ],
-      ),
-      GuideSubsection(
-        id: 'sec-09-spreadsheets',
-        title: 'Spreadsheet Templates & Upload Support Guide',
-        summary:
-            'Always follow the recommended upload order and export the Upload Support Guide so every code matches your school setup.',
+            'Work cleanly one class and subject at a time without slow bulk fetches.',
         steps: [
-          'Recommended Import Order: (1) Subjects, Classrooms & Teachers -> (2) Learners Roster -> (3) Schemes of Work -> (4) Lesson Plans -> (5) Assessment Scores.',
-          'Open Templates in School Setup (or Schemes / Lessons / Assessments) and download the Upload Support Guide (.html or PDF) alongside your template.',
-          'Copy exact grade labels (for Schemes), subject codes, classroom names (for Lesson Plans and Learners), substrand codes, resource/method/rubric codes, and admission numbers directly from the guide into your spreadsheet before uploading.',
-        ],
-      ),
-      GuideSubsection(
-        id: 'sec-09-rollover',
-        title: 'Running the Annual Year Rollover',
-        summary:
-            'Advance all enrolled classes smoothly at the end of an academic year without losing past records.',
-        steps: [
-          'Open School Setup > Academic Years and select Run Annual Rollover.',
-          'Confirm the source year and target year, review each class\'s promotion mapping (for example, Grade 4 moves to Grade 5, and final-year learners graduate into Class of YYYY), and optionally copy or carry forward scheme templates.',
-          'Run the rollover. If anything needs adjustment afterward, a safe rollback option is available in the Academic Years history.',
+          'Open Assessment Books and pick the Class / Stream and Subject (or Learning Area).',
+          'Click Load Scores (or Load Selected in the toolbar) to fetch learners, linked scheme topics, and recorded scores for that selection.',
+          'Switch tabs between Class Matrix (record an entire class side by side), Student Book (individual learner portfolio and printable CBE Report Card), Scheme Audit (check unassessed substrands), and Evaluations Log.',
+          'To upload assessment sheets in bulk, open Settings > Data Templates (or Templates inside Assessment Books) for the prefilled class template.',
         ],
       ),
     ],
-    callout: GuideCallout(
-      title: 'Why Active Learners Stay Visible Across Years',
-      body:
-          'Switching the Academic Year selector changes year-specific curriculum, timetables, lessons, and assessments. Active students remain in the Enrolled roster at all times, while graduates and transfers are organized neatly by their exit cohort year.',
-      tone: GuideCalloutTone.tip,
+    table: GuideTableData(
+      caption: 'CBE Mastery Scale Reference',
+      headers: ['Code', 'Mastery Level', 'Score Band'],
+      rows: [
+        ['EE', 'Exceeding Expectations', '75% – 100%'],
+        ['ME', 'Meeting Expectations', '50% – 74%'],
+        ['AE', 'Approaching Expectations', '25% – 49%'],
+        ['BE', 'Below Expectations', '0% – 24%'],
+      ],
     ),
   ),
   GuideSection(
     id: 'sec-10',
     number: '10',
-    title: 'Quick Reference & Common Questions',
-    audience: 'All Users',
+    title: 'Schemes of Work & Lesson Plans',
+    audience: 'Administrators & Teachers',
+    pathHint: 'Curriculum & Lessons > Schemes of Work / Lesson Plans',
     summary:
-        'Direct answers to the questions school staff and parents ask most often.',
+        'Plan term structures once per grade and link daily lessons directly to substrands so coverage updates automatically.',
+    subsections: [
+      GuideSubsection(
+        id: 'sec-10-schemes',
+        title: 'Working with Schemes of Work',
+        summary:
+            'Schemes are shared automatically across all streams belonging to the same grade.',
+        steps: [
+          'Open Schemes of Work, select the Grade and Subject, and click Load Schemes (then Refresh Schemes after edits).',
+          'Filter by Term (Term 1, Term 2, or Term 3) and add Strands (broad topics) and Substrands (units with unique code, week range, outcomes, target lessons, resources, methods, and EE/ME/AE/BE rubric codes).',
+          'To import multiple rows from a spreadsheet, download the Schemes template and Upload Field & Code Guide from Templates or Settings > Data Templates.',
+        ],
+      ),
+      GuideSubsection(
+        id: 'sec-10-lessons',
+        title: 'Creating & Delivering Lesson Plans',
+        summary:
+            'Lesson plans inherit scheme details so teachers spend less time repeating setup fields.',
+        steps: [
+          'Open Lesson Plans, select the Classroom stream, and click Load Plans (or Refresh once loaded).',
+          'Click New Lesson Plan (or upload via spreadsheet), then select the classroom, subject, and matching substrand. Scheme fields carry over automatically.',
+          'Move each lesson from Planned to In Progress to Taught once delivered so pacing dashboards stay accurate.',
+        ],
+      ),
+    ],
+  ),
+  GuideSection(
+    id: 'sec-11',
+    number: '11',
+    title: 'Analytics, Families, Access & Custom Fields',
+    audience: 'Administrators',
+    pathHint: 'Administration & Mapping',
+    summary:
+        'Monitor curriculum pacing, connect guardian households, control user access, and extend forms with school-specific fields.',
+    subsections: [
+      GuideSubsection(
+        id: 'sec-11-analytics',
+        title: 'Coverage, Classrooms & Families',
+        summary:
+            'Use operational views to spot pacing gaps and support teaching teams.',
+        bullets: [
+          'Coverage & Attribution: Review classroom and teacher pacing, teacher workload (delivered lessons vs. logged assessments), substrand pacing, performance trends, and the year-grouped activity trail.',
+          'Classrooms & Teachers: Drill into any class stream to inspect room codes, homeroom class teachers, enrollment counts, and subject coverage.',
+          'Families & Bus Zones: Click Load Families to pull guardian households, manage transport catchment zones, and monitor diary sign-off rates.',
+        ],
+      ),
+      GuideSubsection(
+        id: 'sec-11-access',
+        title: 'Staff & Guardian Access and Custom Fields',
+        summary:
+            'Manage who can enter Schola and tailor profiles to match your school records.',
+        steps: [
+          'Open Staff & Guardian Access to add administrator, teacher, or parent email accounts and link parents to their enrolled children.',
+          'Open Custom Fields & Layout to add extra fields (such as medical notes, house/team, or transport card ID) to Learner, Teacher, or Classroom profiles.',
+        ],
+      ),
+    ],
+  ),
+  GuideSection(
+    id: 'sec-12',
+    number: '12',
+    title: 'School Setup, Data Templates & Annual Rollover',
+    audience: 'Administrators',
+    pathHint: 'Administration & Mapping > School Setup',
+    summary:
+        'Configure your core school structure, run duplicate audits, import spreadsheets cleanly, and advance classes into the next school year.',
+    subsections: [
+      GuideSubsection(
+        id: 'sec-12-tabs',
+        title: 'School Setup Readiness & Tabs',
+        summary:
+            'The readiness bar tracks all 5 core setup milestones and switches to a completion summary once all 5 are done. Empty counts are hidden on Archive and Saved Codes until records exist.',
+        bullets: [
+          'Setup Checklist: 5-step onboarding checklist plus the Check Duplicates integrity audit button for spotting duplicate codes or IDs across the school.',
+          'Subjects, Classrooms & Teachers: Manage learning areas, class streams/rooms, and teaching staff assignments.',
+          'Learners: Calm on-demand loading by Class / Stream (or All Classrooms) and Exit Year, with instant search by name or admission number and a 50-row initial display cap so large rosters stay smooth.',
+          'Archive: Review and restore safely archived records (subjects, classrooms, teachers, learners, or home areas).',
+          'School Years: Manage Planned, Active, and Archived years and run or reverse Annual Rollovers.',
+          'Saved Codes: Manage reusable learning resources, assessment methods, curriculum tags, and rubric descriptors.',
+        ],
+      ),
+      GuideSubsection(
+        id: 'sec-12-templates',
+        title: 'Data Templates & Safe Spreadsheet Imports',
+        summary:
+            'Data Templates now lives centrally under Settings > Data Templates (and inside upload screens) so you always export current school codes.',
+        steps: [
+          'Follow the recommended upload order: (1) Subjects, Classrooms & Teachers -> (2) Learners Roster -> (3) Schemes of Work -> (4) Lesson Plans -> (5) Assessment Scores.',
+          'Open Settings > Data Templates and download the Upload Field & Code Guide (.html / PDF) alongside your CSV template.',
+          'Copy exact grade labels, subject codes, classroom names, substrand codes, resource/method/rubric codes, and admission numbers into your spreadsheet before uploading.',
+          'Review the built-in dry-run preview and conflict report inside the import dialog before confirming.',
+        ],
+      ),
+      GuideSubsection(
+        id: 'sec-12-rollover',
+        title: 'Running & Reversing an Annual Rollover',
+        summary:
+            'Move every enrolled class into the next academic year safely while preserving historical cohorts.',
+        steps: [
+          'Open School Setup > School Years and click Run Annual Rollover.',
+          'Confirm the source and target years, review promotion mappings (for example, Grade 4 to Grade 5, and final-year learners graduating to Class of YYYY).',
+          'Run the rollover. If corrections are needed later, use the rollback action recorded inside School Years history.',
+        ],
+      ),
+    ],
+    callout: GuideCallout(
+      title: 'Why Readiness Still Shows 5 of 5 Without Loading All Learners',
+      body:
+          'School Setup uses the cached learner counter for the readiness banner and checklist so you do not have to wait for hundreds of learner records to load just to open Settings or Subjects.',
+      tone: GuideCalloutTone.tip,
+    ),
+  ),
+  GuideSection(
+    id: 'sec-13',
+    number: '13',
+    title: 'Quick Reference, Shortcuts & Troubleshooting',
+    audience: 'All Users',
+    pathHint: 'FAQ & Keyboard Reference',
+    summary:
+        'Fast answers to common questions, keyboard shortcuts, and day-to-day checks.',
     table: GuideTableData(
       caption: 'Frequently Asked Questions',
       headers: ['Question', 'Direct Answer'],
       rows: [
         [
-          'How do I save this guide or a student report as a PDF?',
-          'Click Print / Save PDF (or Save / Print as PDF), then choose "Save as PDF" as the printer destination. All Table of Contents and navigation links stay clickable inside the PDF.',
+          'How do I open Quick Jump with the keyboard?',
+          'Press Ctrl + K (Windows/Linux) or Cmd + K (Mac), or click Quick Jump in the top bar. Search actions, sections, learners, or classrooms immediately.',
         ],
         [
-          'Why did my Google Sign-In window not appear?',
-          'Your browser blocked the sign-in pop-up. Allow pop-ups for the Schola web address in your browser bar and click Continue with Google again.',
+          'Where are User Guide, Data Templates, and Dark Mode?',
+          'Click the Settings gear icon in the top-right bar. All three live there to keep pages free of duplicate buttons.',
         ],
         [
-          'My email verification link was clicked, why am I still on the verification card?',
-          'Click "I\'ve Verified — Continue" on the verification card so Schola refreshes your verification status and opens your dashboard.',
+          'Why is a page showing "Ready to load" instead of records right away?',
+          'Schola loads large collections on demand. Choose the class stream, date, grade/subject, or exit year you want, then click Load.',
         ],
         [
-          'Where do I find exact codes before editing Lesson Plan or Score spreadsheets?',
-          'Open Templates in School Setup and download the Upload Field & Code Guide (.html) or School Reference Codes (.csv). It lists every live subject, classroom, strand, and substrand code.',
+          'How do I save this guide, a timetable, or a learner report as PDF?',
+          'Click Save / Print PDF (or Print / PDF), then choose "Save as PDF" as the destination printer. In this guide, Table of Contents links stay clickable inside the exported PDF.',
         ],
         [
-          'How do parents view another child if they have two children enrolled?',
-          'Open the left sidebar and pick the other child from the Active Child Profile dropdown at the top.',
+          'Why did the Google Sign-In pop-up not open?',
+          'Your browser blocked pop-ups for this site. Allow pop-ups in the browser address bar and click Continue with Google again.',
         ],
         [
-          'What happens to a learner\'s past grades after they graduate or transfer?',
-          'Their entire assessment, attendance, and diary history stays intact under Learners Directory > Graduated (or Transferred), grouped by cohort year.',
+          'I clicked my verification email link, why am I still on the sign-in screen?',
+          'Click "I\'ve Verified — Continue" on the verification card so Schola refreshes your verification state and opens your dashboard.',
+        ],
+        [
+          'How do parents switch between two enrolled children?',
+          'Open the left sidebar and select the other child from the Active Child Profile dropdown at the top.',
+        ],
+        [
+          'What happens to past grades when a learner graduates or transfers?',
+          'All assessments, attendance, and diary history stay safe under Learners Directory > Graduated (or Transferred), grouped by exit year. Admins can re-enroll them anytime.',
         ],
       ],
     ),
@@ -457,9 +663,22 @@ String _esc(String raw) {
       .replaceAll("'", '&#39;');
 }
 
+String _audienceKey(String audience) {
+  final lower = audience.toLowerCase();
+  if (lower == 'all users') return 'all';
+  final keys = <String>['all'];
+  if (lower.contains('admin')) keys.add('admin');
+  if (lower.contains('teacher')) keys.add('teacher');
+  if (lower.contains('parent') || lower.contains('guardian')) {
+    keys.add('parent');
+  }
+  return keys.join(' ');
+}
+
 /// Builds a neat, Adobe-manual-style standalone Web & PDF User Guide with a
-/// clickable Table of Contents, desktop sidebar rail, Previous/Next/Back-to-TOC
-/// section navigation links, and clean A4 print pagination.
+/// clickable Table of Contents, audience filter bar, desktop sidebar rail,
+/// subsection jump links, Previous/Next/Back-to-TOC navigation links, and clean
+/// A4 print pagination.
 String buildScholaUserGuideHtml() {
   final buf = StringBuffer();
   buf.writeln('<!DOCTYPE html>');
@@ -496,19 +715,21 @@ String buildScholaUserGuideHtml() {
 
   html {
     scroll-behavior: smooth;
-    scroll-padding-top: 72px;
+    scroll-padding-top: 76px;
   }
 
   body {
     margin: 0;
-    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     background: var(--bg);
-    font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-    font-size: 14px;
+    color: var(--ink);
     line-height: 1.55;
+    font-size: 14px;
   }
 
-  /* Top web utility bar (hidden in print/PDF) */
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
   .topbar {
     position: sticky;
     top: 0;
@@ -516,664 +737,530 @@ String buildScholaUserGuideHtml() {
     background: rgba(255, 255, 255, 0.96);
     backdrop-filter: blur(8px);
     border-bottom: 1px solid var(--line-light);
-    padding: 10px 20px;
   }
-
   .topbar-inner {
-    max-width: 1180px;
+    max-width: 1280px;
     margin: 0 auto;
+    padding: 12px 20px;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 14px;
+    flex-wrap: wrap;
   }
-
   .brand {
     display: flex;
     align-items: center;
     gap: 10px;
-    text-decoration: none;
     color: var(--ink);
+    text-decoration: none;
   }
-
   .brand-mark {
-    width: 30px;
-    height: 30px;
-    border-radius: 7px;
-    background: var(--ink);
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: #0F172A;
     color: #FFFFFF;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    place-items: center;
     font-weight: 800;
-    font-size: 14px;
-    letter-spacing: -0.02em;
+    font-size: 16px;
   }
-
-  .brand-title {
-    font-weight: 700;
-    font-size: 14.5px;
-    letter-spacing: -0.01em;
-  }
-
-  .brand-sub {
-    font-size: 11.5px;
-    color: var(--muted);
-  }
+  .brand-title { font-weight: 800; font-size: 15px; letter-spacing: -0.02em; }
+  .brand-sub { font-size: 11px; color: var(--muted); }
 
   .topbar-actions {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
   }
-
   .search-box {
     width: 240px;
     padding: 7px 11px;
-    border-radius: 7px;
     border: 1px solid var(--line);
-    font-size: 12.5px;
+    border-radius: 8px;
+    font-size: 13px;
+    background: var(--paper);
     color: var(--ink);
-    background: #FFFFFF;
   }
-
   .search-box:focus {
     outline: 2px solid var(--accent-line);
     border-color: var(--accent);
   }
-
   .btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
     padding: 7px 13px;
-    border-radius: 7px;
+    border-radius: 8px;
     border: 1px solid var(--line);
-    background: #FFFFFF;
+    background: var(--paper);
     color: var(--ink);
     font-size: 12.5px;
     font-weight: 600;
-    text-decoration: none;
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-decoration: none;
   }
-
-  .btn:hover { background: var(--subtle); }
-
+  .btn:hover { background: var(--subtle); text-decoration: none; }
   .btn.primary {
     background: var(--accent);
     border-color: var(--accent);
     color: #FFFFFF;
   }
-
   .btn.primary:hover { background: var(--accent-dark); }
 
-  /* Two-column editorial workspace on web */
   .layout {
-    max-width: 1180px;
-    margin: 24px auto 64px;
-    padding: 0 20px;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 24px 20px 60px;
     display: grid;
-    grid-template-columns: 265px minmax(0, 1fr);
+    grid-template-columns: 270px minmax(0, 1fr);
     gap: 24px;
     align-items: start;
   }
 
   .rail {
     position: sticky;
-    top: 72px;
-    background: var(--paper);
-    border: 1px solid var(--line-light);
-    border-radius: 10px;
-    padding: 16px 14px;
+    top: 76px;
     max-height: calc(100vh - 96px);
     overflow-y: auto;
+    background: var(--paper);
+    border: 1px solid var(--line-light);
+    border-radius: 14px;
+    padding: 14px 12px;
   }
-
   .rail-title {
     font-size: 11px;
     font-weight: 800;
-    letter-spacing: 0.08em;
     text-transform: uppercase;
+    letter-spacing: 0.08em;
     color: var(--muted);
-    padding: 0 8px 10px;
-    border-bottom: 1px solid var(--line-light);
-    margin-bottom: 10px;
+    padding: 2px 8px 8px;
   }
-
+  .role-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 0 4px 10px;
+    border-bottom: 1px solid var(--line-light);
+    margin-bottom: 8px;
+  }
+  .filter-chip {
+    border: 1px solid var(--line);
+    background: var(--subtle);
+    color: var(--ink-soft);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .filter-chip.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    color: var(--accent-dark);
+  }
   .rail-link {
     display: flex;
     align-items: baseline;
     gap: 8px;
     padding: 6px 8px;
-    border-radius: 6px;
-    text-decoration: none;
-    color: var(--ink-soft);
+    border-radius: 7px;
     font-size: 12.5px;
-    font-weight: 500;
-    line-height: 1.35;
+    font-weight: 600;
+    color: var(--ink-soft);
+    text-decoration: none;
   }
-
-  .rail-link:hover {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
-  .rail-link.active {
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: 700;
-  }
-
+  .rail-link:hover { background: var(--accent-soft); color: var(--accent-dark); text-decoration: none; }
   .rail-num {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 11px;
-    font-weight: 700;
     color: var(--muted);
-    min-width: 18px;
+    min-width: 20px;
   }
-
   .rail-sub {
     display: block;
-    padding: 3px 8px 3px 34px;
+    padding: 3px 8px 3px 36px;
     font-size: 11.5px;
     color: var(--muted);
     text-decoration: none;
-    border-radius: 5px;
+    border-radius: 6px;
   }
+  .rail-sub:hover { color: var(--accent); background: var(--subtle); text-decoration: none; }
 
-  .rail-sub:hover {
-    color: var(--accent);
-    background: var(--subtle);
-  }
-
-  /* Main document sheets */
-  .manual {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-  }
+  .manual { min-width: 0; }
 
   .sheet {
     background: var(--paper);
     border: 1px solid var(--line-light);
-    border-radius: 10px;
-    padding: 36px 40px;
-    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    border-radius: 16px;
+    padding: 34px 38px;
+    margin-bottom: 22px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   }
 
-  /* Adobe-style Cover Sheet */
   .cover {
-    border-top: 6px solid var(--ink);
-    padding-top: 40px;
+    background: linear-gradient(155deg, #0F172A 0%, #1E293B 62%, #1E3A8A 100%);
+    color: #FFFFFF;
+    border: none;
+    padding: 46px 42px;
   }
-
   .eyebrow {
     font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.12em;
+    font-weight: 700;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: var(--accent);
-    margin-bottom: 10px;
+    color: #93C5FD;
+    margin-bottom: 14px;
   }
-
   .cover h1 {
-    margin: 0 0 10px;
-    font-size: 34px;
-    font-weight: 800;
+    margin: 0 0 12px;
+    font-size: 38px;
+    line-height: 1.12;
     letter-spacing: -0.03em;
-    line-height: 1.15;
-    color: var(--ink);
   }
-
   .cover-lead {
-    margin: 0 0 24px;
-    font-size: 15.5px;
-    color: var(--ink-soft);
-    max-width: 680px;
+    margin: 0 0 26px;
+    font-size: 16px;
+    line-height: 1.55;
+    color: #E2E8F0;
+    max-width: 640px;
   }
-
   .doc-meta {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-    padding: 14px 16px;
-    background: var(--subtle);
-    border: 1px solid var(--line-light);
-    border-radius: 8px;
-    margin-bottom: 24px;
+    gap: 14px;
+    padding-top: 20px;
+    border-top: 1px solid rgba(255, 255, 255, 0.18);
   }
-
   .meta-label {
     font-size: 10.5px;
-    font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--muted);
+    letter-spacing: 0.09em;
+    color: #94A3B8;
+    margin-bottom: 3px;
   }
-
-  .meta-val {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ink);
-    margin-top: 2px;
-  }
+  .meta-val { font-size: 13px; font-weight: 600; color: #F8FAFC; }
 
   .role-strip {
+    margin-top: 24px;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
   }
-
   .role-card {
-    border: 1px solid var(--line-light);
-    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 10px;
     padding: 14px;
-    background: #FFFFFF;
   }
+  .role-card h3 { margin: 0 0 4px; font-size: 13px; color: #FFFFFF; }
+  .role-card p { margin: 0 0 8px; font-size: 12px; color: #CBD5E1; }
+  .role-card a { font-size: 12px; font-weight: 700; color: #93C5FD; }
 
-  .role-card h3 {
-    margin: 0 0 6px;
-    font-size: 13.5px;
-    font-weight: 700;
-    color: var(--ink);
-  }
-
-  .role-card p {
-    margin: 0 0 10px;
-    font-size: 12.5px;
-    color: var(--ink-soft);
-  }
-
-  .role-card a {
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--accent);
-    text-decoration: none;
-  }
-
-  .role-card a:hover { text-decoration: underline; }
-
-  /* Table of Contents Sheet */
   .toc-head {
     display: flex;
-    justify-content: space-between;
     align-items: baseline;
+    justify-content: space-between;
     border-bottom: 2px solid var(--ink);
     padding-bottom: 10px;
     margin-bottom: 18px;
   }
+  .toc-head h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+  .toc-head span { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
 
-  .toc-head h2 {
-    margin: 0;
-    font-size: 21px;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-  }
-
-  .toc-head span {
-    font-size: 11.5px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
-  }
-
-  .toc-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  .toc-item {
-    padding: 10px 0;
-    border-bottom: 1px solid var(--line-light);
-  }
-
+  .toc-list { list-style: none; padding: 0; margin: 0; }
+  .toc-item { padding: 12px 0; border-bottom: 1px dashed var(--line); }
   .toc-item:last-child { border-bottom: none; }
-
-  .toc-row {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-  }
-
+  .toc-row { display: flex; align-items: baseline; gap: 10px; }
   .toc-num {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 12.5px;
     font-weight: 700;
     color: var(--accent);
-    min-width: 24px;
+    min-width: 26px;
   }
-
-  .toc-link {
-    font-size: 14.5px;
-    font-weight: 700;
-    color: var(--ink);
-    text-decoration: none;
-  }
-
-  .toc-link:hover {
-    color: var(--accent);
-    text-decoration: underline;
-  }
-
+  .toc-link { font-size: 15px; font-weight: 700; color: var(--ink); }
   .toc-leader {
     flex: 1;
-    border-bottom: 1.5px dotted var(--line);
-    margin: 0 6px;
+    border-bottom: 1px dotted var(--line);
     transform: translateY(-3px);
+    min-width: 20px;
   }
-
   .toc-tag {
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 600;
     color: var(--muted);
+    background: var(--subtle);
+    border: 1px solid var(--line-light);
+    padding: 2px 8px;
+    border-radius: 6px;
     white-space: nowrap;
   }
-
-  .toc-desc {
-    margin: 3px 0 0 34px;
-    font-size: 12.5px;
-    color: var(--ink-soft);
-  }
-
+  .toc-desc { margin: 4px 0 0 36px; font-size: 12.5px; color: var(--muted); }
   .toc-subs {
-    margin: 6px 0 0 34px;
+    margin: 7px 0 0 36px;
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 14px;
+    gap: 6px;
   }
-
   .toc-sublink {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--accent);
-    text-decoration: none;
+    font-size: 11.5px;
+    color: var(--ink-soft);
+    background: var(--subtle);
+    border: 1px solid var(--line-light);
+    border-radius: 6px;
+    padding: 2px 8px;
   }
+  .toc-sublink:hover { border-color: var(--accent-line); color: var(--accent-dark); text-decoration: none; }
 
-  .toc-sublink:hover { text-decoration: underline; }
-
-  /* Section Styling */
   .sec-header {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
     align-items: flex-start;
-    gap: 12px;
+    justify-content: space-between;
+    gap: 14px;
     border-bottom: 2px solid var(--ink);
     padding-bottom: 12px;
-    margin-bottom: 16px;
+    margin-bottom: 12px;
   }
-
   .sec-kicker {
     font-size: 11px;
     font-weight: 800;
-    letter-spacing: 0.09em;
+    letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--accent);
-    margin-bottom: 3px;
+    margin-bottom: 4px;
   }
-
   .sec-header h2 {
     margin: 0;
-    font-size: 22px;
-    font-weight: 800;
+    font-size: 23px;
+    line-height: 1.22;
     letter-spacing: -0.02em;
-    color: var(--ink);
   }
-
+  .path-hint {
+    margin-top: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
   .audience-badge {
-    padding: 4px 10px;
-    border-radius: 5px;
-    border: 1px solid var(--accent-line);
-    background: var(--accent-soft);
-    color: var(--accent);
     font-size: 11.5px;
     font-weight: 700;
+    color: var(--accent-dark);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-line);
+    border-radius: 6px;
+    padding: 4px 10px;
     white-space: nowrap;
   }
-
   .sec-summary {
-    margin: 0 0 18px;
+    margin: 0 0 14px;
     font-size: 14.5px;
     color: var(--ink-soft);
   }
+  .jump-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 18px;
+  }
+  .jump-chip {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 6px;
+    background: var(--subtle);
+    border: 1px solid var(--line-light);
+    color: var(--ink-soft);
+  }
+  .jump-chip:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    color: var(--accent-dark);
+    text-decoration: none;
+  }
 
   .subsec {
-    margin-top: 20px;
+    margin-top: 18px;
     padding-top: 16px;
     border-top: 1px solid var(--line-light);
     break-inside: avoid;
   }
-
-  .subsec:first-of-type {
-    margin-top: 8px;
-    padding-top: 0;
-    border-top: none;
-  }
-
   .subsec h3 {
-    margin: 0 0 6px;
+    margin: 0 0 5px;
     font-size: 16px;
-    font-weight: 700;
     color: var(--ink);
   }
-
-  .subsec p {
+  .subsec > p {
     margin: 0 0 10px;
-    color: var(--ink-soft);
     font-size: 13.5px;
+    color: var(--muted);
   }
 
   ol.steps {
-    margin: 0;
-    padding: 0;
     list-style: none;
-    counter-reset: step-counter;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+    counter-reset: step;
+    padding: 0;
+    margin: 10px 0 0;
   }
-
   ol.steps li {
-    counter-increment: step-counter;
+    counter-increment: step;
     display: flex;
+    gap: 11px;
     align-items: flex-start;
-    gap: 10px;
-    background: var(--subtle);
+    padding: 9px 12px;
+    margin-bottom: 7px;
     border: 1px solid var(--line-light);
-    border-radius: 7px;
-    padding: 10px 12px;
+    background: var(--subtle);
+    border-radius: 8px;
     font-size: 13.5px;
     color: var(--ink);
   }
-
   ol.steps li::before {
-    content: counter(step-counter);
-    flex: 0 0 22px;
+    content: counter(step);
+    min-width: 22px;
     height: 22px;
     border-radius: 5px;
     background: var(--ink);
     color: #FFFFFF;
     font-size: 11.5px;
     font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    place-items: center;
     margin-top: 1px;
   }
 
   ul.bullets {
-    margin: 0;
+    margin: 8px 0 0;
     padding-left: 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
   }
-
   ul.bullets li {
+    margin-bottom: 7px;
     font-size: 13.5px;
     color: var(--ink-soft);
   }
-
-  ul.bullets li strong { color: var(--ink); }
+  ul.bullets strong { color: var(--ink); }
 
   .table-wrap {
+    margin-top: 16px;
     overflow-x: auto;
-    margin-top: 12px;
     border: 1px solid var(--line-light);
-    border-radius: 8px;
+    border-radius: 10px;
     break-inside: avoid;
   }
-
   .table-caption {
-    padding: 9px 12px;
-    background: var(--subtle);
-    border-bottom: 1px solid var(--line-light);
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     color: var(--muted);
-  }
-
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13px;
-  }
-
-  th, td {
-    text-align: left;
-    vertical-align: top;
-    padding: 9px 12px;
+    background: var(--subtle);
+    padding: 9px 13px;
     border-bottom: 1px solid var(--line-light);
   }
-
-  th {
-    background: var(--subtle);
-    color: var(--ink);
-    font-weight: 700;
-    font-size: 12px;
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td {
+    padding: 10px 13px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--line-light);
   }
-
+  th {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+    background: #F8FAFC;
+  }
   tr:last-child td { border-bottom: none; }
 
   .callout {
     margin-top: 18px;
-    border-radius: 8px;
-    padding: 12px 14px;
+    padding: 13px 16px;
+    border-radius: 10px;
     border: 1px solid var(--accent-line);
     background: var(--accent-soft);
     color: var(--accent-dark);
     font-size: 13px;
     break-inside: avoid;
   }
-
   .callout.tip {
-    border-color: var(--tip-line);
     background: var(--tip-bg);
+    border-color: var(--tip-line);
     color: var(--tip-ink);
   }
-
   .callout.note {
-    border-color: var(--note-line);
     background: var(--note-bg);
+    border-color: var(--note-line);
     color: var(--note-ink);
   }
-
   .callout-title {
     font-weight: 800;
-    font-size: 12px;
+    font-size: 11.5px;
     text-transform: uppercase;
     letter-spacing: 0.06em;
     margin-bottom: 4px;
   }
 
-  /* Section Bottom Navigation Links (Adobe PDF style) */
   .sec-nav {
     margin-top: 22px;
-    padding-top: 12px;
+    padding-top: 13px;
     border-top: 1px solid var(--line-light);
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
     justify-content: space-between;
+    align-items: center;
     gap: 10px;
-    font-size: 12px;
-  }
-
-  .sec-nav a {
-    color: var(--accent);
-    text-decoration: none;
+    flex-wrap: wrap;
+    font-size: 12.5px;
     font-weight: 600;
   }
-
-  .sec-nav a:hover { text-decoration: underline; }
-
-  .sec-nav-mid {
-    padding: 4px 10px;
-    border-radius: 5px;
-    border: 1px solid var(--line-light);
-    background: var(--subtle);
-    color: var(--ink-soft) !important;
-  }
+  .sec-nav-mid { color: var(--muted); }
 
   .manual-footer {
     text-align: center;
-    padding: 12px 0 4px;
     font-size: 12px;
     color: var(--muted);
+    padding: 10px 0 4px;
   }
 
   .hidden-sec { display: none !important; }
 
   @media (max-width: 960px) {
-    .layout { grid-template-columns: 1fr; }
-    .rail { display: none; }
+    .layout { grid-template-columns: 1fr; padding: 16px 12px 40px; }
+    .rail { position: static; max-height: none; }
     .sheet { padding: 24px 20px; }
+    .cover { padding: 32px 24px; }
+    .cover h1 { font-size: 30px; }
     .doc-meta, .role-strip { grid-template-columns: 1fr; }
+    .toc-leader { display: none; }
+    .toc-row { flex-wrap: wrap; }
   }
 
   @page {
     size: A4;
-    margin: 16mm 15mm 18mm 15mm;
-    @top-left {
+    margin: 14mm 14mm 16mm 14mm;
+    @bottom-left {
       content: "Schola User Guide";
-      font-family: "Segoe UI", Arial, sans-serif;
-      font-size: 9pt;
+      font-size: 9px;
       color: #64748B;
     }
-    @top-right {
-      content: "School Operations Manual";
-      font-family: "Segoe UI", Arial, sans-serif;
-      font-size: 9pt;
-      color: #64748B;
-    }
-    @bottom-center {
+    @bottom-right {
       content: "Page " counter(page) " of " counter(pages);
-      font-family: "Segoe UI", Arial, sans-serif;
-      font-size: 9pt;
+      font-size: 9px;
       color: #64748B;
     }
   }
 
   @media print {
-    body {
-      background: #FFFFFF;
-      font-size: 10.5pt;
-      line-height: 1.45;
+    body { background: #FFFFFF; font-size: 12px; }
+    .topbar, .rail, .sec-nav, .jump-bar, .role-filters { display: none !important; }
+    .layout { display: block; padding: 0; max-width: none; }
+    .cover {
+      background: #0F172A !important;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+      page-break-after: always;
     }
-    .topbar, .rail { display: none !important; }
-    .layout {
-      max-width: none;
-      margin: 0;
-      padding: 0;
-      display: block;
-    }
-    .manual { gap: 0; }
     .sheet {
       border: none;
       border-radius: 0;
@@ -1191,18 +1278,20 @@ String buildScholaUserGuideHtml() {
   buf.writeln('</head>');
   buf.writeln('<body id="top">');
 
-  // Top sticky utility bar
+  // Sticky utility bar
   buf.writeln('<header class="topbar">');
   buf.writeln('<div class="topbar-inner">');
   buf.writeln('<a class="brand" href="#top">');
   buf.writeln('<span class="brand-mark">S</span>');
-  buf.writeln('<span><div class="brand-title">Schola User Guide</div><div class="brand-sub">${_esc(scholaUserGuideEdition)}</div></span>');
+  buf.writeln(
+    '<span><div class="brand-title">Schola User Guide</div><div class="brand-sub">${_esc(scholaUserGuideEdition)}</div></span>',
+  );
   buf.writeln('</a>');
   buf.writeln('<div class="topbar-actions">');
   buf.writeln(
-    '<input id="guideSearch" class="search-box" type="search" placeholder="Search topics, roles, or steps..." oninput="filterGuide(this.value)">',
+    '<input id="guideSearch" class="search-box" type="search" placeholder="Search steps, pages, or roles..." oninput="applyGuideFilters()">',
   );
-  buf.writeln('<a class="btn" href="#table-of-contents">Table of Contents</a>');
+  buf.writeln('<a class="btn" href="#table-of-contents">Contents</a>');
   buf.writeln(
     '<button class="btn primary" type="button" onclick="window.print()">Save / Print as PDF</button>',
   );
@@ -1212,8 +1301,23 @@ String buildScholaUserGuideHtml() {
 
   buf.writeln('<div class="layout">');
 
-  // Left sticky TOC navigation rail (web screen only)
+  // Left sticky navigation rail
   buf.writeln('<nav class="rail" aria-label="Document Navigation">');
+  buf.writeln('<div class="rail-title">Filter by Role</div>');
+  buf.writeln('<div class="role-filters">');
+  buf.writeln(
+    '<button type="button" class="filter-chip active" data-role="all" onclick="setRoleFilter(\'all\', this)">All</button>',
+  );
+  buf.writeln(
+    '<button type="button" class="filter-chip" data-role="admin" onclick="setRoleFilter(\'admin\', this)">Admins</button>',
+  );
+  buf.writeln(
+    '<button type="button" class="filter-chip" data-role="teacher" onclick="setRoleFilter(\'teacher\', this)">Teachers</button>',
+  );
+  buf.writeln(
+    '<button type="button" class="filter-chip" data-role="parent" onclick="setRoleFilter(\'parent\', this)">Parents</button>',
+  );
+  buf.writeln('</div>');
   buf.writeln('<div class="rail-title">Contents</div>');
   buf.writeln(
     '<a class="rail-link" href="#cover"><span class="rail-num">00</span><span>Overview</span></a>',
@@ -1222,12 +1326,13 @@ String buildScholaUserGuideHtml() {
     '<a class="rail-link" href="#table-of-contents"><span class="rail-num">--</span><span>Table of Contents</span></a>',
   );
   for (final sec in scholaUserGuideSections) {
+    final roleAttr = _audienceKey(sec.audience);
     buf.writeln(
-      '<a class="rail-link" href="#${sec.id}"><span class="rail-num">${sec.number}</span><span>${_esc(sec.title)}</span></a>',
+      '<a class="rail-link guide-rail-item" data-roles="$roleAttr" href="#${sec.id}"><span class="rail-num">${sec.number}</span><span>${_esc(sec.title)}</span></a>',
     );
     for (final sub in sec.subsections) {
       buf.writeln(
-        '<a class="rail-sub" href="#${sub.id}">${_esc(sub.title)}</a>',
+        '<a class="rail-sub guide-rail-item" data-roles="$roleAttr" href="#${sub.id}">${_esc(sub.title)}</a>',
       );
     }
   }
@@ -1238,10 +1343,12 @@ String buildScholaUserGuideHtml() {
 
   // Cover Sheet
   buf.writeln('<section id="cover" class="sheet cover">');
-  buf.writeln('<div class="eyebrow">Schola School Portal · Official Handbook</div>');
+  buf.writeln(
+    '<div class="eyebrow">Schola School Portal · Official Handbook</div>',
+  );
   buf.writeln('<h1>Schola User Guide</h1>');
   buf.writeln(
-    '<p class="cover-lead">A direct, practical reference for Administrators, Teachers, and Parents or Guardians. Use the clickable Table of Contents to jump to any section, or save a PDF copy with working links.</p>',
+    '<p class="cover-lead">A step-by-step handbook aligned with the latest streamlined top bar, Settings menu, on-demand loading, and timetable tools. Jump straight to any section below or save a clickable PDF copy.</p>',
   );
   buf.writeln('<div class="doc-meta">');
   buf.writeln(
@@ -1251,30 +1358,30 @@ String buildScholaUserGuideHtml() {
     '<div><div class="meta-label">Edition</div><div class="meta-val">${_esc(scholaUserGuideEdition)}</div></div>',
   );
   buf.writeln(
-    '<div><div class="meta-label">Navigation</div><div class="meta-val">Linked Table of Contents &amp; Section Links</div></div>',
+    '<div><div class="meta-label">Chapters</div><div class="meta-val">${scholaUserGuideSections.length} Structured Chapters</div></div>',
   );
   buf.writeln('</div>');
   buf.writeln('<div class="role-strip">');
   buf.writeln('<div class="role-card">');
   buf.writeln('<h3>For Administrators</h3>');
   buf.writeln(
-    '<p>Configure subjects, classrooms, staff and parent access, bulk spreadsheets, annual rollovers, and archives.</p>',
+    '<p>Configure setup tabs, Settings &gt; Data Templates, duplicate checks, access roles, and annual rollovers.</p>',
   );
-  buf.writeln('<a href="#sec-09">Go to School Setup &rarr;</a>');
+  buf.writeln('<a href="#sec-12">Go to School Setup &rarr;</a>');
   buf.writeln('</div>');
   buf.writeln('<div class="role-card">');
   buf.writeln('<h3>For Teachers</h3>');
   buf.writeln(
-    '<p>Manage schemes of work, lesson plans, daily class registers, school diary notes, and assessment books.</p>',
+    '<p>View Teacher Schedule, take attendance, load diary logs by date, grade assessment books, and plan lessons.</p>',
   );
-  buf.writeln('<a href="#sec-04">Go to Daily Teaching &rarr;</a>');
+  buf.writeln('<a href="#sec-05">Go to Timetable &rarr;</a>');
   buf.writeln('</div>');
   buf.writeln('<div class="role-card">');
   buf.writeln('<h3>For Parents &amp; Guardians</h3>');
   buf.writeln(
-    '<p>Check school calendar dates, switch child profiles, sign off homework diaries, and print progress reports.</p>',
+    '<p>Check school dates, switch linked children, sign off daily diaries, and print learner reports.</p>',
   );
-  buf.writeln('<a href="#sec-05">Go to Child Details &rarr;</a>');
+  buf.writeln('<a href="#sec-07">Go to Child Details &rarr;</a>');
   buf.writeln('</div>');
   buf.writeln('</div>');
   buf.writeln('</section>');
@@ -1283,11 +1390,12 @@ String buildScholaUserGuideHtml() {
   buf.writeln('<section id="table-of-contents" class="sheet toc-sheet">');
   buf.writeln('<div class="toc-head">');
   buf.writeln('<h2>Table of Contents</h2>');
-  buf.writeln('<span>Select Any Section to Jump</span>');
+  buf.writeln('<span>Select Any Chapter to Jump</span>');
   buf.writeln('</div>');
   buf.writeln('<ul class="toc-list">');
   for (final sec in scholaUserGuideSections) {
-    buf.writeln('<li class="toc-item">');
+    final roleAttr = _audienceKey(sec.audience);
+    buf.writeln('<li class="toc-item guide-toc-item" data-roles="$roleAttr">');
     buf.writeln('<div class="toc-row">');
     buf.writeln('<span class="toc-num">${sec.number}</span>');
     buf.writeln(
@@ -1318,18 +1426,34 @@ String buildScholaUserGuideHtml() {
     final next = i + 1 < scholaUserGuideSections.length
         ? scholaUserGuideSections[i + 1]
         : null;
+    final roleAttr = _audienceKey(sec.audience);
 
     buf.writeln(
-      '<section id="${sec.id}" class="sheet guide-section" data-search="${_esc('${sec.title} ${sec.audience} ${sec.summary}'.toLowerCase())}">',
+      '<section id="${sec.id}" class="sheet guide-section" data-roles="$roleAttr">',
     );
     buf.writeln('<div class="sec-header">');
     buf.writeln('<div>');
     buf.writeln('<div class="sec-kicker">Section ${sec.number}</div>');
     buf.writeln('<h2>${_esc(sec.title)}</h2>');
+    if (sec.pathHint != null && sec.pathHint!.isNotEmpty) {
+      buf.writeln(
+        '<div class="path-hint">Where to find it: ${_esc(sec.pathHint!)}</div>',
+      );
+    }
     buf.writeln('</div>');
     buf.writeln('<span class="audience-badge">${_esc(sec.audience)}</span>');
     buf.writeln('</div>');
     buf.writeln('<p class="sec-summary">${_esc(sec.summary)}</p>');
+
+    if (sec.subsections.length > 1) {
+      buf.writeln('<div class="jump-bar">');
+      for (final sub in sec.subsections) {
+        buf.writeln(
+          '<a class="jump-chip" href="#${sub.id}">${_esc(sub.title)}</a>',
+        );
+      }
+      buf.writeln('</div>');
+    }
 
     for (final sub in sec.subsections) {
       buf.writeln('<div id="${sub.id}" class="subsec">');
@@ -1376,7 +1500,9 @@ String buildScholaUserGuideHtml() {
         buf.writeln('<tr>');
         for (var c = 0; c < row.length; c++) {
           final cell = _esc(row[c]);
-          buf.writeln(c == 0 ? '<td><strong>$cell</strong></td>' : '<td>$cell</td>');
+          buf.writeln(
+            c == 0 ? '<td><strong>$cell</strong></td>' : '<td>$cell</td>',
+          );
         }
         buf.writeln('</tr>');
       }
@@ -1419,22 +1545,40 @@ String buildScholaUserGuideHtml() {
   }
 
   buf.writeln(
-    '<footer class="manual-footer">Schola School Portal · User Guide · Use Print / Save as PDF to export with clickable links.</footer>',
+    '<footer class="manual-footer">Schola School Portal · User Guide · Use Save / Print as PDF to export with clickable links.</footer>',
   );
   buf.writeln('</main>');
   buf.writeln('</div>');
 
   buf.writeln('''<script>
-  function filterGuide(query) {
-    var q = (query || '').trim().toLowerCase();
-    var sections = document.querySelectorAll('.guide-section');
-    sections.forEach(function(sec) {
-      if (!q) {
-        sec.classList.remove('hidden-sec');
-        return;
-      }
+  var activeRole = 'all';
+  function setRoleFilter(role, btn) {
+    activeRole = role;
+    document.querySelectorAll('.filter-chip').forEach(function(el) {
+      el.classList.toggle('active', el === btn);
+    });
+    applyGuideFilters();
+  }
+  function roleMatches(el) {
+    if (activeRole === 'all') return true;
+    var roles = (el.getAttribute('data-roles') || 'all').split(' ');
+    return roles.indexOf(activeRole) !== -1;
+  }
+  function applyGuideFilters() {
+    var input = document.getElementById('guideSearch');
+    var q = (input ? input.value : '').trim().toLowerCase();
+    document.querySelectorAll('.guide-section').forEach(function(sec) {
       var text = (sec.innerText || '').toLowerCase();
-      sec.classList.toggle('hidden-sec', text.indexOf(q) === -1);
+      var show = roleMatches(sec) && (!q || text.indexOf(q) !== -1);
+      sec.classList.toggle('hidden-sec', !show);
+    });
+    document.querySelectorAll('.guide-toc-item').forEach(function(item) {
+      var text = (item.innerText || '').toLowerCase();
+      var show = roleMatches(item) && (!q || text.indexOf(q) !== -1);
+      item.classList.toggle('hidden-sec', !show);
+    });
+    document.querySelectorAll('.guide-rail-item').forEach(function(item) {
+      item.classList.toggle('hidden-sec', !roleMatches(item));
     });
   }
 </script>''');

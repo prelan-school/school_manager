@@ -2076,6 +2076,62 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
+  /// Fetches a single learner record by [learnerId] from `learners/{id}`,
+  /// falling back to `exited_learners/{id}` if not active. Avoids bulk-loading
+  /// the entire learner directory when opening one profile.
+  Future<void> ensureLearnerByIdLoaded(
+    String learnerId, {
+    bool forceRefresh = false,
+  }) {
+    final cleanId = learnerId.trim();
+    if (cleanId.isEmpty) return Future.value();
+    if (!forceRefresh && state.findAnyLearnerById(cleanId) != null) {
+      return Future.value();
+    }
+    return _loadScope(
+      scope: 'learner:$cleanId',
+      allScope: 'learners:ALL',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        final activeDoc = await db.collection('learners').doc(cleanId).get();
+        if (!mounted) return;
+        if (activeDoc.exists && activeDoc.data() != null) {
+          final fetched = LearnerEntity.fromMap(activeDoc.id, activeDoc.data()!);
+          final merged = _mergeById(state.learners, [fetched], (l) => l.id);
+          state = state.copyWith(learners: merged);
+          return;
+        }
+        final exitedDoc =
+            await db.collection('exited_learners').doc(cleanId).get();
+        if (!mounted) return;
+        if (exitedDoc.exists && exitedDoc.data() != null) {
+          final rec = ExitedLearnerRecord.fromMap(
+            exitedDoc.id,
+            exitedDoc.data()!,
+            defaultYear: state.activeAcademicYear,
+          );
+          if (rec.isTransferred) {
+            state = state.copyWith(
+              transferredLearners: _mergeById(
+                state.transferredLearners,
+                [rec],
+                (r) => r.id,
+              ),
+            );
+          } else {
+            state = state.copyWith(
+              graduatedLearners: _mergeById(
+                state.graduatedLearners,
+                [rec],
+                (r) => r.id,
+              ),
+            );
+          }
+        }
+      },
+    );
+  }
+
   /// Loads exited student cohorts from flat `exited_learners/{learnerId}`.
   /// When [exitType] is `'graduated'` or `'transferred'`, queries only that
   /// cohort using a single-field index and filters [year] in memory.

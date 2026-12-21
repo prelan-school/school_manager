@@ -443,7 +443,10 @@ Future<void> showDiaryEntryDialog({
                                   needsSchemesFetch && matchingStrands.isEmpty,
                               onBeforeOpenFetch: () => dialogRef
                                   .read(schoolEcsProvider.notifier)
-                                  .ensureSchemesLoaded(),
+                                  .ensureSchemesLoaded(
+                                    gradeLevel: currentCls?.gradeLevel,
+                                    subjectId: selectedSubjectId,
+                                  ),
                               loadingMessage: 'Loading strands...',
                               labelText: 'CBE Strand',
                               isDense: true,
@@ -501,7 +504,10 @@ Future<void> showDiaryEntryDialog({
                                   matchingSubstrands.isEmpty,
                               onBeforeOpenFetch: () => dialogRef
                                   .read(schoolEcsProvider.notifier)
-                                  .ensureSchemesLoaded(),
+                                  .ensureSchemesLoaded(
+                                    gradeLevel: currentCls?.gradeLevel,
+                                    subjectId: selectedSubjectId,
+                                  ),
                               loadingMessage: 'Loading sub-strands...',
                               labelText: 'Sub-strand',
                               isDense: true,
@@ -1678,7 +1684,13 @@ Future<void> showBroadcastDiaryDialog({
                                   needsSchemesFetch && matchingStrands.isEmpty,
                               onBeforeOpenFetch: () => dialogRef
                                   .read(schoolEcsProvider.notifier)
-                                  .ensureSchemesLoaded(),
+                                  .ensureSchemesLoaded(
+                                    gradeLevel: liveState.classrooms
+                                        .where((c) => c.id == selectedClassroomId)
+                                        .firstOrNull
+                                        ?.gradeLevel,
+                                    subjectId: selectedSubjectId,
+                                  ),
                               loadingMessage: 'Loading strands...',
                               labelText: 'CBE Strand',
                               isDense: true,
@@ -1733,7 +1745,13 @@ Future<void> showBroadcastDiaryDialog({
                                   matchingSubstrands.isEmpty,
                               onBeforeOpenFetch: () => dialogRef
                                   .read(schoolEcsProvider.notifier)
-                                  .ensureSchemesLoaded(),
+                                  .ensureSchemesLoaded(
+                                    gradeLevel: liveState.classrooms
+                                        .where((c) => c.id == selectedClassroomId)
+                                        .firstOrNull
+                                        ?.gradeLevel,
+                                    subjectId: selectedSubjectId,
+                                  ),
                               loadingMessage: 'Loading sub-strands...',
                               labelText: 'Sub-strand',
                               isDense: true,

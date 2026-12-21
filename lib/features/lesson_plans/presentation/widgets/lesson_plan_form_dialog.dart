@@ -476,15 +476,18 @@ Future<void> showLessonPlanFormDialog({
                       ),
                       const SizedBox(height: 12),
                       ScholaLottieDropdownField(
-                        isLoading: liveEcs.isScopeLoading('schemes:ALL') ||
-                            (liveEcs.hasAnyLoadingScope &&
-                                availableSubstrands.isEmpty),
+                        isLoading: liveEcs.isScopeLoading('schemes:ALL'),
                         needsFetch: liveEcs.isLiveSynced &&
                             !liveEcs.isScopeLoaded('schemes:ALL') &&
                             availableSubstrands.isEmpty,
                         onBeforeOpenFetch: () => dialogRef
                             .read(schoolEcsProvider.notifier)
-                            .ensureSchemesLoaded(),
+                            .ensureSchemesLoaded(
+                              gradeLevel: activeClass?.gradeLevel,
+                              subjectId: selectedSubjectId == 'ALL'
+                                  ? null
+                                  : selectedSubjectId,
+                            ),
                         loadingMessage: 'Loading substrands...',
                         labelText: selectedSubjectId != 'ALL'
                             ? 'Linked Substrand (${dialogSubjects.where((s) => s.id == selectedSubjectId).firstOrNull?.code ?? 'Selected Subject'})'

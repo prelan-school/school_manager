@@ -688,6 +688,21 @@ class FirebaseAuthRepository implements AuthRepository {
         );
   }
 
+  /// One-shot fetch of user accounts, optionally scoped to a single [role]
+  /// using a single-field Firestore query (no composite index required).
+  Future<List<AuthUser>> fetchUsersByRole({PortalRole? role}) async {
+    Query<Map<String, dynamic>> query = _db.collection('users');
+    if (role != null) {
+      query = query.where('role', isEqualTo: role.key);
+    }
+    final snap = await query.get();
+    final users = snap.docs
+        .map((doc) => AuthUser.fromMap(doc.id, doc.data()))
+        .toList()
+      ..sort((a, b) => a.email.compareTo(b.email));
+    return users;
+  }
+
   Future<void> updateUserRole({
     required String uid,
     required PortalRole role,
