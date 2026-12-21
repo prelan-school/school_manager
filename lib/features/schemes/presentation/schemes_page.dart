@@ -8,6 +8,7 @@ import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/scheme_nodes.dart';
@@ -23,23 +24,58 @@ class SchemesPage extends ConsumerStatefulWidget {
 class _SchemesPageState extends ConsumerState<SchemesPage> {
   String _selectedGradeLevel = 'ALL';
   String _selectedSubjectId = 'ALL';
+  bool _initialLoading = false;
+  bool _pageDataLoading = false;
+  bool _hasLoadedSelection = false;
+  String? _loadedGradeLevel;
+  String? _loadedSubjectId;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadSchemesData();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final ecs = ref.read(schoolEcsProvider);
+      if (ecs.isLiveSynced) {
+        try {
+          await ref.read(schoolEcsProvider.notifier).ensureCatalogLoaded();
+        } catch (_) {}
+      } else if (mounted) {
+        setState(() {
+          _hasLoadedSelection = true;
+          _loadedGradeLevel = _selectedGradeLevel;
+          _loadedSubjectId = _selectedSubjectId;
+        });
+      }
     });
   }
 
   Future<void> _loadSchemesData({bool forceRefresh = false}) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await Future.wait([
-      notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
-      notifier.ensureSchemesLoaded(forceRefresh: forceRefresh),
-      notifier.ensureLessonPlansLoaded(forceRefresh: forceRefresh),
-      notifier.ensureAssessmentsLoaded(forceRefresh: forceRefresh),
-    ]);
+    if (mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await notifier.ensureCatalogLoaded(forceRefresh: forceRefresh);
+      await notifier.ensureSchemesLoaded(
+        gradeLevel: _selectedGradeLevel == 'ALL' ? null : _selectedGradeLevel,
+        subjectId: _selectedSubjectId == 'ALL' ? null : _selectedSubjectId,
+        forceRefresh: forceRefresh,
+      );
+      if (mounted) {
+        setState(() {
+          _hasLoadedSelection = true;
+          _loadedGradeLevel = _selectedGradeLevel;
+          _loadedSubjectId = _selectedSubjectId;
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
 
@@ -389,22 +425,36 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             .firstOrNull
             ?.id;
 
+    final showPageOverlay =
+        _initialLoading || _pageDataLoading || ecs.hasAnyLoadingScope;
+
     return ScholaPageContainer(
       children: [
-        if (ecs.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaSectionHeader(
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading schemes of work...',
+          subtitle:
+              'Syncing grade strands, substrands, and curriculum catalogs...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
           title: 'Schemes of Work',
           subtitle: role == PortalRole.teacher
               ? 'View and manage grade-shared strands and substrands strictly for your assigned learning areas.'
               : 'Organize strands and substrands by grade so every stream shares the same scheme; lesson plans and assessment books inherit directly from these schemes.',
           actions: [
             OutlinedButton.icon(
-              onPressed: () => _loadSchemesData(forceRefresh: true),
-              icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('Refresh'),
+              onPressed: _pageDataLoading
+                  ? null
+                  : () => _loadSchemesData(forceRefresh: true),
+              icon: Icon(
+                _hasLoadedSelection ? Icons.refresh : Icons.download_outlined,
+                size: 16,
+              ),
+              label: Text(
+                _hasLoadedSelection ? 'Refresh' : 'Load Schemes',
+              ),
             ),
             if (canEdit) ...[
               OutlinedButton.icon(
@@ -414,7 +464,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                   allowDelete: isAdmin,
                 ),
                 icon: const Icon(Icons.inventory_2_outlined, size: 16),
-                label: const Text('Content Codes'),
+                label: const Text('Saved Codes'),
               ),
               OutlinedButton.icon(
                 onPressed: () => showDataEntryTemplatesDialog(
@@ -445,7 +495,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                       : effectiveGradeFilter,
                 ),
                 icon: const Icon(Icons.add, size: 16),
-                label: const Text('Register Strand'),
+                label: const Text('Add Strand'),
               ),
               FilledButton.icon(
                 onPressed: visibleStrands.isEmpty
@@ -476,7 +526,13 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               ScholaSegmentedSwitch<String>(
                 selected: effectiveGradeFilter,
                 onChanged: (v) {
-                  setState(() => _selectedGradeLevel = v);
+                  setState(() {
+                    _selectedGradeLevel = v;
+                    _hasLoadedSelection =
+                        !ecs.isLiveSynced ||
+                        (_loadedGradeLevel == v &&
+                            _loadedSubjectId == _selectedSubjectId);
+                  });
                 },
                 options: [
                   ScholaSegmentOption(
@@ -501,42 +557,101 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               ),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 210),
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey(('dd_48', effectiveSubjectId)),
-                  initialValue: effectiveSubjectId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Subject Filter'),
-                  items: [
-                    DropdownMenuItem(
-                      value: 'ALL',
-                      child: Text(
-                        role == PortalRole.teacher
-                            ? 'All Assigned Subjects'
-                            : 'All Subjects',
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                child: ScholaLottieDropdownField(
+                  isLoading: ecs.hasAnyLoadingScope && visibleSubjects.isEmpty,
+                  labelText: 'Subject Filter',
+                  loadingMessage: 'Loading subjects...',
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey(('dd_48', effectiveSubjectId)),
+                    initialValue: effectiveSubjectId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Subject Filter',
                     ),
-                    ...visibleSubjects.map(
-                      (s) => DropdownMenuItem(
-                        value: s.id,
-                        child: Text(s.name, overflow: TextOverflow.ellipsis),
+                    items: [
+                      DropdownMenuItem(
+                        value: 'ALL',
+                        child: Text(
+                          role == PortalRole.teacher
+                              ? 'All Assigned Subjects'
+                              : 'All Subjects',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() {
-                        _selectedSubjectId = v;
-                      });
-                    }
-                  },
+                      ...visibleSubjects.map(
+                        (s) => DropdownMenuItem(
+                          value: s.id,
+                          child: Text(s.name, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) {
+                        setState(() {
+                          _selectedSubjectId = v;
+                          _hasLoadedSelection =
+                              !ecs.isLiveSynced ||
+                              (_loadedGradeLevel == _selectedGradeLevel &&
+                                  _loadedSubjectId == v);
+                        });
+                      }
+                    },
+                  ),
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: _pageDataLoading
+                    ? null
+                    : () => _loadSchemesData(forceRefresh: true),
+                icon: Icon(
+                  (_hasLoadedSelection &&
+                          _loadedGradeLevel == _selectedGradeLevel &&
+                          _loadedSubjectId == _selectedSubjectId)
+                      ? Icons.refresh
+                      : Icons.download_outlined,
+                  size: 16,
+                ),
+                label: Text(
+                  _pageDataLoading
+                      ? 'Loading...'
+                      : ((_hasLoadedSelection &&
+                              _loadedGradeLevel == _selectedGradeLevel &&
+                              _loadedSubjectId == _selectedSubjectId)
+                          ? 'Refresh Schemes'
+                          : 'Load Schemes'),
                 ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        if (role == PortalRole.teacher &&
+        ScholaTabLoadingGate(
+          tabKey: 'schemes_$effectiveGradeFilter',
+          loadingMessage: effectiveGradeFilter == 'ALL'
+              ? 'Loading all grade schemes...'
+              : 'Loading $effectiveGradeFilter schemes...',
+          isDataLoading: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (ecs.isLiveSynced &&
+                  !(_hasLoadedSelection &&
+                      _loadedGradeLevel == _selectedGradeLevel &&
+                      _loadedSubjectId == _selectedSubjectId))
+                ScholaEmptyState(
+                  icon: Icons.cloud_download_outlined,
+                  title: 'Ready to load schemes of work',
+                  message:
+                      'Pick a grade and subject above, then click Load Schemes.',
+                  action: FilledButton.icon(
+                    onPressed: _pageDataLoading
+                        ? null
+                        : () => _loadSchemesData(forceRefresh: true),
+                    icon: const Icon(Icons.download_outlined, size: 16),
+                    label: const Text('Load Schemes'),
+                  ),
+                )
+              else if (role == PortalRole.teacher &&
             (!scope.hasTeacherProfile || scope.assignedSubjects.isEmpty))
           const ScholaEmptyState(
             icon: Icons.menu_book_outlined,
@@ -633,7 +748,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                   initialGradeLevel: gradeLabel,
                                 ),
                                 icon: const Icon(Icons.add, size: 16),
-                                label: const Text('Register Strand'),
+                                label: const Text('Add Strand'),
                               ),
                           ],
                         ),
@@ -1114,6 +1229,12 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               ),
             );
           }),
+            ],
+          ),
+        ),
+            ],
+          ),
+        ),
       ],
     );
   }

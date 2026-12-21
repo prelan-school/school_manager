@@ -4,7 +4,11 @@ import '../../../app/app_theme.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/teacher_scope.dart';
+import '../../../core/platform/web_io.dart';
+import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../auth/data/firebase_auth_repository.dart';
+import '../domain/timetable_print_formatter.dart';
 import 'widgets/timetable_dialogs.dart';
 import 'widgets/timetable_matrix_views.dart';
 
@@ -24,6 +28,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
   String? _selectedTeacherId;
   String _matrixSubjectFilter = 'ALL';
   bool _matrixShowAllClasses = false;
+  bool _initialLoading = true;
+  bool _pageDataLoading = false;
 
   @override
   void initState() {
@@ -36,15 +42,28 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
   Future<void> _loadTimetableData({
     String? classroomId,
     bool forceRefresh = false,
+    bool isTabFetch = false,
   }) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await Future.wait([
-      notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
-      notifier.ensureTimetableLoaded(
-        classroomId: classroomId,
-        forceRefresh: forceRefresh,
-      ),
-    ]);
+    if (!isTabFetch && !_initialLoading && mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await Future.wait([
+        notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
+        notifier.ensureTimetableLoaded(
+          classroomId: classroomId,
+          forceRefresh: forceRefresh,
+        ),
+      ]);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -84,29 +103,34 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
       ),
       ScholaSegmentOption(
         value: _TimetableViewMode.allClassesMatrix,
-        label: 'School-Wide Day Matrix',
+        label: 'School Day View',
         icon: Icons.grid_view_outlined,
       ),
       ScholaSegmentOption(
         value: _TimetableViewMode.teacherMatrix,
-        label: 'Teacher Coverage Matrix',
+        label: 'Teacher Schedule',
         icon: Icons.table_chart_outlined,
       ),
     ];
 
+    final showPageOverlay = _initialLoading || _pageDataLoading;
+
     return ScholaPageContainer(
       children: [
-        if (ecs.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaSectionHeader(
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading school timetable...',
+          subtitle: 'Syncing active schedule days, rooms, and period slots...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
           title: isTeacher
               ? 'My Teaching Timetable'
               : 'Weekly Timetable & Day Mapping',
           subtitle: isTeacher
               ? 'Your assigned classes and streams, mapped days, time slots, and covered learning areas.'
-              : 'Configure active school days per class stream, assign teachers and learning areas to weekly periods, and check room schedules.',
+              : 'Map active school days, place lessons and shared break or assembly blocks, and print class or teacher schedules.',
           actions: [
             OutlinedButton.icon(
               onPressed: () => _loadTimetableData(
@@ -116,21 +140,126 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
               icon: const Icon(Icons.refresh, size: 16),
               label: const Text('Refresh'),
             ),
+            PopupMenuButton<String>(
+              tooltip: 'Print or Save as PDF',
+              onSelected: (choice) async {
+                final liveEcs = ref.read(schoolEcsProvider);
+                if (choice == 'class') {
+                  final cls = liveEcs.classrooms
+                      .where((c) => c.id == _classroomId)
+                      .firstOrNull;
+                  if (cls == null) return;
+                  await notifier.ensureTimetableLoaded(classroomId: cls.id);
+                  final after = ref.read(schoolEcsProvider);
+                  printHtml(
+                    buildClassTimetableHtml(
+                      ecs: after,
+                      classroom: cls,
+                      days: notifier.scheduleDaysForClassroom(cls.id),
+                      slots: after.activeYearTimetableSlots
+                          .where((s) => s.classroomId == cls.id)
+                          .toList(),
+                    ),
+                  );
+                } else if (choice == 'teacher') {
+                  final targetTch = isTeacher
+                      ? scope.teacher
+                      : (liveEcs.teachers
+                              .where((t) => t.id == _selectedTeacherId)
+                              .firstOrNull ??
+                          liveEcs.teachers.firstOrNull);
+                  if (targetTch == null) {
+                    if (context.mounted) {
+                      showActionSnackBar(
+                        context,
+                        kind: ActionFeedbackKind.info,
+                        message: 'No teacher profile available to print yet.',
+                      );
+                    }
+                    return;
+                  }
+                  await notifier.ensureTimetableLoaded();
+                  final after = ref.read(schoolEcsProvider);
+                  printHtml(
+                    buildTeacherTimetableHtml(
+                      ecs: after,
+                      teacher: targetTch,
+                      days: after.scheduleDays,
+                      slots: after.activeYearTimetableSlots,
+                    ),
+                  );
+                } else if (choice == 'master') {
+                  await notifier.ensureTimetableLoaded();
+                  final after = ref.read(schoolEcsProvider);
+                  printHtml(
+                    buildMasterSchoolGridHtml(
+                      ecs: after,
+                      days: after.scheduleDays,
+                      slots: after.activeYearTimetableSlots,
+                    ),
+                  );
+                }
+              },
+              itemBuilder: (_) => [
+                if (!isTeacher && ecs.classrooms.isNotEmpty)
+                  const PopupMenuItem(
+                    value: 'class',
+                    child: Text('Print Class Timetable'),
+                  ),
+                const PopupMenuItem(
+                  value: 'teacher',
+                  child: Text('Print Teacher Timetable'),
+                ),
+                if (isAdmin)
+                  const PopupMenuItem(
+                    value: 'master',
+                    child: Text('Print Master School Grid'),
+                  ),
+              ],
+              child: AbsorbPointer(
+                child: OutlinedButton.icon(
+                  onPressed: () {},
+                  icon: const Icon(Icons.print_outlined, size: 16),
+                  label: const Text('Print / PDF'),
+                ),
+              ),
+            ),
             if (isAdmin) ...[
               OutlinedButton.icon(
                 onPressed: () => showTimetableManageDaysDialog(context, ref),
                 icon: const Icon(Icons.date_range_outlined, size: 16),
                 label: const Text('Day Mapping'),
               ),
-              OutlinedButton.icon(
-                onPressed: () => showTimetableCreateClassDialog(context, ref, onClassroomSelected: (id) => setState(() => _classroomId = id)),
-                icon: const Icon(Icons.meeting_room_outlined, size: 16),
-                label: const Text('New Class Stream'),
-              ),
-              FilledButton.icon(
-                onPressed: () => showTimetableSlotEditorDialog(context, ref, defaultClassroomId: _classroomId, onClassroomSelected: (id) => setState(() => _classroomId = id)),
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('Add Period Slot'),
+              if (ecs.classrooms.isEmpty)
+                OutlinedButton.icon(
+                  onPressed: () => showTimetableCreateClassDialog(
+                    context,
+                    ref,
+                    onClassroomSelected: (id) =>
+                        setState(() => _classroomId = id),
+                  ),
+                  icon: const Icon(Icons.meeting_room_outlined, size: 16),
+                  label: const Text('New Class Stream'),
+                ),
+              Tooltip(
+                message: (effectiveViewMode == _TimetableViewMode.classView &&
+                        mappedDays.isEmpty)
+                    ? 'Map active school days for this class first'
+                    : 'Add a lesson, assembly, break, or activity slot',
+                child: FilledButton.icon(
+                  onPressed: (effectiveViewMode == _TimetableViewMode.classView &&
+                          mappedDays.isEmpty)
+                      ? null
+                      : () => showTimetableSlotEditorDialog(
+                            context,
+                            ref,
+                            defaultClassroomId: _classroomId,
+                            onClassroomSelected: (id) =>
+                                setState(() => _classroomId = id),
+                          ),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('Add Period Slot'),
+                ),
               ),
             ],
           ],
@@ -156,7 +285,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                         setState(() => _viewMode = v);
                         if (v == _TimetableViewMode.allClassesMatrix ||
                             v == _TimetableViewMode.teacherMatrix) {
-                          _loadTimetableData();
+                          _loadTimetableData(isTabFetch: true);
                         }
                       },
                       options: viewOptions,
@@ -164,33 +293,51 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                     if (effectiveViewMode == _TimetableViewMode.classView)
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 230),
-                        child: DropdownButtonFormField<String>(
-                          key: ValueKey(('dd_64', _classroomId)),
-                          initialValue: _classroomId,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Active Classroom',
-                          ),
-                          items: ecs.classrooms
-                              .map(
-                                (c) => DropdownMenuItem(
-                                  value: c.id,
-                                  child: Text(
-                                    c.name,
-                                    overflow: TextOverflow.ellipsis,
+                        child: ScholaLottieDropdownField(
+                          isLoading:
+                              ecs.hasAnyLoadingScope && ecs.classrooms.isEmpty,
+                          labelText: 'Active Classroom',
+                          loadingMessage: 'Loading classrooms...',
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey(('dd_64', _classroomId)),
+                            initialValue: _classroomId,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Active Classroom',
+                            ),
+                            items: ecs.classrooms
+                                .map(
+                                  (c) => DropdownMenuItem(
+                                    value: c.id,
+                                    child: Text(
+                                      c.name,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) {
-                              setState(() {
-                                _classroomId = v;
-                              });
-                              _loadTimetableData(classroomId: v);
-                            }
-                          },
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() {
+                                  _classroomId = v;
+                                });
+                                _loadTimetableData(classroomId: v);
+                              }
+                            },
+                          ),
                         ),
+                      ),
+                    if (effectiveViewMode == _TimetableViewMode.classView &&
+                        isAdmin &&
+                        ecs.classrooms.length > 1)
+                      OutlinedButton.icon(
+                        onPressed: () => showCopyTimetableDialog(
+                          context,
+                          ref,
+                          targetClassroomId: _classroomId,
+                        ),
+                        icon: const Icon(Icons.copy_all_outlined, size: 16),
+                        label: const Text('Copy From...'),
                       ),
                   ],
                 ),
@@ -217,47 +364,81 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
           ),
           const SizedBox(height: 16),
         ],
-        if (effectiveViewMode == _TimetableViewMode.teacherMatrix)
-          TimetableTeacherCoverageTable(
-            p: p,
-            ecs: ecs,
-            user: user,
-            role: role,
-            scope: scope,
-            selectedTeacherId: _selectedTeacherId,
-            onTeacherSelected: (nextId) => setState(() {
-              _selectedTeacherId = nextId;
-              _matrixSubjectFilter = 'ALL';
-            }),
-            matrixSubjectFilter: _matrixSubjectFilter,
-            onMatrixSubjectFilterChanged: (s) =>
-                setState(() => _matrixSubjectFilter = s),
-            matrixShowAllClasses: _matrixShowAllClasses,
-            onMatrixShowAllClassesChanged: (v) =>
-                setState(() => _matrixShowAllClasses = v),
-            defaultClassroomId: _classroomId,
-            onClassroomSelected: (id) => setState(() => _classroomId = id),
-          )
-        else if (effectiveViewMode == _TimetableViewMode.allClassesMatrix)
-          TimetableAllClassesMatrix(
-            p: p,
-            ecs: ecs,
-            isAdmin: isAdmin,
-            defaultClassroomId: _classroomId,
-            onClassroomSelected: (id) => setState(() => _classroomId = id),
-          )
-        else ...[
-          if (mappedDays.isEmpty)
+        ScholaTabLoadingGate(
+          tabKey: 'tt_${effectiveViewMode.name}',
+          loadingMessage: _timetableModeLoadingMessage(effectiveViewMode),
+          isDataLoading: !showPageOverlay && ecs.hasAnyLoadingScope,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (effectiveViewMode == _TimetableViewMode.teacherMatrix)
+                TimetableTeacherCoverageTable(
+                  p: p,
+                  ecs: ecs,
+                  user: user,
+                  role: role,
+                  scope: scope,
+                  selectedTeacherId: _selectedTeacherId,
+                  onTeacherSelected: (nextId) => setState(() {
+                    _selectedTeacherId = nextId;
+                    _matrixSubjectFilter = 'ALL';
+                  }),
+                  matrixSubjectFilter: _matrixSubjectFilter,
+                  onMatrixSubjectFilterChanged: (s) =>
+                      setState(() => _matrixSubjectFilter = s),
+                  matrixShowAllClasses: _matrixShowAllClasses,
+                  onMatrixShowAllClassesChanged: (v) =>
+                      setState(() => _matrixShowAllClasses = v),
+                  defaultClassroomId: _classroomId,
+                  onClassroomSelected: (id) =>
+                      setState(() => _classroomId = id),
+                )
+              else if (effectiveViewMode == _TimetableViewMode.allClassesMatrix)
+                TimetableAllClassesMatrix(
+                  p: p,
+                  ecs: ecs,
+                  isAdmin: isAdmin,
+                  defaultClassroomId: _classroomId,
+                  onClassroomSelected: (id) =>
+                      setState(() => _classroomId = id),
+                )
+              else ...[
+                if (mappedDays.isEmpty)
             ScholaEmptyState(
               icon: Icons.date_range_outlined,
               title: 'No schedule days mapped',
               message:
-                  'This classroom has no active school days yet. Map days to begin placing timetable slots.',
+                  'This class has no active school days yet. Apply standard Monday–Friday days right away or choose custom days.',
               action: isAdmin
-                  ? FilledButton.icon(
-                      onPressed: () => showTimetableManageDaysDialog(context, ref),
-                      icon: const Icon(Icons.date_range_outlined, size: 16),
-                      label: const Text('Configure Day Mapping'),
+                  ? Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () async {
+                            final res = await notifier.applyStandardMonFriPreset(
+                              onlyClassroomId: _classroomId,
+                            );
+                            if (context.mounted) {
+                              showActionSnackBar(
+                                context,
+                                kind: ActionFeedbackKind.success,
+                                message:
+                                    'Activated Monday–Friday for this class (${res.createdDays} day(s) created).',
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.flash_on_outlined, size: 16),
+                          label: const Text('Use Standard Mon–Fri'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              showTimetableManageDaysDialog(context, ref),
+                          icon: const Icon(Icons.date_range_outlined, size: 16),
+                          label: const Text('Choose Days'),
+                        ),
+                      ],
                     )
                   : null,
             )
@@ -365,12 +546,14 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                               width: 255,
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: slot.hasSubstituteCover
+                                color: !slot.isTeachingBlock ||
+                                        slot.hasSubstituteCover
                                     ? p.warningSoftBg
                                     : p.surfaceSubtle,
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
-                                  color: slot.hasSubstituteCover
+                                  color: !slot.isTeachingBlock ||
+                                          slot.hasSubstituteCover
                                       ? p.warningBorder
                                       : p.border,
                                 ),
@@ -393,16 +576,26 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                           ],
                                         ),
                                       ),
-                                      ScholaBadge(
-                                        label: 'Room ${slot.room}',
-                                        foreground: p.textSecondary,
-                                        background: p.surfaceMuted,
-                                      ),
+                                      if (!slot.isTeachingBlock)
+                                        ScholaBadge(
+                                          label: slot.blockTypeLabel,
+                                          foreground: p.warning,
+                                          background: p.surface,
+                                          borderColor: p.warningBorder,
+                                        )
+                                      else
+                                        ScholaBadge(
+                                          label: 'Room ${slot.room}',
+                                          foreground: p.textSecondary,
+                                          background: p.surfaceMuted,
+                                        ),
                                     ],
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
-                                    subj?.name ?? slot.subjectId,
+                                    slot.isTeachingBlock
+                                        ? (subj?.name ?? slot.subjectId)
+                                        : slot.displayTitle,
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w700,
@@ -411,9 +604,13 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    slot.hasSubstituteCover
-                                        ? 'Cover: ${subTch?.name ?? slot.substituteTeacherId} (for ${tch?.name ?? slot.teacherId})'
-                                        : (tch?.name ?? slot.teacherId),
+                                    !slot.isTeachingBlock
+                                        ? (slot.room.trim().isNotEmpty
+                                            ? slot.room.trim()
+                                            : 'Shared non-teaching block')
+                                        : (slot.hasSubstituteCover
+                                            ? 'Cover: ${subTch?.name ?? slot.substituteTeacherId} (for ${tch?.name ?? slot.teacherId})'
+                                            : (tch?.name ?? slot.teacherId)),
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: slot.hasSubstituteCover
@@ -435,8 +632,24 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
               );
             }),
         ],
+            ],
+          ),
+        ),
+            ],
+          ),
+        ),
       ],
     );
   }
 
+  String _timetableModeLoadingMessage(_TimetableViewMode mode) {
+    switch (mode) {
+      case _TimetableViewMode.allClassesMatrix:
+        return 'Loading school-wide day matrix...';
+      case _TimetableViewMode.teacherMatrix:
+        return 'Loading teacher coverage matrix...';
+      case _TimetableViewMode.classView:
+        return 'Loading classroom weekly schedule...';
+    }
+  }
 }

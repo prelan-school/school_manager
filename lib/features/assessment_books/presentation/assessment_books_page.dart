@@ -9,6 +9,7 @@ import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../schemes/domain/scheme_nodes.dart';
 import '../domain/assessment_entry.dart';
@@ -43,65 +44,120 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
   String _logClassFilter = 'all';
   String _logSubjectFilter = 'all';
   String _logMasteryFilter = 'all';
+  bool _initialLoading = false;
+  bool _pageDataLoading = false;
+  bool _hasLoadedMatrix = false;
+  String? _loadedMatrixClassId;
+  String? _loadedMatrixSubjectId;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadAssessmentBooksData();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final ecs = ref.read(schoolEcsProvider);
+      if (ecs.isLiveSynced) {
+        try {
+          await ref.read(schoolEcsProvider.notifier).ensureCatalogLoaded();
+        } catch (_) {}
+      } else if (mounted) {
+        setState(() {
+          _hasLoadedMatrix = true;
+          _loadedMatrixClassId = _selectedClassroomId;
+          _loadedMatrixSubjectId = _selectedSubjectId;
+        });
+      }
     });
   }
 
   Future<void> _loadAssessmentBooksData({
     String? classroomId,
+    String? subjectId,
+    String? substrandId,
+    String? learnerId,
     bool allClassrooms = false,
     bool forceRefresh = false,
+    bool isTabFetch = false,
   }) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await notifier.ensureCatalogLoaded(forceRefresh: forceRefresh);
-    final ecs = ref.read(schoolEcsProvider);
-    final user = ref.read(currentUserProvider).value;
-    final role = user?.role ?? PortalRole.admin;
-    final isParent = role == PortalRole.parent;
-    final scope = TeacherScope.resolve(ecs, role: role, user: user);
-    final visibleClassrooms = scope.visibleTeachingClassrooms(ecs);
-    final parentLearner = isParent
-        ? [
-            for (final id in user?.linkedLearnerIds ?? const <String>[])
-              if (ecs.findAnyLearnerById(id) != null)
-                ecs.findAnyLearnerById(id)!,
-          ].firstOrNull
-        : null;
-    final fallbackClassId = visibleClassrooms
-            .where((c) => c.id == _selectedClassroomId)
-            .firstOrNull
-            ?.id ??
-        visibleClassrooms.firstOrNull?.id;
-    final effectiveClassId = allClassrooms
-        ? (scope.isTeacher && visibleClassrooms.length == 1
-            ? visibleClassrooms.first.id
-            : null)
-        : (classroomId ??
-            (isParent ? parentLearner?.classroomId : fallbackClassId));
-    await Future.wait([
-      notifier.ensureLearnersLoaded(
-        classroomId: effectiveClassId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
-      notifier.ensureSchemesLoaded(
-        classroomId: effectiveClassId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureAssessmentsLoaded(
-        classroomId: effectiveClassId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureLessonPlansLoaded(
-        classroomId: effectiveClassId,
-        forceRefresh: forceRefresh,
-      ),
-    ]);
+    if (!isTabFetch && mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await notifier.ensureCatalogLoaded(forceRefresh: forceRefresh);
+      final ecs = ref.read(schoolEcsProvider);
+      final user = ref.read(currentUserProvider).value;
+      final role = user?.role ?? PortalRole.admin;
+      final isParent = role == PortalRole.parent;
+      if (isParent) {
+        return;
+      }
+      final scope = TeacherScope.resolve(ecs, role: role, user: user);
+      final visibleClassrooms = scope.visibleTeachingClassrooms(ecs);
+      final fallbackClassId = visibleClassrooms
+              .where((c) => c.id == _selectedClassroomId)
+              .firstOrNull
+              ?.id ??
+          visibleClassrooms.firstOrNull?.id;
+      final effectiveClassId = allClassrooms
+          ? (scope.isTeacher && visibleClassrooms.length == 1
+              ? visibleClassrooms.first.id
+              : null)
+          : (classroomId ?? fallbackClassId);
+      final effectiveSubjId = (subjectId ?? _selectedSubjectId).trim();
+      final effectiveSubId = (substrandId ?? '').trim();
+      final effectiveLearnerId = (learnerId ?? '').trim();
+
+      if (effectiveLearnerId.isNotEmpty) {
+        final learner = ecs.findAnyLearnerById(effectiveLearnerId);
+        final learnerGrade = learner == null
+            ? null
+            : ecs.classrooms
+                .where((c) => c.id == learner.classroomId)
+                .firstOrNull
+                ?.gradeLevel;
+        await Future.wait([
+          notifier.ensureSchemesLoaded(
+            gradeLevel: learnerGrade,
+            forceRefresh: forceRefresh,
+          ),
+          notifier.ensureAssessmentsLoaded(
+            learnerIds: [effectiveLearnerId],
+            forceRefresh: forceRefresh,
+          ),
+        ]);
+        return;
+      }
+
+      await Future.wait([
+        notifier.ensureLearnersLoaded(
+          classroomId: effectiveClassId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureSchemesLoaded(
+          subjectId: effectiveSubjId.isEmpty ? null : effectiveSubjId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureAssessmentsLoaded(
+          classroomId: effectiveClassId,
+          substrandId: effectiveSubId.isEmpty ? null : effectiveSubId,
+          forceRefresh: forceRefresh,
+        ),
+      ]);
+      if (mounted && effectiveClassId != null) {
+        setState(() {
+          _hasLoadedMatrix = true;
+          _loadedMatrixClassId = effectiveClassId;
+          _loadedMatrixSubjectId = effectiveSubjId;
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -206,34 +262,34 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         ? const [
             ScholaSegmentOption<int>(
               value: 1,
-              label: 'Student CBE Book',
+              label: 'Learner Report',
               icon: Icons.menu_book_outlined,
             ),
             ScholaSegmentOption<int>(
               value: 3,
-              label: 'Evaluations Log',
+              label: 'Scores List',
               icon: Icons.search,
             ),
           ]
         : const [
             ScholaSegmentOption<int>(
               value: 0,
-              label: 'Class Matrix',
+              label: 'Class Scores',
               icon: Icons.grid_view_outlined,
             ),
             ScholaSegmentOption<int>(
               value: 1,
-              label: 'Student CBE Book',
+              label: 'Learner Report',
               icon: Icons.menu_book_outlined,
             ),
             ScholaSegmentOption<int>(
               value: 2,
-              label: 'Scheme Audit',
+              label: 'Topic Check',
               icon: Icons.verified_outlined,
             ),
             ScholaSegmentOption<int>(
               value: 3,
-              label: 'Evaluations Log',
+              label: 'Scores List',
               icon: Icons.search,
             ),
           ];
@@ -242,28 +298,52 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
       _activeTab = visibleTabs.first.value;
     }
 
+    final showPageOverlay = _initialLoading || _pageDataLoading;
+
     return ScholaPageContainer(
       children: [
-        if (ecs.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 12),
-        ],
-        ScholaSectionHeader(
-          title: 'CBE Student Assessment Book',
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading CBE assessment books...',
+          subtitle: 'Syncing class learners, schemes, and rubric evaluations...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
+          title: 'Assessment Books',
           subtitle:
               'Competency-based evaluations inheriting rubrics, indicators, and outcomes from Scheme Strands & Substrands.',
           actions: [
-            OutlinedButton.icon(
-              onPressed: (isBusy || ecs.hasAnyLoadingScope)
-                  ? null
-                  : () => _loadAssessmentBooksData(
-                        allClassrooms:
-                            _activeTab == 3 && !isParent && _logClassFilter == 'all',
-                        forceRefresh: true,
-                      ),
-              icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('Sync'),
-            ),
+            if (!isParent)
+              OutlinedButton.icon(
+                onPressed: (isBusy || ecs.hasAnyLoadingScope || _pageDataLoading)
+                    ? null
+                    : () => _loadAssessmentBooksData(
+                          classroomId: _activeTab == 3
+                              ? (_logClassFilter == 'all'
+                                  ? null
+                                  : _logClassFilter)
+                              : _selectedClassroomId,
+                          subjectId: _activeTab == 1
+                              ? null
+                              : _activeTab == 3
+                                  ? (_logSubjectFilter == 'all'
+                                      ? null
+                                      : _logSubjectFilter)
+                                  : _selectedSubjectId,
+                          substrandId: _activeTab == 0 && _selectedSubstrandId.isNotEmpty
+                              ? _selectedSubstrandId
+                              : null,
+                          learnerId: _activeTab == 1 && _selectedStudentId.isNotEmpty
+                              ? _selectedStudentId
+                              : null,
+                          allClassrooms: _activeTab == 3 &&
+                              _logClassFilter == 'all',
+                          forceRefresh: true,
+                        ),
+                icon: const Icon(Icons.refresh, size: 16),
+                label: Text(_pageDataLoading ? 'Loading...' : 'Load Selected'),
+              ),
             if (!isParent)
               OutlinedButton.icon(
                 onPressed: isBusy
@@ -400,94 +480,128 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
               selected: _activeTab,
               onChanged: (idx) {
                 setState(() => _activeTab = idx);
-                if (!isParent && (idx == 1 || (idx == 3 && _logClassFilter == 'all'))) {
-                  _loadAssessmentBooksData(allClassrooms: true);
-                }
               },
             ),
           ),
         ),
         const SizedBox(height: 16),
-        if (_activeTab == 0 && !isParent)
-          _buildClassMatrixTab(
-            context: context,
-            p: p,
-            ecs: ecs,
-            scope: scope,
-            visibleClassrooms: visibleClassrooms,
-            visibleSubjects: visibleSubjects,
-            notifier: notifier,
-            role: role,
-            teacherId: teacherIdToUse,
-            canRecord: canRecord,
-            availableStrands: availableStrands,
-            availableSubstrands: availableSubstrands,
-            activeSubstrand: activeSubstrand,
+        ScholaTabLoadingGate(
+          tabKey: 'ab_tab_$_activeTab',
+          loadingMessage: _assessmentTabLoadingMessage(_activeTab),
+          isDataLoading: !showPageOverlay && ecs.hasAnyLoadingScope,
+          child: Builder(
+            builder: (context) {
+              if (_activeTab == 0 && !isParent) {
+                return _buildClassMatrixTab(
+                  context: context,
+                  p: p,
+                  ecs: ecs,
+                  scope: scope,
+                  visibleClassrooms: visibleClassrooms,
+                  visibleSubjects: visibleSubjects,
+                  notifier: notifier,
+                  role: role,
+                  teacherId: teacherIdToUse,
+                  canRecord: canRecord,
+                  availableStrands: availableStrands,
+                  availableSubstrands: availableSubstrands,
+                  activeSubstrand: activeSubstrand,
+                );
+              }
+              if (_activeTab == 1) {
+                return AssessmentStudentBookTab(
+                  p: p,
+                  ecs: ecs,
+                  scope: scope,
+                  isParent: isParent,
+                  parentLearners: parentLearners,
+                  selectedStudentId: _selectedStudentId,
+                  onStudentSelected: (v) =>
+                      setState(() => _selectedStudentId = v),
+                );
+              }
+              if (_activeTab == 2 && !isParent) {
+                return AssessmentSchemeAuditTab(
+                  p: p,
+                  ecs: ecs,
+                  scope: scope,
+                  visibleClassrooms: visibleClassrooms,
+                  visibleSubjects: visibleSubjects,
+                  selectedClassroomId: _selectedClassroomId,
+                  selectedSubjectId: _selectedSubjectId,
+                  onClassroomSelected: (v) =>
+                      setState(() => _selectedClassroomId = v),
+                  onSubjectSelected: (v) =>
+                      setState(() => _selectedSubjectId = v),
+                  onJumpToAssessSubstrand: (strandId, substrandId) =>
+                      setState(() {
+                        _selectedStrandId = strandId;
+                        _selectedSubstrandId = substrandId;
+                        _activeTab = 0;
+                      }),
+                  onReloadData: (cid) =>
+                      _loadAssessmentBooksData(classroomId: cid),
+                );
+              }
+              return AssessmentEvaluationsLogTab(
+                p: p,
+                ecs: ecs,
+                scope: scope,
+                visibleClassrooms: visibleClassrooms,
+                visibleSubjects: visibleSubjects,
+                role: role,
+                isParent: isParent,
+                parentLearners: parentLearners,
+                searchCtrl: _searchCtrl,
+                searchQuery: _searchQuery,
+                logClassFilter: _logClassFilter,
+                logSubjectFilter: _logSubjectFilter,
+                logMasteryFilter: _logMasteryFilter,
+                onSearchQueryChanged: (v) => setState(() => _searchQuery = v),
+                onLogClassFilterChanged: (v) =>
+                    setState(() => _logClassFilter = v),
+                onLogSubjectFilterChanged: (v) =>
+                    setState(() => _logSubjectFilter = v),
+                onLogMasteryFilterChanged: (v) =>
+                    setState(() => _logMasteryFilter = v),
+                onResetLogFilters: () => setState(() {
+                  _searchQuery = '';
+                  _logClassFilter = 'all';
+                  _logSubjectFilter = 'all';
+                  _logMasteryFilter = 'all';
+                }),
+                onReloadAllClassrooms: () => _loadAssessmentBooksData(
+                  allClassrooms: true,
+                  isTabFetch: true,
+                ),
+                onReloadClassroom: (cid) => _loadAssessmentBooksData(
+                  classroomId: cid,
+                  isTabFetch: true,
+                ),
+              );
+            },
           ),
-        if (_activeTab == 1)
-          AssessmentStudentBookTab(
-            p: p,
-            ecs: ecs,
-            scope: scope,
-            isParent: isParent,
-            parentLearners: parentLearners,
-            selectedStudentId: _selectedStudentId,
-            onStudentSelected: (v) => setState(() => _selectedStudentId = v),
+        ),
+            ],
           ),
-        if (_activeTab == 2 && !isParent)
-          AssessmentSchemeAuditTab(
-            p: p,
-            ecs: ecs,
-            scope: scope,
-            visibleClassrooms: visibleClassrooms,
-            visibleSubjects: visibleSubjects,
-            selectedClassroomId: _selectedClassroomId,
-            selectedSubjectId: _selectedSubjectId,
-            onClassroomSelected: (v) =>
-                setState(() => _selectedClassroomId = v),
-            onSubjectSelected: (v) => setState(() => _selectedSubjectId = v),
-            onJumpToAssessSubstrand: (strandId, substrandId) => setState(() {
-              _selectedStrandId = strandId;
-              _selectedSubstrandId = substrandId;
-              _activeTab = 0;
-            }),
-            onReloadData: (cid) => _loadAssessmentBooksData(classroomId: cid),
-          ),
-        if (_activeTab == 3)
-          AssessmentEvaluationsLogTab(
-            p: p,
-            ecs: ecs,
-            scope: scope,
-            visibleClassrooms: visibleClassrooms,
-            visibleSubjects: visibleSubjects,
-            role: role,
-            isParent: isParent,
-            parentLearners: parentLearners,
-            searchCtrl: _searchCtrl,
-            searchQuery: _searchQuery,
-            logClassFilter: _logClassFilter,
-            logSubjectFilter: _logSubjectFilter,
-            logMasteryFilter: _logMasteryFilter,
-            onSearchQueryChanged: (v) => setState(() => _searchQuery = v),
-            onLogClassFilterChanged: (v) =>
-                setState(() => _logClassFilter = v),
-            onLogSubjectFilterChanged: (v) =>
-                setState(() => _logSubjectFilter = v),
-            onLogMasteryFilterChanged: (v) =>
-                setState(() => _logMasteryFilter = v),
-            onResetLogFilters: () => setState(() {
-              _searchQuery = '';
-              _logClassFilter = 'all';
-              _logSubjectFilter = 'all';
-              _logMasteryFilter = 'all';
-            }),
-            onReloadAllClassrooms: () =>
-                _loadAssessmentBooksData(allClassrooms: true),
-            onReloadClassroom: (cid) =>
-                _loadAssessmentBooksData(classroomId: cid),
-          ),
+        ),
       ],
     );
+  }
+
+  String _assessmentTabLoadingMessage(int tabIndex) {
+    switch (tabIndex) {
+      case 0:
+        return 'Loading class assessment matrix...';
+      case 1:
+        return 'Loading student CBE portfolio book...';
+      case 2:
+        return 'Loading scheme assessment audit...';
+      case 3:
+        return 'Loading evaluations search log...';
+      default:
+        return 'Loading assessments view...';
+    }
   }
 
   SchoolEcsState _scopedAssessmentEcs(SchoolEcsState ecs, TeacherScope scope) {
@@ -575,154 +689,248 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
             children: [
               SizedBox(
                 width: 220,
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey((
-                    'dd_4',
-                    _selectedClassroomId.isEmpty ? null : _selectedClassroomId,
-                    visibleClassrooms.length,
-                  )),
-                  initialValue: _selectedClassroomId.isEmpty
-                      ? null
-                      : _selectedClassroomId,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: 'Classroom',
-                    hintText: visibleClassrooms.isEmpty
-                        ? 'No assigned stream'
-                        : null,
-                  ),
-                  items: visibleClassrooms
-                      .map(
-                        (c) => DropdownMenuItem(
-                          value: c.id,
-                          child: Text(
-                            '${c.name} (${c.gradeLevel})',
-                            overflow: TextOverflow.ellipsis,
+                child: ScholaLottieDropdownField(
+                  isLoading:
+                      ecs.hasAnyLoadingScope && visibleClassrooms.isEmpty,
+                  labelText: 'Classroom',
+                  loadingMessage: 'Loading classrooms...',
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey((
+                      'dd_4',
+                      _selectedClassroomId.isEmpty ? null : _selectedClassroomId,
+                      visibleClassrooms.length,
+                    )),
+                    initialValue: _selectedClassroomId.isEmpty
+                        ? null
+                        : _selectedClassroomId,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Classroom',
+                      hintText: visibleClassrooms.isEmpty
+                          ? 'No assigned stream'
+                          : null,
+                    ),
+                    items: visibleClassrooms
+                        .map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Text(
+                              '${c.name} (${c.gradeLevel})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: visibleClassrooms.isEmpty
-                      ? null
-                      : (v) {
-                          if (v != null) {
-                            setState(() {
-                              _selectedClassroomId = v;
-                            });
-                            _loadAssessmentBooksData(classroomId: v);
-                          }
-                        },
+                        )
+                        .toList(),
+                    onChanged: visibleClassrooms.isEmpty
+                        ? null
+                        : (v) {
+                            if (v != null) {
+                              setState(() {
+                                _selectedClassroomId = v;
+                                _selectedStrandId = '';
+                                _selectedSubstrandId = '';
+                                _hasLoadedMatrix =
+                                    !ecs.isLiveSynced ||
+                                    (_loadedMatrixClassId == v &&
+                                        _loadedMatrixSubjectId ==
+                                            _selectedSubjectId);
+                              });
+                            }
+                          },
+                  ),
                 ),
               ),
               SizedBox(
                 width: 220,
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey((
-                    'dd_5',
-                    _selectedSubjectId.isEmpty ? null : _selectedSubjectId,
-                    visibleSubjects.length,
-                  )),
-                  initialValue: _selectedSubjectId.isEmpty
-                      ? null
-                      : _selectedSubjectId,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: 'Learning Area / Subject',
-                    hintText: visibleSubjects.isEmpty
-                        ? 'No subjects assigned'
-                        : null,
-                  ),
-                  items: visibleSubjects
-                      .map(
-                        (s) => DropdownMenuItem(
-                          value: s.id,
-                          child: Text(
-                            '${s.code} · ${s.name}',
-                            overflow: TextOverflow.ellipsis,
+                child: ScholaLottieDropdownField(
+                  isLoading: ecs.hasAnyLoadingScope && visibleSubjects.isEmpty,
+                  labelText: 'Learning Area / Subject',
+                  loadingMessage: 'Loading subjects...',
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey((
+                      'dd_5',
+                      _selectedSubjectId.isEmpty ? null : _selectedSubjectId,
+                      visibleSubjects.length,
+                    )),
+                    initialValue: _selectedSubjectId.isEmpty
+                        ? null
+                        : _selectedSubjectId,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Learning Area / Subject',
+                      hintText: visibleSubjects.isEmpty
+                          ? 'No subjects assigned'
+                          : null,
+                    ),
+                    items: visibleSubjects
+                        .map(
+                          (s) => DropdownMenuItem(
+                            value: s.id,
+                            child: Text(
+                              '${s.code} · ${s.name}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: visibleSubjects.isEmpty
-                      ? null
-                      : (v) {
-                          if (v != null) {
-                            setState(() {
-                              _selectedSubjectId = v;
-                            });
-                          }
-                        },
+                        )
+                        .toList(),
+                    onChanged: visibleSubjects.isEmpty
+                        ? null
+                        : (v) {
+                            if (v != null) {
+                              setState(() {
+                                _selectedSubjectId = v;
+                                _selectedStrandId = '';
+                                _selectedSubstrandId = '';
+                                _hasLoadedMatrix =
+                                    !ecs.isLiveSynced ||
+                                    (_loadedMatrixClassId ==
+                                            _selectedClassroomId &&
+                                        _loadedMatrixSubjectId == v);
+                              });
+                            }
+                          },
+                  ),
                 ),
               ),
               SizedBox(
                 width: 240,
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey((
-                    'dd_6',
-                    _selectedStrandId.isEmpty ? null : _selectedStrandId,
-                  )),
-                  initialValue: _selectedStrandId.isEmpty
-                      ? null
-                      : _selectedStrandId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Strand'),
-                  items: availableStrands
-                      .map(
-                        (st) => DropdownMenuItem<String>(
-                          value: st.id,
-                          child: Text(
-                            '${st.code} · ${st.title}',
-                            overflow: TextOverflow.ellipsis,
+                child: ScholaLottieDropdownField(
+                  isLoading: ecs.hasAnyLoadingScope && availableStrands.isEmpty,
+                  labelText: 'Strand',
+                  loadingMessage: 'Loading strands...',
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey((
+                      'dd_6',
+                      _selectedStrandId.isEmpty ? null : _selectedStrandId,
+                    )),
+                    initialValue: _selectedStrandId.isEmpty
+                        ? null
+                        : _selectedStrandId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Strand'),
+                    items: availableStrands
+                        .map(
+                          (st) => DropdownMenuItem<String>(
+                            value: st.id,
+                            child: Text(
+                              '${st.code} · ${st.title}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() {
-                        _selectedStrandId = v;
-                      });
-                    }
-                  },
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        setState(() {
+                          _selectedStrandId = v;
+                          _selectedSubstrandId = '';
+                        });
+                      }
+                    },
+                  ),
                 ),
               ),
               SizedBox(
                 width: 260,
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey((
-                    'dd_7',
-                    _selectedSubstrandId.isEmpty ? null : _selectedSubstrandId,
-                  )),
-                  initialValue: _selectedSubstrandId.isEmpty
-                      ? null
-                      : _selectedSubstrandId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Substrand'),
-                  items: availableSubstrands
-                      .map(
-                        (sub) => DropdownMenuItem<String>(
-                          value: sub.id,
-                          child: Text(
-                            '${sub.code} · ${sub.title}',
-                            overflow: TextOverflow.ellipsis,
+                child: ScholaLottieDropdownField(
+                  isLoading:
+                      ecs.hasAnyLoadingScope && availableSubstrands.isEmpty,
+                  labelText: 'Substrand',
+                  loadingMessage: 'Loading substrands...',
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey((
+                      'dd_7',
+                      _selectedSubstrandId.isEmpty ? null : _selectedSubstrandId,
+                    )),
+                    initialValue: _selectedSubstrandId.isEmpty
+                        ? null
+                        : _selectedSubstrandId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Substrand'),
+                    items: availableSubstrands
+                        .map(
+                          (sub) => DropdownMenuItem<String>(
+                            value: sub.id,
+                            child: Text(
+                              '${sub.code} · ${sub.title}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
+                        )
+                        .toList(),
+                      onChanged: (v) {
+                      if (v != null) {
+                        setState(() {
+                          _selectedSubstrandId = v;
+                        });
+                      }
+                    },
+                  ),
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: (_pageDataLoading ||
+                        _selectedClassroomId.isEmpty ||
+                        _selectedSubjectId.isEmpty)
+                    ? null
+                    : () => _loadAssessmentBooksData(
+                          classroomId: _selectedClassroomId,
+                          subjectId: _selectedSubjectId,
+                          substrandId: _selectedSubstrandId.isEmpty
+                              ? null
+                              : _selectedSubstrandId,
+                          forceRefresh: true,
                         ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() {
-                        _selectedSubstrandId = v;
-                      });
-                    }
-                  },
+                icon: Icon(
+                  (_hasLoadedMatrix &&
+                          _loadedMatrixClassId == _selectedClassroomId &&
+                          _loadedMatrixSubjectId == _selectedSubjectId)
+                      ? Icons.refresh
+                      : Icons.download_outlined,
+                  size: 16,
+                ),
+                label: Text(
+                  _pageDataLoading
+                      ? 'Loading...'
+                      : ((_hasLoadedMatrix &&
+                              _loadedMatrixClassId == _selectedClassroomId &&
+                              _loadedMatrixSubjectId == _selectedSubjectId)
+                          ? 'Refresh Scores'
+                          : 'Load Scores'),
                 ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        if (activeSubstrand != null) ...[
+        if (ecs.isLiveSynced &&
+            !(_hasLoadedMatrix &&
+                _loadedMatrixClassId == _selectedClassroomId &&
+                _loadedMatrixSubjectId == _selectedSubjectId))
+          ScholaEmptyState(
+            icon: Icons.cloud_download_outlined,
+            title: 'Ready to load class scores',
+            message: (_selectedClassroomId.isEmpty || _selectedSubjectId.isEmpty)
+                ? 'Choose a class and subject above to load scores.'
+                : 'Click Load Scores to get learners, topics, and scores for the selected class and subject.',
+            action: (_selectedClassroomId.isEmpty || _selectedSubjectId.isEmpty)
+                ? null
+                : FilledButton.icon(
+                    onPressed: _pageDataLoading
+                        ? null
+                        : () => _loadAssessmentBooksData(
+                              classroomId: _selectedClassroomId,
+                              subjectId: _selectedSubjectId,
+                              substrandId: _selectedSubstrandId.isEmpty
+                                  ? null
+                                  : _selectedSubstrandId,
+                              forceRefresh: true,
+                            ),
+                    icon: const Icon(Icons.download_outlined, size: 16),
+                    label: const Text('Load Scores'),
+                  ),
+          )
+        else if (activeSubstrand != null) ...[
           ScholaCard(
             padding: const EdgeInsets.all(16),
             child: Column(

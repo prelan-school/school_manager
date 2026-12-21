@@ -10,9 +10,9 @@ import '../../../core/platform/web_io.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/annual_rollover_dialog.dart';
 import '../../../core/widgets/archive_confirm_dialog.dart';
-import '../../../core/widgets/blocking_lottie_overlay.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../learners/domain/learner.dart';
 import 'widgets/school_setup_people_dialogs.dart';
@@ -34,6 +34,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   SchoolIntegrityReport? _lastIntegrityReport;
   String _learnerCohort = 'enrolled';
   String _exitedYearFilter = 'ALL';
+  bool _initialLoading = true;
+  bool _pageDataLoading = false;
 
   @override
   void initState() {
@@ -51,14 +53,26 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   }
 
   Future<void> _loadSetupData({bool forceRefresh = false}) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await Future.wait([
-      notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
-      notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
-      notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
-      notifier.ensureArchivesLoaded(forceRefresh: forceRefresh),
-      notifier.ensureAnnualRolloversLoaded(forceRefresh: forceRefresh),
-    ]);
+    if (!_initialLoading && mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await Future.wait([
+        notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
+        notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
+        notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
+        notifier.ensureArchivesLoaded(forceRefresh: forceRefresh),
+        notifier.ensureAnnualRolloversLoaded(forceRefresh: forceRefresh),
+      ]);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -79,13 +93,6 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       });
     }
 
-    if (ecsState.isLoading &&
-        ecsState.subjects.isEmpty &&
-        ecsState.classrooms.isEmpty &&
-        ecsState.learners.isEmpty) {
-      return const Center(child: ScholaLottieLoader(size: 62));
-    }
-
     final hasSubjects = ecsState.subjects.isNotEmpty;
     final hasClassrooms = ecsState.classrooms.isNotEmpty;
     final hasTeachers = ecsState.teachers.isNotEmpty;
@@ -101,14 +108,21 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     ].where((c) => c).length;
     final progress = completedSteps / 5.0;
 
+    final showPageOverlay =
+        _initialLoading || _pageDataLoading || ecsState.hasAnyLoadingScope;
+
     return ScholaPageContainer(
       children: [
-        if (ecsState.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaSectionHeader(
-          title: 'School Setup & Onboarding',
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading school setup & directories...',
+          subtitle:
+              'Syncing subjects, classrooms, faculty, learners, and archives...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
+          title: 'School Setup',
           subtitle:
               'Configure subjects, classrooms, faculty, enrolled learners, and protected archive recovery.',
           actions: [
@@ -207,18 +221,18 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 ),
                 ScholaSegmentOption(
                   value: 5,
-                  label: 'Archive Vault (${ecsState.totalArchivedCount})',
+                  label: 'Archive (${ecsState.totalArchivedCount})',
                   icon: Icons.inventory_2_outlined,
                 ),
                 ScholaSegmentOption(
                   value: 6,
-                  label: 'Academic Years (${ecsState.academicYears.length})',
+                  label: 'School Years (${ecsState.academicYears.length})',
                   icon: Icons.calendar_month_outlined,
                 ),
                 ScholaSegmentOption(
                   value: 7,
                   label:
-                      'Content Codes (${ecsState.learningResources.length + ecsState.assessmentMethods.length + ecsState.curriculumTags.length + ecsState.rubricDescriptors.length})',
+                      'Saved Codes (${ecsState.learningResources.length + ecsState.assessmentMethods.length + ecsState.curriculumTags.length + ecsState.rubricDescriptors.length})',
                   icon: Icons.fact_check_outlined,
                 ),
               ],
@@ -226,28 +240,57 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           ),
         ),
         const SizedBox(height: 16),
-        switch (_activeTab) {
-          1 => _buildSubjectsTab(context, ecsState, notifier),
-          2 => _buildClassroomsTab(context, ecsState, notifier),
-          3 => _buildTeachersTab(context, ecsState, notifier),
-          4 => _buildLearnersTab(context, ecsState, notifier),
-          5 => SchoolSetupArchiveVaultTab(
-            ecs: ecsState,
-            notifier: notifier,
-            isBusy: isBusy,
-            onRunLocked: runLockedAction,
+        ScholaTabLoadingGate(
+          tabKey: 'setup_tab_$_activeTab',
+          loadingMessage: _setupTabLoadingMessage(_activeTab),
+          isDataLoading: false,
+          child: switch (_activeTab) {
+            1 => _buildSubjectsTab(context, ecsState, notifier),
+            2 => _buildClassroomsTab(context, ecsState, notifier),
+            3 => _buildTeachersTab(context, ecsState, notifier),
+            4 => _buildLearnersTab(context, ecsState, notifier),
+            5 => SchoolSetupArchiveVaultTab(
+              ecs: ecsState,
+              notifier: notifier,
+              isBusy: isBusy,
+              onRunLocked: runLockedAction,
+            ),
+            6 => SchoolSetupAcademicYearsTab(
+              ecs: ecsState,
+              notifier: notifier,
+              isBusy: isBusy,
+              onRunLocked: runLockedAction,
+            ),
+            7 => const ReusableCatalogRegistryView(allowDelete: true),
+            _ => _buildChecklistTab(context, ecsState, notifier),
+          },
+        ),
+            ],
           ),
-          6 => SchoolSetupAcademicYearsTab(
-            ecs: ecsState,
-            notifier: notifier,
-            isBusy: isBusy,
-            onRunLocked: runLockedAction,
-          ),
-          7 => const ReusableCatalogRegistryView(allowDelete: true),
-          _ => _buildChecklistTab(context, ecsState, notifier),
-        },
+        ),
       ],
     );
+  }
+
+  String _setupTabLoadingMessage(int tabIndex) {
+    switch (tabIndex) {
+      case 1:
+        return 'Loading subjects & learning areas...';
+      case 2:
+        return 'Loading classroom streams & rooms...';
+      case 3:
+        return 'Loading teachers and class assignments...';
+      case 4:
+        return 'Loading learner list...';
+      case 5:
+        return 'Loading archive...';
+      case 6:
+        return 'Loading school years and history...';
+      case 7:
+        return 'Loading saved codes and rubrics...';
+      default:
+        return 'Loading school setup checklist...';
+    }
   }
 
   Widget _buildChecklistTab(
@@ -280,9 +323,9 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
         _checkStep(
           context: context,
           stepNumber: 3,
-          title: 'Faculty Teachers & Class Teachers',
+          title: 'Teachers & Class Teachers',
           subtitle:
-              'Register teachers with subject specialties and assign homeroom class teachers.',
+              'Add teachers with their subjects and set class teachers.',
           isDone: ecs.teachers.isNotEmpty,
           actionLabel: 'Manage Teachers',
           onTap: () => setState(() => _activeTab = 3),
@@ -290,8 +333,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
         _checkStep(
           context: context,
           stepNumber: 4,
-          title: 'Learner Enrollment & Parent Linking',
-          subtitle: 'Add learners one by one or import in bulk via CSV format.',
+          title: 'Learners & Parent Contacts',
+          subtitle: 'Add learners one by one or upload a spreadsheet.',
           isDone: ecs.activeLearners.isNotEmpty,
           actionLabel: 'Manage Learners',
           onTap: () => setState(() => _activeTab = 4),
@@ -299,7 +342,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
         _checkStep(
           context: context,
           stepNumber: 5,
-          title: 'Transport Catchment Zones',
+          title: 'Home Areas & Bus Routes',
           subtitle:
               'Configure school bus and pickup routes for guardian families.',
           isDone: ecs.locations.isNotEmpty,
@@ -404,7 +447,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                             );
                           }),
                     icon: const Icon(Icons.fact_check_outlined, size: 16),
-                    label: const Text('Scan & Audit'),
+                    label: const Text('Check Duplicates'),
                   ),
                 ],
               ),
@@ -422,7 +465,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
             children: [
               _auditMetricTile(
                 context,
-                label: 'Records Audited',
+                label: 'Records Checked',
                 value: '${report.checkedRecordsCount}',
               ),
               _auditMetricTile(
@@ -712,7 +755,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                   confirmationToken: subj.code,
                                   archiveCollection: 'archived_subjects',
                                   impactSummary:
-                                      'Moves this subject to the Archive Vault while keeping existing assessment & strand links.',
+                                      'Moves this subject to the Archive while keeping past scores and links.',
                                 );
                                 if (reason == null || !context.mounted) {
                                   return;
@@ -728,7 +771,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                   context,
                                   kind: ActionFeedbackKind.info,
                                   message:
-                                      'Subject "${subj.name}" moved to Archive Vault.',
+                                      'Subject "${subj.name}" moved to Archive.',
                                 );
                               }),
                       ),
@@ -962,7 +1005,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                                   archiveCollection:
                                                       'archived_classrooms',
                                                   impactSummary:
-                                                      '$learnerCount enrolled learner${learnerCount == 1 ? '' : 's'} remain intact; classroom stream moves to the Archive Vault.',
+                                                      '$learnerCount learner${learnerCount == 1 ? '' : 's'} stay safe; this class moves to the Archive.',
                                                 );
                                             if (reason == null ||
                                                 !context.mounted) {
@@ -979,7 +1022,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                               context,
                                               kind: ActionFeedbackKind.info,
                                               message:
-                                                  'Stream "${cls.name}" moved to Archive Vault.',
+                                                  'Stream "${cls.name}" moved to Archive.',
                                             );
                                           }),
                                   ),
@@ -1016,7 +1059,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
             runSpacing: 8,
             children: [
               Text(
-                'Faculty Teachers',
+                'Teachers',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -1036,7 +1079,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           if (ecs.teachers.isEmpty)
             ScholaEmptyState(
               icon: Icons.person_outline,
-              title: 'No faculty registered',
+              title: 'No teachers added yet',
               message:
                   'Add teachers and assign their subject specialties and homeroom streams.',
               action: FilledButton.icon(
@@ -1133,8 +1176,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                   confirmationToken: teacher.name,
                                   archiveCollection: 'archived_teachers',
                                   impactSummary: homeroom.isEmpty
-                                      ? 'Moves faculty profile to the Archive Vault; lesson plans and assessments remain attributed.'
-                                      : 'Clears homeroom assignment on ${homeroom.map((c) => c.name).join(', ')} and moves profile to the Archive Vault.',
+                                      ? 'Moves this teacher to the Archive; lesson plans and scores stay linked.'
+                                      : 'Removes class teacher link on ${homeroom.map((c) => c.name).join(', ')} and moves profile to the Archive.',
                                 );
                                 if (reason == null || !context.mounted) {
                                   return;
@@ -1150,7 +1193,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                   context,
                                   kind: ActionFeedbackKind.info,
                                   message:
-                                      'Teacher "${teacher.name}" moved to Archive Vault.',
+                                      'Teacher "${teacher.name}" moved to Archive.',
                                 );
                               }),
                       ),
@@ -1232,7 +1275,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         ? null
                         : () => showSetupLearnerCsvImportDialog(context, ref, ecs, notifier),
                     icon: const Icon(Icons.upload_file_outlined, size: 16),
-                    label: const Text('Bulk CSV Import'),
+                    label: const Text('Import Spreadsheet'),
                   ),
                   OutlinedButton.icon(
                     onPressed: isBusy
@@ -1242,7 +1285,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                             ref: ref,
                           ),
                     icon: const Icon(Icons.upgrade_outlined, size: 16),
-                    label: const Text('Roll Yearly Updates'),
+                    label: const Text('Move to New Year'),
                   ),
                   FilledButton.icon(
                     onPressed: isBusy
@@ -1250,7 +1293,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         : () =>
                               showLearnerFormDialog(context, ecs, notifier, null),
                     icon: const Icon(Icons.person_add_outlined, size: 16),
-                    label: const Text('Enroll Learner'),
+                    label: const Text('Add Learner'),
                   ),
                 ],
               ),
@@ -1291,34 +1334,40 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               if (_learnerCohort != 'enrolled')
                 SizedBox(
                   width: 170,
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey((
-                      'setup_exit_yr',
-                      _exitedYearFilter,
-                      ecs.exitedYears.length,
-                    )),
-                    initialValue:
-                        _exitedYearFilter == 'ALL' ||
-                            ecs.exitedYears.contains(_exitedYearFilter)
-                        ? _exitedYearFilter
-                        : 'ALL',
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Cohort Year'),
-                    items: [
-                      const DropdownMenuItem(
-                        value: 'ALL',
-                        child: Text('All Years'),
-                      ),
-                      ...ecs.exitedYears.map(
-                        (y) =>
-                            DropdownMenuItem(value: y, child: Text('Year $y')),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        setState(() => _exitedYearFilter = v);
-                      }
-                    },
+                  child: ScholaLottieDropdownField(
+                    isLoading:
+                        ecs.hasAnyLoadingScope && ecs.exitedYears.isEmpty,
+                    labelText: 'Cohort Year',
+                    loadingMessage: 'Loading exit years...',
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey((
+                        'setup_exit_yr',
+                        _exitedYearFilter,
+                        ecs.exitedYears.length,
+                      )),
+                      initialValue:
+                          _exitedYearFilter == 'ALL' ||
+                              ecs.exitedYears.contains(_exitedYearFilter)
+                          ? _exitedYearFilter
+                          : 'ALL',
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Cohort Year'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: 'ALL',
+                          child: Text('All Years'),
+                        ),
+                        ...ecs.exitedYears.map(
+                          (y) =>
+                              DropdownMenuItem(value: y, child: Text('Year $y')),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() => _exitedYearFilter = v);
+                        }
+                      },
+                    ),
                   ),
                 ),
             ],
@@ -1359,7 +1408,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         ? null
                         : () => showSetupLearnerCsvImportDialog(context, ref, ecs, notifier),
                     icon: const Icon(Icons.upload_file_outlined, size: 16),
-                    label: const Text('Bulk CSV Import'),
+                    label: const Text('Import Spreadsheet'),
                   ),
                   FilledButton.icon(
                     onPressed: isBusy
@@ -1367,7 +1416,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                         : () =>
                               showLearnerFormDialog(context, ecs, notifier, null),
                     icon: const Icon(Icons.person_add_outlined, size: 16),
-                    label: const Text('Enroll Learner'),
+                    label: const Text('Add Learner'),
                   ),
                 ],
               ),
@@ -1591,7 +1640,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                   confirmationToken: learner.admissionNo,
                                   archiveCollection: 'archived_learners',
                                   impactSummary:
-                                      'Moves learner to the Archive Vault while preserving longitudinal CBE assessments, diary entries, and attendance.',
+                                      'Moves this learner to the Archive while keeping past scores, diary notes, and attendance safe.',
                                 );
                                 if (reason == null || !context.mounted) {
                                   return;
@@ -1607,7 +1656,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                   context,
                                   kind: ActionFeedbackKind.info,
                                   message:
-                                      'Learner "${learner.name}" moved to Archive Vault.',
+                                      'Learner "${learner.name}" moved to Archive.',
                                 );
                               }),
                       ),

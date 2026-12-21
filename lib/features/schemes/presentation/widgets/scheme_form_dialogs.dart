@@ -322,7 +322,7 @@ Future<void> showSchemeStrandDialog(
               child: Text(
                 isSubmitting
                     ? 'Saving...'
-                    : (existing == null ? 'Register Strand' : 'Save Changes'),
+                    : (existing == null ? 'Add Strand' : 'Save Changes'),
               ),
             ),
           ],

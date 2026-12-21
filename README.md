@@ -1,6 +1,6 @@
 # Schola — Flutter Web & Firebase School Platform
 
-A loosely coupled Entity-Component-System (ECS) school platform with **Admin**, **Teacher**, and **Parent** portals built using Clean Architecture, Riverpod, Flutter Navigator 2.0, Firebase Auth (Email/Password + Google Sign-In), and Cloud Firestore (zero SQL anywhere).
+A flexible school platform with **Admin**, **Teacher**, and **Parent** portals built using Clean Architecture, Riverpod, Flutter Navigator 2.0, Firebase Auth (Email/Password + Google Sign-In), and Cloud Firestore (zero SQL anywhere).
 
 ## Features & Pages Implemented
 
@@ -11,7 +11,7 @@ A loosely coupled Entity-Component-System (ECS) school platform with **Admin**, 
 5. **Assessment Books (`features/assessment_books`)**: Pulls `Strand` and `Substrand` directly from Schemes DB by reference ID (zero duplication).
 6. **Lesson Plans & Admin Syllabus Coverage (`features/lesson_plans`, `features/admin_dashboard`)**: Marking a Lesson Plan `taught` updates Admin Substrand & Teacher coverage analytics reactively.
 7. **Weekly Timetable & Class Register (`features/timetable`, `features/class_register`)**: Clickable period slots opening linked Lesson Plan dialogs; fast roll call with role-scoped staff-only flags.
-8. **ECS Component & Widget Studio (`features/schema_studio`)**: Runtime registration of custom entity fields and Learner Page widget visibility/ordering.
+8. **Fields & Sections Studio (`features/schema_studio`)**: Runtime registration of extra fields and Learner Page section visibility/ordering.
 
 ## Build for Web & Host on Firebase
 

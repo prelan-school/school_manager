@@ -503,15 +503,11 @@ void showLearnerFormDialog(
     return;
   }
   final nameCtrl = TextEditingController(text: existing?.name ?? '');
-  final totalSequence =
-      ecs.learners.length +
-      ecs.graduatedLearners.length +
-      ecs.transferredLearners.length +
-      1;
+  final previewAutoAdm = existing == null
+      ? notifier.generateNextAdmissionNo()
+      : existing.admissionNo;
   final admCtrl = TextEditingController(
-    text:
-        existing?.admissionNo ??
-        'ADM-${ecs.activeAcademicYear}-${totalSequence.toString().padLeft(3, "0")}',
+    text: existing?.admissionNo ?? '',
   );
   var selectedClassId = existing?.classroomId ?? ecs.classrooms.first.id;
   String? selectedLocationId = existing?.locationId;
@@ -530,15 +526,18 @@ void showLearnerFormDialog(
       builder: (_, ref, __) => StatefulBuilder(
         builder: (modalCtx, setModalState) {
         final dp = modalCtx.schola;
-        final liveConflict = UniquenessRegistry.checkLearnerAdm(
-          ref.read(schoolEcsProvider),
-          admCtrl.text,
-          ignoreLearnerId: existing?.id,
-        );
+        final typedAdm = admCtrl.text.trim();
+        final liveConflict = typedAdm.isEmpty
+            ? null
+            : UniquenessRegistry.checkLearnerAdm(
+                ref.read(schoolEcsProvider),
+                typedAdm,
+                ignoreLearnerId: existing?.id,
+              );
         final activeConflict = serverConflict ?? liveConflict;
         return AlertDialog(
           title: Text(
-            existing == null ? 'Enroll New Learner' : 'Edit Learner',
+            existing == null ? 'Add New Learner' : 'Edit Learner',
           ),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
@@ -549,7 +548,7 @@ void showLearnerFormDialog(
                   TextField(
                     controller: nameCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Learner Full Name *',
+                      labelText: 'Full Name *',
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -559,8 +558,14 @@ void showLearnerFormDialog(
                       serverConflict = null;
                       error = null;
                     }),
-                    decoration: const InputDecoration(
-                      labelText: 'Admission Number *',
+                    decoration: InputDecoration(
+                      labelText: 'Admission Number (Optional)',
+                      hintText: existing == null
+                          ? 'Leave empty to create automatically'
+                          : null,
+                      helperText: existing == null
+                          ? 'If left empty, we will use $previewAutoAdm'
+                          : 'Leave empty to keep ${existing.admissionNo}',
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -568,7 +573,7 @@ void showLearnerFormDialog(
                     key: ValueKey(('dd_53', selectedClassId)),
                     initialValue: selectedClassId,
                     decoration: const InputDecoration(
-                      labelText: 'Assigned Classroom',
+                      labelText: 'Class / Stream',
                     ),
                     items: ecs.classrooms
                         .map(
@@ -589,12 +594,12 @@ void showLearnerFormDialog(
                     key: ValueKey(('dd_54', selectedLocationId)),
                     initialValue: selectedLocationId,
                     decoration: const InputDecoration(
-                      labelText: 'Catchment / Bus Zone',
+                      labelText: 'Home Area / Bus Route',
                     ),
                     items: [
                       const DropdownMenuItem<String?>(
                         value: null,
-                        child: Text('Unassigned Route'),
+                        child: Text('No Route Selected'),
                       ),
                       ...ecs.locations.map(
                         (loc) => DropdownMenuItem<String?>(
@@ -610,21 +615,21 @@ void showLearnerFormDialog(
                   TextField(
                     controller: parentCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Primary Guardian Name *',
+                      labelText: 'Parent / Guardian Name *',
                     ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: emailCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Guardian Email',
+                      labelText: 'Parent Email',
                     ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: phoneCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Guardian Phone',
+                      labelText: 'Parent Phone',
                     ),
                   ),
                   if (activeConflict != null) ...[
@@ -712,15 +717,19 @@ void showLearnerFormDialog(
                   ? null
                   : () async {
                       final name = nameCtrl.text.trim();
-                      final adm = admCtrl.text.trim();
+                      final rawAdm = admCtrl.text.trim();
                       final parent = parentCtrl.text.trim();
-                      if (name.isEmpty || adm.isEmpty || parent.isEmpty) {
+                      if (name.isEmpty || parent.isEmpty) {
                         setModalState(() {
                           error =
-                              'Enter learner name, admission number, and guardian name.';
+                              'Enter the learner name and parent / guardian name.';
                         });
                         return;
                       }
+                      final finalAdm = rawAdm.isNotEmpty
+                          ? rawAdm
+                          : (existing?.admissionNo ??
+                                notifier.generateNextAdmissionNo());
                       setModalState(() {
                         isSubmitting = true;
                         error = null;
@@ -731,7 +740,7 @@ void showLearnerFormDialog(
                             existing?.id ??
                             'lrn_${DateTime.now().millisecondsSinceEpoch}',
                         name: name,
-                        admissionNo: adm,
+                        admissionNo: finalAdm,
                         classroomId: selectedClassId,
                         locationId: selectedLocationId,
                         parentName: parent,
@@ -765,11 +774,17 @@ void showLearnerFormDialog(
                         showActionSnackBar(
                           context,
                           kind: ActionFeedbackKind.success,
-                          message: 'Learner "${learner.name}" saved.',
+                          message: existing == null
+                              ? 'Added "${learner.name}" (Adm No: ${learner.admissionNo}).'
+                              : 'Saved changes for "${learner.name}".',
                         );
                       }
                     },
-              child: Text(isSubmitting ? 'Saving...' : 'Save Learner'),
+              child: Text(
+                isSubmitting
+                    ? 'Saving...'
+                    : (existing == null ? 'Add Learner' : 'Save Changes'),
+              ),
             ),
           ],
         );

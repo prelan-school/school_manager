@@ -75,7 +75,7 @@ String buildCbeTermReportHtml(
   SchoolEcsState ecs,
   LearnerCbeReport cbeReport, {
   LearnerLongitudinalReport? longitudinalReport,
-  String schoolName = 'Schola ECS School',
+  String schoolName = 'Schola School',
   Set<String>? allowedSubjectIds,
 }) {
   final learner = ecs.findAnyLearnerById(cbeReport.learnerId);
@@ -587,7 +587,7 @@ String buildLearnersRosterHtml(
   String? classroomLabel,
   String cohort = 'enrolled',
   List<ExitedLearnerRecord> exitedRecords = const [],
-  String schoolName = 'Schola ECS School',
+  String schoolName = 'Schola School',
 }) {
   final printedDate = DateTime.now().toIso8601String().substring(0, 10);
   final classNameById = {for (final c in ecs.classrooms) c.id: c.name};
@@ -729,7 +729,7 @@ String buildClassRegisterReportHtml(
   List<LearnerEntity> learners,
   List<AttendanceRecordEntity> records, {
   bool showUniform = true,
-  String schoolName = 'Schola ECS School',
+  String schoolName = 'Schola School',
 }) {
   final printedDate = DateTime.now().toIso8601String().substring(0, 10);
   final classTeacher = classroom?.classTeacherId == null

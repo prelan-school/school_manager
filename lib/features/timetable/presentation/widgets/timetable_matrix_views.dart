@@ -230,10 +230,17 @@ class TimetableAllClassesMatrix extends ConsumerWidget {
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 3),
                                   child: Text(
-                                    'P${sl.period} (${sl.timeRange}) · ${subj?.code ?? ''} · ${tch?.name ?? ''} · ${sl.room}',
+                                    !sl.isTeachingBlock
+                                        ? 'P${sl.period} (${sl.timeRange}) · ${sl.displayTitle}${sl.room.trim().isNotEmpty ? ' · ${sl.room.trim()}' : ''}'
+                                        : 'P${sl.period} (${sl.timeRange}) · ${subj?.code ?? ''} · ${tch?.name ?? ''} · ${sl.room}',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: p.textSecondary,
+                                      fontWeight: sl.isTeachingBlock
+                                          ? FontWeight.w400
+                                          : FontWeight.w600,
+                                      color: sl.isTeachingBlock
+                                          ? p.textSecondary
+                                          : p.warning,
                                     ),
                                   ),
                                 ),
@@ -339,7 +346,7 @@ class TimetableTeacherCoverageTable extends ConsumerWidget {
     final subjectById = {for (final s in ecs.subjects) s.id: s};
 
     final allTeacherSlots = ecs.activeYearTimetableSlots
-        .where((s) => teacherIds.any(s.involvesTeacher))
+        .where((s) => s.isTeachingBlock && teacherIds.any(s.involvesTeacher))
         .toList();
 
     final coveredSubjectIds = <String>{

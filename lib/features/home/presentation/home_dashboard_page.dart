@@ -12,9 +12,8 @@ import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/admin_ai_briefing_card.dart'
     deferred as admin_ai_briefing;
 import '../../../core/widgets/analytics_charts.dart';
-import '../../../core/widgets/data_entry_templates_dialog.dart'
-    deferred as data_entry_templates;
 import '../../../core/widgets/deferred_route_view.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
 import '../../../features/assessment_books/domain/assessment_entry.dart';
 import '../../../features/auth/data/firebase_auth_repository.dart';
@@ -48,6 +47,8 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
   bool _checklistExpanded = false;
   AdminDashboardTab _adminTab = AdminDashboardTab.overview;
   TeacherDashboardTab _teacherTab = TeacherDashboardTab.workspace;
+  bool _initialLoading = true;
+  bool _pageReloading = false;
 
   String tr(String en) => translate(ref.read(langProvider), en);
 
@@ -60,9 +61,21 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
   }
 
   Future<void> _loadDashboardData({bool forceRefresh = false}) async {
-    await ref
-        .read(schoolEcsProvider.notifier)
-        .ensureDashboardOverviewLoaded(forceRefresh: forceRefresh);
+    if (forceRefresh && mounted) {
+      setState(() => _pageReloading = true);
+    }
+    try {
+      await ref
+          .read(schoolEcsProvider.notifier)
+          .ensureDashboardOverviewLoaded(forceRefresh: forceRefresh);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageReloading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -233,13 +246,18 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     final width = MediaQuery.sizeOf(context).width;
     // final isWide = width >= 960;
 
+    final showPageOverlay = _initialLoading || _pageReloading;
+
     return ScholaPageContainer(
       children: [
-        if (ecsState.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        // 1. Dashboard Welcome Header
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading dashboard workspace...',
+          subtitle: 'Syncing calendar events, attendance, and class priorities...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 1. Dashboard Welcome Header
         Container(
           padding: EdgeInsets.symmetric(
             horizontal: width >= 640 ? 22 : 16,
@@ -328,178 +346,28 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                 ),
               ),
               if (isAdmin || isTeacher)
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    PopupMenuButton<String>(
-                      enabled: !isBusy,
-                      tooltip: 'Daily Quick Actions',
-                      color: p.surface,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: p.border),
-                      ),
-                      onSelected: (action) {
-                        switch (action) {
-                          case 'take_register':
-                            PortalNavigator.go(context, '/register');
-                            break;
-                          case 'log_absence':
-                            runDeferredAction(
-                              context,
-                              moduleKey: 'home_dashboard_dialogs',
-                              loadLibrary: home_dialogs.loadLibrary,
-                              action: (ctx) =>
-                                  home_dialogs.showQuickLogAbsenceDialog(
-                                    ctx,
-                                    ref,
-                                    ecsState,
-                                    scope,
-                                    role,
-                                    user,
-                                  ),
-                            );
-                            break;
-                          case 'enroll_learner':
-                            ref
-                                .read(schoolSetupRequestedTabProvider.notifier)
-                                .state = 4;
-                            PortalNavigator.go(context, '/setup');
-                            break;
-                          case 'data_templates':
-                            runDeferredAction(
-                              context,
-                              moduleKey: 'data_entry_templates',
-                              loadLibrary: data_entry_templates.loadLibrary,
-                              action: (ctx) => data_entry_templates
-                                  .showDataEntryTemplatesDialog(
-                                    context: ctx,
-                                    ecs: ecsState,
-                                    teacherScope: scope,
-                                  ),
-                            );
-                            break;
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(
-                          value: 'take_register',
-                          child: Row(
-                            children: [
-                              Icon(Icons.fact_check_outlined, size: 17),
-                              SizedBox(width: 8),
-                              Text('Take Register'),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          value: 'log_absence',
-                          child: Row(
-                            children: [
-                              Icon(Icons.person_off_outlined, size: 17),
-                              SizedBox(width: 8),
-                              Text('Log Absence'),
-                            ],
-                          ),
-                        ),
-                        if (isAdmin)
-                          const PopupMenuItem(
-                            value: 'enroll_learner',
-                            child: Row(
-                              children: [
-                                Icon(Icons.person_add_outlined, size: 17),
-                                SizedBox(width: 8),
-                                Text('Enroll Learner'),
-                              ],
-                            ),
-                          ),
-                        const PopupMenuDivider(),
-                        const PopupMenuItem(
-                          value: 'data_templates',
-                          child: Row(
-                            children: [
-                              Icon(Icons.download_outlined, size: 17),
-                              SizedBox(width: 8),
-                              Text('Data Templates'),
-                            ],
-                          ),
-                        ),
-                      ],
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.surfaceSubtle,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: p.border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.bolt_outlined, size: 16, color: p.primary),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Quick Actions',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: p.textPrimary,
+                FilledButton.icon(
+                  onPressed:
+                      isBusy || (isTeacher && visibleClassrooms.isEmpty)
+                      ? null
+                      : () => runDeferredAction(
+                          context,
+                          moduleKey: 'day_events_dialog',
+                          loadLibrary: day_events_dialog.loadLibrary,
+                          loadingMessage: 'Opening event editor...',
+                          action: (ctx) =>
+                              day_events_dialog.showDayEventsCrudDialog(
+                                context: ctx,
+                                ref: ref,
+                                date: selectedCalendarDate,
+                                role: role,
+                                user: user,
                               ),
-                            ),
-                            const SizedBox(width: 4),
-                            Icon(
-                              Icons.arrow_drop_down,
-                              size: 18,
-                              color: p.textSecondary,
-                            ),
-                          ],
                         ),
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: isBusy
-                          ? null
-                          : () => runDeferredAction(
-                              context,
-                              moduleKey: 'data_entry_templates',
-                              loadLibrary: data_entry_templates.loadLibrary,
-                              action: (ctx) => data_entry_templates
-                                  .showDataEntryTemplatesDialog(
-                                    context: ctx,
-                                    ecs: ecsState,
-                                    teacherScope: scope,
-                                  ),
-                            ),
-                      icon: const Icon(Icons.download_outlined, size: 16),
-                      label: const Text('Data Templates'),
-                    ),
-                    FilledButton.icon(
-                      onPressed:
-                          isBusy || (isTeacher && visibleClassrooms.isEmpty)
-                          ? null
-                          : () => runDeferredAction(
-                              context,
-                              moduleKey: 'day_events_dialog',
-                              loadLibrary: day_events_dialog.loadLibrary,
-                              action: (ctx) =>
-                                  day_events_dialog.showDayEventsCrudDialog(
-                                    context: ctx,
-                                    ref: ref,
-                                    date: selectedCalendarDate,
-                                    role: role,
-                                    user: user,
-                                  ),
-                            ),
-                      icon: const Icon(Icons.add, size: 16),
-                      label: Text(
-                        isTeacher ? 'Add Class Event' : 'Add Event / Holiday',
-                      ),
-                    ),
-                  ],
+                  icon: const Icon(Icons.add, size: 16),
+                  label: Text(
+                    isTeacher ? 'Add Class Event' : 'Add Event / Holiday',
+                  ),
                 ),
               if (isParent && linkedChildren.isNotEmpty)
                 FilledButton.icon(
@@ -670,6 +538,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
             context,
             moduleKey: 'home_dashboard_dialogs',
             loadLibrary: home_dialogs.loadLibrary,
+            loadingMessage: 'Loading upcoming school events...',
             action: (ctx) => home_dialogs.showUpcomingEventsDrawer(
               ctx,
               ref,
@@ -685,6 +554,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
             context,
             moduleKey: 'home_dashboard_dialogs',
             loadLibrary: home_dialogs.loadLibrary,
+            loadingMessage: 'Opening faculty directory...',
             action: (ctx) => home_dialogs.showFacultyDirectoryModal(
               ctx,
               ref,
@@ -732,8 +602,12 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
             child: isAdmin
-                ? KeyedSubtree(
-                    key: ValueKey('admin_${_adminTab.name}'),
+                ? ScholaTabLoadingGate(
+                    key: const ValueKey('admin_tab_gate'),
+                    tabKey: 'admin_${_adminTab.name}',
+                    loadingMessage: _adminTabLoadingMessage(_adminTab),
+                    isDataLoading:
+                        !showPageOverlay && ecsState.hasAnyLoadingScope,
                     child: _buildAdminTabBody(
                       context: context,
                       role: role,
@@ -750,8 +624,12 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                       p: p,
                     ),
                   )
-                : KeyedSubtree(
-                    key: ValueKey('teacher_${_teacherTab.name}'),
+                : ScholaTabLoadingGate(
+                    key: const ValueKey('teacher_tab_gate'),
+                    tabKey: 'teacher_${_teacherTab.name}',
+                    loadingMessage: _teacherTabLoadingMessage(_teacherTab),
+                    isDataLoading:
+                        !showPageOverlay && ecsState.hasAnyLoadingScope,
                     child: _buildTeacherTabBody(
                       context: context,
                       role: role,
@@ -771,8 +649,31 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   ),
           ),
         ],
+            ],
+          ),
+        ),
       ],
     );
+  }
+
+  String _adminTabLoadingMessage(AdminDashboardTab tab) {
+    switch (tab) {
+      case AdminDashboardTab.overview:
+        return 'Loading school overview and calendar...';
+      case AdminDashboardTab.insightsHealth:
+        return 'Loading insights and curriculum health...';
+      case AdminDashboardTab.tools:
+        return 'Loading school workspace tools...';
+    }
+  }
+
+  String _teacherTabLoadingMessage(TeacherDashboardTab tab) {
+    switch (tab) {
+      case TeacherDashboardTab.workspace:
+        return 'Loading today\'s teacher workspace...';
+      case TeacherDashboardTab.healthTools:
+        return 'Loading syllabus health and teaching tools...';
+    }
   }
 
   Widget _buildDashboardTabToolbar({

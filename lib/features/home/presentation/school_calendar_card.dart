@@ -233,6 +233,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                                   context,
                                   moduleKey: 'day_events_dialog',
                                   loadLibrary: day_events_dialog.loadLibrary,
+                                  loadingMessage: 'Opening event editor...',
                                   action: (ctx) => day_events_dialog
                                       .showDayEventsCrudDialog(
                                         context: ctx,
@@ -350,6 +351,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                                 context,
                                 moduleKey: 'day_events_dialog',
                                 loadLibrary: day_events_dialog.loadLibrary,
+                                loadingMessage: 'Loading date events...',
                                 action: (ctx) => day_events_dialog
                                     .showDayEventsCrudDialog(
                                       context: ctx,
@@ -412,6 +414,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                                       context,
                                       moduleKey: 'day_events_dialog',
                                       loadLibrary: day_events_dialog.loadLibrary,
+                                      loadingMessage: 'Opening event editor...',
                                       action: (ctx) => day_events_dialog
                                           .showDayEventsCrudDialog(
                                             context: ctx,
@@ -867,6 +870,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                       context,
                       moduleKey: 'day_events_dialog',
                       loadLibrary: day_events_dialog.loadLibrary,
+                      loadingMessage: 'Loading date events...',
                       action: (ctx) =>
                           day_events_dialog.showDayEventsCrudDialog(
                             context: ctx,
@@ -1140,6 +1144,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                                   context,
                                   moduleKey: 'day_events_dialog',
                                   loadLibrary: day_events_dialog.loadLibrary,
+                                  loadingMessage: 'Opening event editor...',
                                   action: (ctx) => day_events_dialog
                                       .showDayEventsCrudDialog(
                                         context: ctx,

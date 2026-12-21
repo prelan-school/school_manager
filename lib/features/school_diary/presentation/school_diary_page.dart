@@ -7,6 +7,7 @@ import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/cbe_curriculum_reference.dart';
 import '../domain/diary_entry.dart';
@@ -21,40 +22,107 @@ class SchoolDiaryPage extends ConsumerStatefulWidget {
 
 class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
     with BusyActionMixin {
-  String _selectedClassroomId = 'all';
+  String _selectedClassroomId = '';
+  String _selectedDate = DateTime.now().toIso8601String().substring(0, 10);
   String _selectedCompetency = 'all';
   String _ackFilter = 'all'; // all | pending | signed
+  bool _initialLoading = false;
+  bool _pageDataLoading = false;
+  bool _hasLoadedSelectedLogs = false;
+  String? _loadedClassroomId;
+  String? _loadedDate;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadDiaryData();
+      final user = ref.read(currentUserProvider).value;
+      final role = user?.role ?? PortalRole.admin;
+      final ecs = ref.read(schoolEcsProvider);
+      if (role != PortalRole.parent && ecs.classrooms.isNotEmpty) {
+        final scope = TeacherScope.resolve(ecs, role: role, user: user);
+        final firstCls = scope.visibleClassrooms(ecs).firstOrNull;
+        if (firstCls != null && mounted) {
+          setState(() => _selectedClassroomId = firstCls.id);
+        }
+      }
+      if (!ecs.isLiveSynced) {
+        // Seed / local mode already holds sample entries in memory.
+        if (mounted) {
+          setState(() {
+            _hasLoadedSelectedLogs = true;
+            _loadedClassroomId = _selectedClassroomId.isEmpty
+                ? null
+                : _selectedClassroomId;
+            _loadedDate = _selectedDate;
+          });
+        }
+      }
     });
   }
 
-  Future<void> _loadDiaryData({
-    String? classroomId,
-    bool forceRefresh = false,
+  Future<void> _pickDiaryDate() async {
+    final current = DateTime.tryParse(_selectedDate) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(2020, 1, 1),
+      lastDate: DateTime(DateTime.now().year + 3, 12, 31),
+    );
+    if (picked == null || !mounted) return;
+    final formatted =
+        '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+    setState(() {
+      _selectedDate = formatted;
+      _hasLoadedSelectedLogs =
+          _loadedClassroomId == _selectedClassroomId &&
+          _loadedDate == formatted;
+    });
+  }
+
+  Future<void> _loadDiaryLogsForSelection({
+    required String classroomId,
+    required String date,
+    bool forceRefresh = true,
   }) async {
-    final cleanClass =
-        (classroomId == null || classroomId == 'all') ? null : classroomId;
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await Future.wait([
-      notifier.ensureLearnersLoaded(
-        classroomId: cleanClass,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
-      notifier.ensureSchemesLoaded(
-        classroomId: cleanClass,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureDiaryLoaded(
-        classroomId: cleanClass,
-        forceRefresh: forceRefresh,
-      ),
-    ]);
+    if (classroomId.isEmpty || date.trim().isEmpty) {
+      return;
+    }
+    if (mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await Future.wait([
+        notifier.ensureLearnersLoaded(
+          classroomId: classroomId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureSchemesLoaded(
+          classroomId: classroomId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureDiaryLoaded(
+          classroomId: classroomId,
+          date: date.trim(),
+          forceRefresh: forceRefresh,
+        ),
+      ]);
+      if (mounted) {
+        setState(() {
+          _hasLoadedSelectedLogs = true;
+          _loadedClassroomId = classroomId;
+          _loadedDate = date.trim();
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -65,10 +133,17 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
     final ecs = ref.watch(schoolEcsProvider);
     final scope = TeacherScope.resolve(ecs, role: role, user: user);
     final visibleClassrooms = scope.visibleClassrooms(ecs);
-    final effectiveClassroomId = (_selectedClassroomId == 'all' ||
-            visibleClassrooms.any((c) => c.id == _selectedClassroomId))
-        ? _selectedClassroomId
-        : 'all';
+    final isParent = role == PortalRole.parent;
+    final effectiveClassroomId = isParent
+        ? 'all'
+        : (visibleClassrooms.any((c) => c.id == _selectedClassroomId)
+            ? _selectedClassroomId
+            : (visibleClassrooms.firstOrNull?.id ?? ''));
+    final isSelectionLoaded = isParent ||
+        !ecs.isLiveSynced ||
+        (_hasLoadedSelectedLogs &&
+            _loadedClassroomId == effectiveClassroomId &&
+            _loadedDate == _selectedDate);
     final teacherId = role == PortalRole.teacher
         ? (scope.resolvedTeacherId ?? '')
         : (user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? '');
@@ -87,7 +162,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
     final yearStrands = ecs.strands;
     final yearSubstrands = ecs.substrands;
 
-    final scopedEntries = role == PortalRole.parent
+    final scopedEntries = isParent
         ? yearDiary
             .where((d) => user?.linkedLearnerIds.contains(d.learnerId) ?? false)
             .toList()
@@ -95,48 +170,62 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
             ? yearDiary.where((d) => scope.canViewDiaryEntry(d, ecs)).toList()
             : yearDiary);
 
-    final filtered = scopedEntries.where((entry) {
-      if (effectiveClassroomId != 'all' &&
-          entry.classroomId != effectiveClassroomId) {
-        return false;
-      }
-      if (_selectedCompetency != 'all' &&
-          curriculumTagCodeFor(
-                ecs.curriculumTags,
-                CurriculumTagKind.competency,
-                entry.coreCompetency,
-              ) !=
-              _selectedCompetency) {
-        return false;
-      }
-      if (_ackFilter == 'pending' && entry.parentAcknowledged) {
-        return false;
-      }
-      if (_ackFilter == 'signed' && !entry.parentAcknowledged) {
-        return false;
-      }
-      return true;
-    }).toList();
+    final filtered = !isSelectionLoaded
+        ? <DiaryEntryEntity>[]
+        : scopedEntries.where((entry) {
+            if (!isParent) {
+              if (effectiveClassroomId.isNotEmpty &&
+                  entry.classroomId != effectiveClassroomId) {
+                return false;
+              }
+              if (_selectedDate.isNotEmpty && entry.date != _selectedDate) {
+                return false;
+              }
+            }
+            if (_selectedCompetency != 'all' &&
+                curriculumTagCodeFor(
+                      ecs.curriculumTags,
+                      CurriculumTagKind.competency,
+                      entry.coreCompetency,
+                    ) !=
+                    _selectedCompetency) {
+              return false;
+            }
+            if (_ackFilter == 'pending' && entry.parentAcknowledged) {
+              return false;
+            }
+            if (_ackFilter == 'signed' && !entry.parentAcknowledged) {
+              return false;
+            }
+            return true;
+          }).toList();
 
     final pendingCount =
         scopedEntries.where((e) => !e.parentAcknowledged).length;
 
+    final showPageOverlay =
+        _initialLoading || _pageDataLoading || ecs.hasAnyLoadingScope;
+
     return ScholaPageContainer(
       children: [
-        if (ecs.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaSectionHeader(
-          title: 'CBE School Diary & Home-Link Log (${ecs.activeAcademicYear})',
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading school diary...',
+          subtitle:
+              'Loading homework notes, skills, and parent replies...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
+          title: 'School Diary (${ecs.activeAcademicYear})',
           subtitle: role == PortalRole.parent
-              ? 'KICD CBE-aligned homework, Community Service Learning (CSL), and PE&E guardian sign-off ($pendingCount pending).'
-              : 'Aligned to KICD BECF competencies, core values, PCIs, CSL home tasks, and guardian sign-off for ${ecs.activeAcademicYear}.',
+              ? 'Homework, home activities, and parent sign-offs ($pendingCount waiting).'
+              : 'Daily homework, home activities, skills, values, and parent sign-offs for ${ecs.activeAcademicYear}.',
           actions: [
             OutlinedButton.icon(
               onPressed: () => _showKicdGuideDialog(context),
               icon: const Icon(Icons.menu_book_outlined, size: 16),
-              label: const Text('KICD CBE Guide'),
+              label: const Text('Diary Guide'),
             ),
             if (role == PortalRole.admin)
               OutlinedButton.icon(
@@ -144,7 +233,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                     ? null
                     : () => showAddDiaryFieldDialog(context: context, ref: ref),
                 icon: const Icon(Icons.add, size: 16),
-                label: const Text('Add Custom Field'),
+                label: const Text('Add Extra Field'),
               ),
             if (role != PortalRole.parent) ...[
               OutlinedButton.icon(
@@ -157,7 +246,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                           teacherId: teacherId,
                         ),
                 icon: const Icon(Icons.campaign_outlined, size: 16),
-                label: const Text('Broadcast to Class'),
+                label: const Text('Send to Class'),
               ),
               FilledButton.icon(
                 onPressed: isBusy || !canTeacherLog || teacherId.isEmpty
@@ -169,7 +258,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                           teacherId: teacherId,
                         ),
                 icon: const Icon(Icons.edit_note, size: 16),
-                label: const Text('Log CBE Entry'),
+                label: const Text('Add Diary Note'),
               ),
             ],
           ],
@@ -182,40 +271,74 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
             runSpacing: 10,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              SizedBox(
-                width: 210,
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey((
-                    'diary_cls_filter',
-                    effectiveClassroomId,
-                    visibleClassrooms.length,
-                  )),
-                  initialValue: effectiveClassroomId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Classroom'),
-                  items: [
-                    DropdownMenuItem(
-                      value: 'all',
-                      child: Text(
-                        role == PortalRole.teacher
-                            ? 'All My Classes'
-                            : 'All Classrooms',
+              if (!isParent) ...[
+                SizedBox(
+                  width: 210,
+                  child: ScholaLottieDropdownField(
+                    isLoading:
+                        ecs.hasAnyLoadingScope && visibleClassrooms.isEmpty,
+                    labelText: 'Class / Stream',
+                    loadingMessage: 'Loading classes...',
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey((
+                        'diary_cls_filter',
+                        effectiveClassroomId,
+                        visibleClassrooms.length,
+                      )),
+                      initialValue: effectiveClassroomId.isEmpty
+                          ? null
+                          : effectiveClassroomId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Class / Stream',
                       ),
+                      items: visibleClassrooms
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c.id,
+                              child: Text(
+                                c.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setState(() {
+                          _selectedClassroomId = v;
+                          _hasLoadedSelectedLogs =
+                              _loadedClassroomId == v &&
+                              _loadedDate == _selectedDate;
+                        });
+                      },
                     ),
-                    ...visibleClassrooms.map(
-                      (c) => DropdownMenuItem(
-                        value: c.id,
-                        child: Text(c.name, overflow: TextOverflow.ellipsis),
-                      ),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    final next = v ?? 'all';
-                    setState(() => _selectedClassroomId = next);
-                    _loadDiaryData(classroomId: next);
-                  },
+                  ),
                 ),
-              ),
+                OutlinedButton.icon(
+                  onPressed: _pageDataLoading ? null : _pickDiaryDate,
+                  icon: const Icon(Icons.calendar_today_outlined, size: 15),
+                  label: Text('Date: $_selectedDate'),
+                ),
+                FilledButton.icon(
+                  onPressed: _pageDataLoading || effectiveClassroomId.isEmpty
+                      ? null
+                      : () => _loadDiaryLogsForSelection(
+                            classroomId: effectiveClassroomId,
+                            date: _selectedDate,
+                            forceRefresh: true,
+                          ),
+                  icon: Icon(
+                    isSelectionLoaded ? Icons.refresh : Icons.download_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    _pageDataLoading
+                        ? 'Loading...'
+                        : (isSelectionLoaded ? 'Refresh Logs' : 'Load Logs'),
+                  ),
+                ),
+              ],
               SizedBox(
                 width: 240,
                 child: DropdownButtonFormField<String>(
@@ -223,10 +346,10 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                   initialValue: _selectedCompetency,
                   isExpanded: true,
                   decoration: const InputDecoration(
-                    labelText: 'KICD Core Competency',
+                    labelText: 'Key Skill',
                   ),
                   items: [
-                    const DropdownMenuItem(value: 'all', child: Text('All Competencies')),
+                    const DropdownMenuItem(value: 'all', child: Text('All Skills')),
                     ...effectiveCurriculumTags(
                       ecs.curriculumTags,
                       CurriculumTagKind.competency,
@@ -250,7 +373,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                     ScholaSegmentOption(value: 'all', label: 'All'),
                     ScholaSegmentOption(
                       value: 'pending',
-                      label: 'Pending Sign-off',
+                      label: 'Not Read Yet',
                     ),
                     ScholaSegmentOption(value: 'signed', label: 'Signed'),
                   ],
@@ -260,28 +383,51 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
           ),
         ),
         const SizedBox(height: 16),
-        if (filtered.isEmpty)
+        ScholaTabLoadingGate(
+          tabKey: 'diary_$_ackFilter',
+          loadingMessage: _ackFilterLoadingMessage(_ackFilter),
+          isDataLoading: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!isSelectionLoaded)
+                ScholaEmptyState(
+                  icon: Icons.cloud_download_outlined,
+                  title: 'Ready to load diary logs',
+                  message: effectiveClassroomId.isEmpty
+                      ? 'Pick a class / stream and date to load diary notes.'
+                      : 'Click Load Logs to get diary notes for this class on $_selectedDate.',
+                  action: effectiveClassroomId.isEmpty
+                      ? null
+                      : FilledButton.icon(
+                          onPressed: _pageDataLoading
+                              ? null
+                              : () => _loadDiaryLogsForSelection(
+                                    classroomId: effectiveClassroomId,
+                                    date: _selectedDate,
+                                    forceRefresh: true,
+                                  ),
+                          icon: const Icon(Icons.download_outlined, size: 16),
+                          label: const Text('Load Logs'),
+                        ),
+                )
+              else if (filtered.isEmpty)
           ScholaEmptyState(
             icon: Icons.book_outlined,
-            title: scopedEntries.isEmpty
-                ? (role == PortalRole.teacher && visibleClassrooms.isEmpty
+            title: isParent
+                ? 'No diary notes yet'
+                : (role == PortalRole.teacher && visibleClassrooms.isEmpty
                     ? 'No homeroom class assigned'
-                    : 'No diary entries yet')
-                : 'No matching diary entries',
-            message: scopedEntries.isEmpty
-                ? (role == PortalRole.parent
-                    ? 'Teachers have not logged any CBE diary entries for your linked children yet.'
-                    : (role == PortalRole.teacher && visibleClassrooms.isEmpty
-                        ? 'Your teacher profile is not assigned as class teacher for any stream yet.'
-                        : 'Log a CBE homework task or home-link activity to share with families.'))
-                : 'Try adjusting your classroom, competency, or sign-off filter.',
-            action: (effectiveClassroomId != 'all' ||
-                    _selectedCompetency != 'all' ||
-                    _ackFilter != 'all')
+                    : 'No diary notes for $_selectedDate'),
+            message: isParent
+                ? 'Teachers have not added any diary notes for your children yet.'
+                : (role == PortalRole.teacher && visibleClassrooms.isEmpty
+                    ? 'You are not set as class teacher for any class yet.'
+                    : 'No notes found for this class on $_selectedDate. Add a note or pick another date.'),
+            action: (_selectedCompetency != 'all' || _ackFilter != 'all')
                 ? OutlinedButton.icon(
                     onPressed: () {
                       setState(() {
-                        _selectedClassroomId = 'all';
                         _selectedCompetency = 'all';
                         _ackFilter = 'all';
                       });
@@ -289,9 +435,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                     icon: const Icon(Icons.filter_alt_off_outlined, size: 15),
                     label: const Text('Clear Filters'),
                   )
-                : (canTeacherLog &&
-                        role != PortalRole.parent &&
-                        teacherId.isNotEmpty
+                : (canTeacherLog && !isParent && teacherId.isNotEmpty
                     ? FilledButton.icon(
                         onPressed: () => showDiaryEntryDialog(
                           context: context,
@@ -300,7 +444,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                           teacherId: teacherId,
                         ),
                         icon: const Icon(Icons.edit_note, size: 16),
-                        label: const Text('Log CBE Entry'),
+                        label: const Text('Add Diary Note'),
                       )
                     : null),
           )
@@ -376,8 +520,8 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                             isBusy
                                 ? 'Saving...'
                                 : (entry.parentAcknowledged
-                                    ? 'Acknowledged'
-                                    : 'Sign Off (PE&E)'),
+                                    ? 'Read & Signed'
+                                    : 'Mark as Read'),
                           ),
                         )
                       else
@@ -386,8 +530,8 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                           children: [
                             ScholaBadge(
                               label: entry.parentAcknowledged
-                                  ? 'Parent Signed'
-                                  : 'Awaiting Sign-off',
+                                  ? 'Parent Read'
+                                  : 'Waiting for Parent',
                               foreground:
                                   entry.parentAcknowledged ? p.success : p.warning,
                               background: entry.parentAcknowledged
@@ -401,7 +545,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                                 scope.canViewDiaryEntry(entry, ecs)) ...[
                               const SizedBox(width: 4),
                               IconButton(
-                                tooltip: 'Delete Diary Entry',
+                                tooltip: 'Delete Diary Note',
                                 visualDensity: VisualDensity.compact,
                                 icon: Icon(
                                   Icons.delete_outline,
@@ -438,7 +582,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                           entry.coreCompetency!.isNotEmpty)
                         ScholaBadge(
                           label:
-                              'Competency: ${formatCurriculumTagName(entry.coreCompetency, ecs.curriculumTags, CurriculumTagKind.competency)}',
+                              'Skill: ${formatCurriculumTagName(entry.coreCompetency, ecs.curriculumTags, CurriculumTagKind.competency)}',
                           background: p.indigoSoftBg,
                           foreground: p.indigo,
                           borderColor: p.indigoSoftBorder,
@@ -455,7 +599,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                       if (entry.pciFocus != null && entry.pciFocus!.isNotEmpty)
                         ScholaBadge(
                           label:
-                              'PCI: ${formatCurriculumTagName(entry.pciFocus, ecs.curriculumTags, CurriculumTagKind.pci)}',
+                              'Topic: ${formatCurriculumTagName(entry.pciFocus, ecs.curriculumTags, CurriculumTagKind.pci)}',
                           background: p.warningSoftBg,
                           foreground: p.warning,
                           borderColor: p.warningBorder,
@@ -464,7 +608,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Learning Task: ${entry.homeworkSummary}',
+                    'Homework / Task: ${entry.homeworkSummary}',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -483,7 +627,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                         border: Border.all(color: p.border),
                       ),
                       child: Text(
-                        'CSL / Home Practical Activity: ${entry.cslActivity}',
+                        'Home Activity: ${entry.cslActivity}',
                         style: TextStyle(
                           fontSize: 12,
                           color: p.textSecondary,
@@ -494,7 +638,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                   if (entry.teacherNote.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Text(
-                      'Teacher Observation: ${entry.teacherNote}',
+                      'Teacher Note: ${entry.teacherNote}',
                       style: TextStyle(
                         fontSize: 12,
                         color: p.textSecondary,
@@ -513,7 +657,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                         border: Border.all(color: p.successBorder),
                       ),
                       child: Text(
-                        'Guardian PE&E Note${entry.acknowledgedAt != null ? ' (${entry.acknowledgedAt})' : ''}: ${entry.parentComment}',
+                        'Parent Note${entry.acknowledgedAt != null ? ' (${entry.acknowledgedAt})' : ''}: ${entry.parentComment}',
                         style: TextStyle(
                           fontSize: 12,
                           color: p.success,
@@ -530,8 +674,25 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
               ),
             );
           }),
+            ],
+          ),
+        ),
+            ],
+          ),
+        ),
       ],
     );
+  }
+
+  String _ackFilterLoadingMessage(String filter) {
+    switch (filter) {
+      case 'pending':
+        return 'Loading notes waiting for parents...';
+      case 'signed':
+        return 'Loading signed diary notes...';
+      default:
+        return 'Loading all diary notes...';
+    }
   }
 
   Future<void> _confirmDeleteDiaryEntry(
@@ -542,9 +703,9 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: const Text('Delete Diary Entry?'),
+        title: const Text('Delete Diary Note?'),
         content: Text(
-          'Remove diary entry "${entry.homeworkSummary}" from ${entry.effectiveAcademicYear}?',
+          'Remove diary note "${entry.homeworkSummary}" from ${entry.effectiveAcademicYear}?',
         ),
         actions: [
           TextButton(
@@ -569,7 +730,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
       showActionSnackBar(
         context,
         kind: ActionFeedbackKind.info,
-        message: 'Removed diary entry from ${entry.effectiveAcademicYear}.',
+        message: 'Removed diary note from ${entry.effectiveAcademicYear}.',
       );
     });
   }
@@ -589,7 +750,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
         showActionSnackBar(
           context,
           kind: ActionFeedbackKind.info,
-          message: 'Diary sign-off reopened.',
+          message: 'Marked as not read again.',
         );
       });
       return;
@@ -601,7 +762,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
       builder: (dialogCtx) {
         final dp = dialogCtx.schola;
         return AlertDialog(
-          title: const Text('Guardian PE&E Diary Sign-Off'),
+          title: const Text('Parent Sign-Off'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
             child: Column(
@@ -609,7 +770,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Confirm review of "${entry.homeworkSummary}"',
+                  'Confirm you have read "${entry.homeworkSummary}"',
                   style: TextStyle(fontSize: 13, color: dp.textSecondary),
                 ),
                 const SizedBox(height: 12),
@@ -617,8 +778,8 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                   controller: commentCtrl,
                   maxLines: 2,
                   decoration: const InputDecoration(
-                    labelText: 'Home Observation / PE&E Feedback (Optional)',
-                    hintText: 'e.g. Completed reading aloud & kitchen measuring cleanly.',
+                    labelText: 'Parent Note (Optional)',
+                    hintText: 'e.g. Read together at home and finished neatly.',
                   ),
                 ),
               ],
@@ -631,7 +792,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
             ),
             FilledButton(
               onPressed: () => Navigator.of(dialogCtx).pop(true),
-              child: const Text('Sign Off Diary'),
+              child: const Text('Confirm & Sign'),
             ),
           ],
         );
@@ -653,7 +814,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
       showActionSnackBar(
         context,
         kind: ActionFeedbackKind.success,
-        message: 'CBE diary signed off with guardian acknowledgment.',
+        message: 'Diary note marked as read and signed.',
       );
     });
   }
@@ -669,7 +830,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
               kind,
             ).map((t) => t.name).join(' · ');
         return AlertDialog(
-          title: const Text('KICD BECF Competency-Based Education Guide'),
+          title: const Text('Diary Guide'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 580),
             child: SingleChildScrollView(
@@ -677,12 +838,12 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Source Framework: Kenya Institute of Curriculum Development (kicd.ac.ke) Basic Education Curriculum Framework (BECF).',
+                    'Quick reference for skills, values, life topics, and learning areas used in the school diary.',
                     style: TextStyle(fontSize: 12, color: dp.textSecondary),
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Core Competencies',
+                    'Key Skills',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -710,7 +871,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Pertinent & Contemporary Issues (PCIs)',
+                    'Life Topics',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -759,7 +920,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Parental Empowerment & Engagement (PE&E) & CSL: Teachers log practical home activities connecting school strands to real family life; guardians observe and sign off.',
+                    'Home & School Partnership: Teachers share simple homework and home activities; parents read, reply if they wish, and mark as read.',
                     style: TextStyle(fontSize: 12, color: dp.success),
                   ),
                 ],

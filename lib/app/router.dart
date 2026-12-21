@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../core/ecs/school_entity.dart';
 import '../core/widgets/deferred_route_view.dart';
+import '../core/widgets/lottie_loading_widgets.dart';
 import '../features/admin_dashboard/presentation/admin_coverage_page.dart'
     deferred as admin_coverage_page;
 import '../features/admin_dashboard/presentation/admin_parents_page.dart'
@@ -191,6 +192,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
     if (path == '/learners') {
       return DeferredRouteView(
         moduleKey: 'learners_directory',
+        loadingLabel: 'Loading Learners Directory...',
         loadLibrary: learners_directory_page.loadLibrary,
         builder: (_) => learners_directory_page.LearnersDirectoryPage(),
       );
@@ -199,6 +201,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
       final learnerId = path.substring('/learners/'.length);
       return DeferredRouteView(
         moduleKey: 'learner_profile',
+        loadingLabel: 'Loading Learner Profile...',
         loadLibrary: learner_profile_page.loadLibrary,
         builder: (_) => learner_profile_page.LearnerProfilePage(
           learnerId: learnerId.isEmpty ? 'lrn_01' : learnerId,
@@ -208,6 +211,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
     if (path == '/diary') {
       return DeferredRouteView(
         moduleKey: 'school_diary',
+        loadingLabel: 'Loading School Diary...',
         loadLibrary: school_diary_page.loadLibrary,
         builder: (_) => school_diary_page.SchoolDiaryPage(),
       );
@@ -215,6 +219,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
     if (path == '/schemes') {
       return DeferredRouteView(
         moduleKey: 'schemes',
+        loadingLabel: 'Loading Schemes of Work...',
         loadLibrary: schemes_page.loadLibrary,
         builder: (_) => schemes_page.SchemesPage(),
       );
@@ -222,6 +227,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
     if (path == '/assessments') {
       return DeferredRouteView(
         moduleKey: 'assessment_books',
+        loadingLabel: 'Loading CBE Assessment Book...',
         loadLibrary: assessment_books_page.loadLibrary,
         builder: (_) => assessment_books_page.AssessmentBooksPage(),
       );
@@ -229,6 +235,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
     if (path == '/lessons') {
       return DeferredRouteView(
         moduleKey: 'lesson_plans',
+        loadingLabel: 'Loading Lesson Plans...',
         loadLibrary: lesson_plans_page.loadLibrary,
         builder: (_) => lesson_plans_page.LessonPlansPage(),
       );
@@ -236,6 +243,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
     if (path == '/timetable') {
       return DeferredRouteView(
         moduleKey: 'timetable',
+        loadingLabel: 'Loading Timetable & Day Mapping...',
         loadLibrary: timetable_page.loadLibrary,
         builder: (_) => timetable_page.TimetablePage(),
       );
@@ -243,6 +251,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
     if (path == '/register') {
       return DeferredRouteView(
         moduleKey: 'class_register',
+        loadingLabel: 'Loading Class Register...',
         loadLibrary: class_register_page.loadLibrary,
         builder: (_) => class_register_page.ClassRegisterPage(),
       );
@@ -250,6 +259,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
     if (path == '/coverage') {
       return DeferredRouteView(
         moduleKey: 'admin_coverage',
+        loadingLabel: 'Loading Coverage & Audits...',
         loadLibrary: admin_coverage_page.loadLibrary,
         builder: (_) => admin_coverage_page.AdminCoveragePage(),
       );
@@ -257,6 +267,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
     if (path == '/parents') {
       return DeferredRouteView(
         moduleKey: 'admin_parents',
+        loadingLabel: 'Loading Families & Catchment Zones...',
         loadLibrary: admin_parents_page.loadLibrary,
         builder: (_) => admin_parents_page.AdminParentsPage(),
       );
@@ -264,6 +275,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
     if (path == '/classrooms') {
       return DeferredRouteView(
         moduleKey: 'classroom_analytics',
+        loadingLabel: 'Loading Classroom Analytics...',
         loadLibrary: classroom_analytics_page.loadLibrary,
         builder: (_) => classroom_analytics_page.ClassroomAnalyticsPage(),
       );
@@ -272,6 +284,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
       final classroomId = path.substring('/classrooms/'.length);
       return DeferredRouteView(
         moduleKey: 'classroom_analytics',
+        loadingLabel: 'Loading Classroom Analytics...',
         loadLibrary: classroom_analytics_page.loadLibrary,
         builder: (_) => classroom_analytics_page.ClassroomAnalyticsPage(
           initialClassroomId: classroomId.isEmpty ? null : classroomId,
@@ -281,6 +294,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
     if (path == '/schema') {
       return DeferredRouteView(
         moduleKey: 'schema_studio',
+        loadingLabel: 'Loading Schema Studio...',
         loadLibrary: schema_studio_page.loadLibrary,
         builder: (_) => schema_studio_page.SchemaStudioPage(),
       );
@@ -288,6 +302,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
     if (path == '/users') {
       return DeferredRouteView(
         moduleKey: 'schema_studio',
+        loadingLabel: 'Loading Staff & Guardian Access...',
         loadLibrary: schema_studio_page.loadLibrary,
         builder: (_) => schema_studio_page.SchemaStudioPage(
           view: schema_studio_page.SchemaStudioView.users,
@@ -297,6 +312,7 @@ class PortalRouterDelegate extends RouterDelegate<String>
     if (path == '/setup') {
       return DeferredRouteView(
         moduleKey: 'school_setup',
+        loadingLabel: 'Loading School Setup...',
         loadLibrary: school_setup_page.loadLibrary,
         builder: (_) => school_setup_page.SchoolSetupPage(),
       );
@@ -421,28 +437,10 @@ class _SessionRestoreSplash extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.school_outlined, size: 36, color: cs.primary),
-            const SizedBox(height: 16),
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2.5),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'Checking active session...',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-            ),
-          ],
-        ),
+    return const Scaffold(
+      body: ScholaLottiePlaceholder(
+        title: 'Checking active session...',
+        subtitle: 'Restoring your workspace and permissions...',
       ),
     );
   }
