@@ -11,7 +11,6 @@ import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/annual_rollover_dialog.dart';
 import '../../../core/widgets/archive_confirm_dialog.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
-import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../learners/domain/learner.dart';
@@ -33,9 +32,21 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   bool _showAllStaticGrades = true;
   SchoolIntegrityReport? _lastIntegrityReport;
   String _learnerCohort = 'enrolled';
+  String _learnerClassroomFilter = '';
   String _exitedYearFilter = 'ALL';
+  final TextEditingController _learnerSearchCtrl = TextEditingController();
+  String _learnerSearchQuery = '';
+  final Set<String> _loadedLearnerClassIds = {};
+  final Set<String> _loadedExitedScopes = {};
+  bool _showAllFilteredLearners = false;
   bool _initialLoading = true;
   bool _pageDataLoading = false;
+
+  @override
+  void dispose() {
+    _learnerSearchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -60,8 +71,6 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       final notifier = ref.read(schoolEcsProvider.notifier);
       await Future.wait([
         notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
-        notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
-        notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
         notifier.ensureArchivesLoaded(forceRefresh: forceRefresh),
         notifier.ensureAnnualRolloversLoaded(forceRefresh: forceRefresh),
       ]);
@@ -71,6 +80,71 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           _initialLoading = false;
           _pageDataLoading = false;
         });
+      }
+    }
+  }
+
+  String _effectiveLearnerClassroomId(SchoolEcsState ecs) {
+    if (_learnerClassroomFilter == 'ALL') return 'ALL';
+    if (_learnerClassroomFilter.isNotEmpty &&
+        ecs.classrooms.any((c) => c.id == _learnerClassroomFilter)) {
+      return _learnerClassroomFilter;
+    }
+    if (ecs.classrooms.isNotEmpty) {
+      return ecs.classrooms.first.id;
+    }
+    return 'ALL';
+  }
+
+  Future<void> _loadSetupLearners(
+    SchoolEcsState ecs,
+    SchoolEcsNotifier notifier, {
+    bool forceRefresh = false,
+  }) async {
+    if (mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      if (_learnerCohort == 'enrolled') {
+        final classId = _effectiveLearnerClassroomId(ecs);
+        if (classId == 'ALL') {
+          await notifier.ensureLearnersLoaded(forceRefresh: forceRefresh);
+          if (mounted) {
+            setState(() {
+              _loadedLearnerClassIds.add('ALL');
+              _showAllFilteredLearners = false;
+            });
+          }
+        } else {
+          await notifier.ensureLearnersLoaded(
+            classroomId: classId,
+            forceRefresh: forceRefresh,
+          );
+          if (mounted) {
+            setState(() {
+              _loadedLearnerClassIds.add(classId);
+              _showAllFilteredLearners = false;
+            });
+          }
+        }
+      } else {
+        final exitType = _learnerCohort;
+        final year = _exitedYearFilter == 'ALL' ? null : _exitedYearFilter;
+        await notifier.ensureExitedLearnersLoaded(
+          exitType: exitType,
+          year: year,
+          forceRefresh: forceRefresh,
+        );
+        if (mounted) {
+          setState(() {
+            _loadedExitedScopes.add('$exitType:$_exitedYearFilter');
+            _showAllFilteredLearners = false;
+          });
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _pageDataLoading = false);
       }
     }
   }
@@ -96,7 +170,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     final hasSubjects = ecsState.subjects.isNotEmpty;
     final hasClassrooms = ecsState.classrooms.isNotEmpty;
     final hasTeachers = ecsState.teachers.isNotEmpty;
-    final hasLearners = ecsState.activeLearners.isNotEmpty;
+    final hasLearners = ecsState.displayActiveLearnersCount > 0;
     final hasLocations = ecsState.locations.isNotEmpty;
 
     final completedSteps = [
@@ -107,36 +181,34 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       hasLocations,
     ].where((c) => c).length;
     final progress = completedSteps / 5.0;
+    final knownLearnersCount =
+        ecsState.isScopeLoaded('learners:ALL') ||
+        ecsState.cachedActiveLearnersCount != null;
+    final savedCodesCount =
+        ecsState.learningResources.length +
+        ecsState.assessmentMethods.length +
+        ecsState.curriculumTags.length +
+        ecsState.rubricDescriptors.length;
 
-    final showPageOverlay =
-        _initialLoading || _pageDataLoading || ecsState.hasAnyLoadingScope;
+    final showPageOverlay = _initialLoading || _pageDataLoading;
 
     return ScholaPageContainer(
       children: [
         ScholaLoadingOverlay(
           isLoading: showPageOverlay,
-          message: 'Loading school setup & directories...',
-          subtitle:
-              'Syncing subjects, classrooms, faculty, learners, and archives...',
+          message: _activeTab == 4
+              ? 'Loading selected learner cohort...'
+              : 'Loading school setup...',
+          subtitle: _activeTab == 4
+              ? 'Fetching only the cohort you requested.'
+              : 'Syncing subjects, classrooms, teachers, archives, and school years...',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ScholaSectionHeader(
           title: 'School Setup',
           subtitle:
-              'Configure subjects, classrooms, faculty, enrolled learners, and protected archive recovery.',
-          actions: [
-            OutlinedButton.icon(
-              onPressed: isBusy
-                  ? null
-                  : () => showDataEntryTemplatesDialog(
-                      context: context,
-                      ecs: ecsState,
-                    ),
-              icon: const Icon(Icons.download_outlined, size: 16),
-              label: const Text('Templates'),
-            ),
-          ],
+              'Set up subjects, classrooms, teachers, learners, home areas, and school years.',
         ),
         const SizedBox(height: 16),
         ScholaCard(
@@ -179,7 +251,9 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               ),
               const SizedBox(height: 10),
               Text(
-                'Follow the checklist below to configure your school subjects, classrooms, faculty, enrolled learners, and catchment zones.',
+                progress == 1.0
+                    ? 'All core setup steps are complete. Review any section below or run a duplicate check.'
+                    : 'Complete the remaining steps below for subjects, classrooms, teachers, learners, and home areas.',
                 style: TextStyle(fontSize: 12.5, color: p.textSecondary),
               ),
             ],
@@ -216,12 +290,16 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 ),
                 ScholaSegmentOption(
                   value: 4,
-                  label: 'Learners (${ecsState.activeLearners.length})',
+                  label: knownLearnersCount
+                      ? 'Learners (${ecsState.displayActiveLearnersCount})'
+                      : 'Learners',
                   icon: Icons.groups_outlined,
                 ),
                 ScholaSegmentOption(
                   value: 5,
-                  label: 'Archive (${ecsState.totalArchivedCount})',
+                  label: ecsState.totalArchivedCount > 0
+                      ? 'Archive (${ecsState.totalArchivedCount})'
+                      : 'Archive',
                   icon: Icons.inventory_2_outlined,
                 ),
                 ScholaSegmentOption(
@@ -231,8 +309,9 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 ),
                 ScholaSegmentOption(
                   value: 7,
-                  label:
-                      'Saved Codes (${ecsState.learningResources.length + ecsState.assessmentMethods.length + ecsState.curriculumTags.length + ecsState.rubricDescriptors.length})',
+                  label: savedCodesCount > 0
+                      ? 'Saved Codes ($savedCodesCount)'
+                      : 'Saved Codes',
                   icon: Icons.fact_check_outlined,
                 ),
               ],
@@ -335,7 +414,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           stepNumber: 4,
           title: 'Learners & Parent Contacts',
           subtitle: 'Add learners one by one or upload a spreadsheet.',
-          isDone: ecs.activeLearners.isNotEmpty,
+          isDone: ecs.displayActiveLearnersCount > 0,
           actionLabel: 'Manage Learners',
           onTap: () => setState(() => _activeTab = 4),
         ),
@@ -1213,12 +1292,84 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     SchoolEcsNotifier notifier,
   ) {
     final p = context.schola;
-    final activeLearners = ecs.activeLearners;
-    final exitedList = _learnerCohort == 'graduated'
-        ? ecs.graduatedLearnersForYear(_exitedYearFilter)
-        : _learnerCohort == 'transferred'
-        ? ecs.transferredLearnersForYear(_exitedYearFilter)
+    final effectiveClassId = _effectiveLearnerClassroomId(ecs);
+    final activeYr =
+        int.tryParse(ecs.activeAcademicYear) ?? DateTime.now().year;
+    final exitedYearOptions = <String>{
+      ...List.generate(5, (i) => '${activeYr - i}'),
+      ...ecs.exitedYears,
+    }.toList()
+      ..sort((a, b) => b.compareTo(a));
+
+    final enrolledLoaded = effectiveClassId == 'ALL'
+        ? (_loadedLearnerClassIds.contains('ALL') ||
+            ecs.isScopeLoaded('learners:ALL'))
+        : (_loadedLearnerClassIds.contains(effectiveClassId) ||
+            _loadedLearnerClassIds.contains('ALL') ||
+            ecs.isScopeLoaded('learners:$effectiveClassId') ||
+            ecs.isScopeLoaded('learners:ALL'));
+    final exitedScopeKey = '$_learnerCohort:$_exitedYearFilter';
+    final exitedLoaded = _loadedExitedScopes.contains(exitedScopeKey) ||
+        _loadedExitedScopes.contains('$_learnerCohort:ALL') ||
+        ecs.isScopeLoaded('exited_learners:ALL') ||
+        ecs.isScopeLoaded('exited_learners:$_learnerCohort:ALL') ||
+        ecs.isScopeLoaded('exited_learners:$_learnerCohort:$_exitedYearFilter');
+    final isScopeLoaded =
+        _learnerCohort == 'enrolled' ? enrolledLoaded : exitedLoaded;
+
+    final query = _learnerSearchQuery.trim().toLowerCase();
+    final filteredActive = enrolledLoaded
+        ? ecs.activeLearners.where((l) {
+            if (effectiveClassId != 'ALL' &&
+                l.classroomId != effectiveClassId) {
+              return false;
+            }
+            if (query.isEmpty) return true;
+            return l.name.toLowerCase().contains(query) ||
+                l.admissionNo.toLowerCase().contains(query) ||
+                l.parentName.toLowerCase().contains(query);
+          }).toList()
+        : const <LearnerEntity>[];
+
+    final baseExited = exitedLoaded
+        ? (_learnerCohort == 'graduated'
+            ? ecs.graduatedLearnersForYear(_exitedYearFilter)
+            : _learnerCohort == 'transferred'
+            ? ecs.transferredLearnersForYear(_exitedYearFilter)
+            : const <ExitedLearnerRecord>[])
         : const <ExitedLearnerRecord>[];
+    final filteredExited = query.isEmpty
+        ? baseExited
+        : baseExited.where((rec) {
+            final l = rec.learner;
+            return l.name.toLowerCase().contains(query) ||
+                l.admissionNo.toLowerCase().contains(query) ||
+                (rec.destinationSchool ?? '').toLowerCase().contains(query);
+          }).toList();
+
+    const maxInitialRows = 50;
+    final shownActive =
+        (_showAllFilteredLearners || filteredActive.length <= maxInitialRows)
+        ? filteredActive
+        : filteredActive.take(maxInitialRows).toList();
+    final shownExited =
+        (_showAllFilteredLearners || filteredExited.length <= maxInitialRows)
+        ? filteredExited
+        : filteredExited.take(maxInitialRows).toList();
+
+    final knownGradCount =
+        _loadedExitedScopes.contains('graduated:ALL') ||
+        ecs.isScopeLoaded('exited_learners:ALL') ||
+        ecs.isScopeLoaded('exited_learners:graduated:ALL') ||
+        ecs.graduatedLearners.isNotEmpty;
+    final knownTransCount =
+        _loadedExitedScopes.contains('transferred:ALL') ||
+        ecs.isScopeLoaded('exited_learners:ALL') ||
+        ecs.isScopeLoaded('exited_learners:transferred:ALL') ||
+        ecs.transferredLearners.isNotEmpty;
+    final knownActiveCount =
+        ecs.isScopeLoaded('learners:ALL') ||
+        ecs.cachedActiveLearnersCount != null;
 
     return ScholaCard(
       child: Column(
@@ -1242,7 +1393,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                     ),
                   ),
                   Text(
-                    'Enrolled learners persist globally across academic years. Graduated and transferred cohorts move to exited_learners with their exit year recorded.',
+                    'Pick a class stream or exit cohort year, then load the records you need.',
                     style: TextStyle(fontSize: 12, color: p.textMuted),
                   ),
                 ],
@@ -1273,7 +1424,12 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                   OutlinedButton.icon(
                     onPressed: isBusy
                         ? null
-                        : () => showSetupLearnerCsvImportDialog(context, ref, ecs, notifier),
+                        : () => showSetupLearnerCsvImportDialog(
+                            context,
+                            ref,
+                            ecs,
+                            notifier,
+                          ),
                     icon: const Icon(Icons.upload_file_outlined, size: 16),
                     label: const Text('Import Spreadsheet'),
                   ),
@@ -1311,130 +1467,309 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 child: ScholaSegmentedSwitch<String>(
                   compact: true,
                   selected: _learnerCohort,
-                  onChanged: (next) => setState(() => _learnerCohort = next),
+                  onChanged: (next) => setState(() {
+                    _learnerCohort = next;
+                    _showAllFilteredLearners = false;
+                  }),
                   options: [
                     ScholaSegmentOption(
                       value: 'enrolled',
-                      label: 'Enrolled (${activeLearners.length})',
+                      label: knownActiveCount
+                          ? 'Enrolled (${ecs.displayActiveLearnersCount})'
+                          : 'Enrolled',
                       icon: Icons.school_outlined,
                     ),
                     ScholaSegmentOption(
                       value: 'graduated',
-                      label: 'Graduated (${ecs.graduatedLearners.length})',
+                      label: knownGradCount
+                          ? 'Graduated (${ecs.graduatedLearners.length})'
+                          : 'Graduated',
                       icon: Icons.workspace_premium_outlined,
                     ),
                     ScholaSegmentOption(
                       value: 'transferred',
-                      label: 'Transferred (${ecs.transferredLearners.length})',
+                      label: knownTransCount
+                          ? 'Transferred (${ecs.transferredLearners.length})'
+                          : 'Transferred',
                       icon: Icons.swap_horiz_outlined,
                     ),
                   ],
                 ),
               ),
-              if (_learnerCohort != 'enrolled')
-                SizedBox(
-                  width: 170,
-                  child: ScholaLottieDropdownField(
-                    isLoading:
-                        ecs.hasAnyLoadingScope && ecs.exitedYears.isEmpty,
-                    labelText: 'Cohort Year',
-                    loadingMessage: 'Loading exit years...',
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey((
-                        'setup_exit_yr',
-                        _exitedYearFilter,
-                        ecs.exitedYears.length,
-                      )),
-                      initialValue:
-                          _exitedYearFilter == 'ALL' ||
-                              ecs.exitedYears.contains(_exitedYearFilter)
-                          ? _exitedYearFilter
-                          : 'ALL',
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Cohort Year'),
-                      items: [
-                        const DropdownMenuItem(
-                          value: 'ALL',
-                          child: Text('All Years'),
-                        ),
-                        ...ecs.exitedYears.map(
-                          (y) =>
-                              DropdownMenuItem(value: y, child: Text('Year $y')),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) {
-                          setState(() => _exitedYearFilter = v);
-                        }
-                      },
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (_learnerCohort == 'enrolled' && activeLearners.isEmpty)
-            ScholaEmptyState(
-              icon: Icons.groups_outlined,
-              title: 'No learners currently enrolled',
-              message:
-                  'Download the Excel CSV template or enroll learners individually.',
-              action: Wrap(
+              Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: isBusy
-                        ? null
-                        : () {
-                            final csv = buildLearnerEntryTemplateCsv(ecs);
-                            downloadTextFile(
-                              'learners-roster-template.csv',
-                              withUtf8Bom(csv),
-                            );
-                            showActionSnackBar(
-                              context,
-                              kind: ActionFeedbackKind.info,
-                              message:
-                                  'Downloaded learners-roster-template.csv.',
-                            );
-                          },
-                    icon: const Icon(Icons.download_outlined, size: 16),
-                    label: const Text('Download Template'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: isBusy
-                        ? null
-                        : () => showSetupLearnerCsvImportDialog(context, ref, ecs, notifier),
-                    icon: const Icon(Icons.upload_file_outlined, size: 16),
-                    label: const Text('Import Spreadsheet'),
+                  if (_learnerCohort == 'enrolled')
+                    SizedBox(
+                      width: 210,
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey((
+                          'setup_cls_filter',
+                          effectiveClassId,
+                          ecs.classrooms.length,
+                        )),
+                        initialValue: effectiveClassId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Class / Stream',
+                          isDense: true,
+                        ),
+                        items: [
+                          ...ecs.classrooms.map(
+                            (c) => DropdownMenuItem(
+                              value: c.id,
+                              child: Text(
+                                c.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                          const DropdownMenuItem(
+                            value: 'ALL',
+                            child: Text('All Classrooms'),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() {
+                              _learnerClassroomFilter = v;
+                              _showAllFilteredLearners = false;
+                            });
+                          }
+                        },
+                      ),
+                    )
+                  else
+                    SizedBox(
+                      width: 170,
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey((
+                          'setup_exit_yr',
+                          _exitedYearFilter,
+                          exitedYearOptions.length,
+                        )),
+                        initialValue:
+                            _exitedYearFilter == 'ALL' ||
+                                exitedYearOptions.contains(_exitedYearFilter)
+                            ? _exitedYearFilter
+                            : 'ALL',
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Cohort Year',
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem(
+                            value: 'ALL',
+                            child: Text('All Years'),
+                          ),
+                          ...exitedYearOptions.map(
+                            (y) => DropdownMenuItem(
+                              value: y,
+                              child: Text('Year $y'),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() {
+                              _exitedYearFilter = v;
+                              _showAllFilteredLearners = false;
+                            });
+                          }
+                        },
+                      ),
+                    ),
+                  SizedBox(
+                    width: 220,
+                    child: TextField(
+                      controller: _learnerSearchCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Search learners',
+                        hintText: 'Name or admission no.',
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.search, size: 18),
+                        suffixIcon: _learnerSearchQuery.isNotEmpty
+                            ? IconButton(
+                                tooltip: 'Clear search',
+                                icon: const Icon(Icons.close, size: 16),
+                                onPressed: () {
+                                  _learnerSearchCtrl.clear();
+                                  setState(() {
+                                    _learnerSearchQuery = '';
+                                    _showAllFilteredLearners = false;
+                                  });
+                                },
+                              )
+                            : null,
+                      ),
+                      onChanged: (value) => setState(() {
+                        _learnerSearchQuery = value;
+                        _showAllFilteredLearners = false;
+                      }),
+                    ),
                   ),
                   FilledButton.icon(
-                    onPressed: isBusy
+                    onPressed: _pageDataLoading
                         ? null
-                        : () =>
-                              showLearnerFormDialog(context, ecs, notifier, null),
-                    icon: const Icon(Icons.person_add_outlined, size: 16),
-                    label: const Text('Add Learner'),
+                        : () => _loadSetupLearners(
+                            ecs,
+                            notifier,
+                            forceRefresh: isScopeLoaded,
+                          ),
+                    icon: Icon(
+                      isScopeLoaded
+                          ? Icons.refresh_outlined
+                          : Icons.download_for_offline_outlined,
+                      size: 16,
+                    ),
+                    label: Text(
+                      isScopeLoaded
+                          ? 'Refresh'
+                          : _learnerCohort == 'enrolled'
+                          ? 'Load Learners'
+                          : _learnerCohort == 'graduated'
+                          ? 'Load Graduated'
+                          : 'Load Transferred',
+                    ),
                   ),
                 ],
               ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (!isScopeLoaded)
+            ScholaEmptyState(
+              icon: _learnerCohort == 'graduated'
+                  ? Icons.workspace_premium_outlined
+                  : _learnerCohort == 'transferred'
+                  ? Icons.swap_horiz_outlined
+                  : Icons.groups_outlined,
+              title: _learnerCohort == 'enrolled'
+                  ? 'Ready to load enrolled learners'
+                  : _learnerCohort == 'graduated'
+                  ? 'Ready to load graduated learners'
+                  : 'Ready to load transferred learners',
+              message: _learnerCohort == 'enrolled'
+                  ? 'Choose a class stream (or All Classrooms) and click Load Learners.'
+                  : 'Choose a cohort year (or All Years) and click Load to view records.',
+              action: FilledButton.icon(
+                onPressed: _pageDataLoading
+                    ? null
+                    : () => _loadSetupLearners(ecs, notifier),
+                icon: const Icon(Icons.download_for_offline_outlined, size: 16),
+                label: Text(
+                  _learnerCohort == 'enrolled'
+                      ? 'Load Learners'
+                      : _learnerCohort == 'graduated'
+                      ? 'Load Graduated'
+                      : 'Load Transferred',
+                ),
+              ),
             )
-          else if (_learnerCohort != 'enrolled' && exitedList.isEmpty)
+          else if (_learnerCohort == 'enrolled' && filteredActive.isEmpty)
+            ScholaEmptyState(
+              icon: Icons.groups_outlined,
+              title: query.isNotEmpty
+                  ? 'No matching learners found'
+                  : 'No learners found in this selection',
+              message: query.isNotEmpty
+                  ? 'Try a different name or admission number, or clear the search.'
+                  : 'Download the Excel CSV template or enroll learners individually.',
+              action: query.isNotEmpty
+                  ? null
+                  : Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: isBusy
+                              ? null
+                              : () {
+                                  final csv = buildLearnerEntryTemplateCsv(ecs);
+                                  downloadTextFile(
+                                    'learners-roster-template.csv',
+                                    withUtf8Bom(csv),
+                                  );
+                                  showActionSnackBar(
+                                    context,
+                                    kind: ActionFeedbackKind.info,
+                                    message:
+                                        'Downloaded learners-roster-template.csv.',
+                                  );
+                                },
+                          icon: const Icon(Icons.download_outlined, size: 16),
+                          label: const Text('Download Template'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: isBusy
+                              ? null
+                              : () => showSetupLearnerCsvImportDialog(
+                                  context,
+                                  ref,
+                                  ecs,
+                                  notifier,
+                                ),
+                          icon: const Icon(Icons.upload_file_outlined, size: 16),
+                          label: const Text('Import Spreadsheet'),
+                        ),
+                        FilledButton.icon(
+                          onPressed: isBusy
+                              ? null
+                              : () => showLearnerFormDialog(
+                                  context,
+                                  ecs,
+                                  notifier,
+                                  null,
+                                ),
+                          icon: const Icon(Icons.person_add_outlined, size: 16),
+                          label: const Text('Add Learner'),
+                        ),
+                      ],
+                    ),
+            )
+          else if (_learnerCohort != 'enrolled' && filteredExited.isEmpty)
             ScholaEmptyState(
               icon: _learnerCohort == 'graduated'
                   ? Icons.workspace_premium_outlined
                   : Icons.swap_horiz_outlined,
-              title: _learnerCohort == 'graduated'
+              title: query.isNotEmpty
+                  ? 'No matching records found'
+                  : _learnerCohort == 'graduated'
                   ? 'No graduated learners found'
                   : 'No transferred learners found',
               message: _exitedYearFilter == 'ALL'
                   ? 'Learners moved via Annual Rollover graduation or manual status transfer appear here by cohort year.'
                   : 'No learners found in $_learnerCohort for $_exitedYearFilter.',
             )
-          else if (_learnerCohort != 'enrolled')
-            ...exitedList.map((rec) {
+          else if (_learnerCohort != 'enrolled') ...[
+            if (filteredExited.length > maxInitialRows)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Showing ${shownExited.length} of ${filteredExited.length} records',
+                      style: TextStyle(fontSize: 12, color: p.textMuted),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(
+                        () => _showAllFilteredLearners =
+                            !_showAllFilteredLearners,
+                      ),
+                      child: Text(
+                        _showAllFilteredLearners ? 'Show first 50' : 'Show all',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ...shownExited.map((rec) {
               final learner = rec.learner;
               final cls = ecs.classrooms
                   .where((c) => c.id == learner.classroomId)
@@ -1528,9 +1863,32 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                   ),
                 ),
               );
-            })
-          else
-            ...activeLearners.map((learner) {
+            }),
+          ] else ...[
+            if (filteredActive.length > maxInitialRows)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Showing ${shownActive.length} of ${filteredActive.length} learners',
+                      style: TextStyle(fontSize: 12, color: p.textMuted),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(
+                        () => _showAllFilteredLearners =
+                            !_showAllFilteredLearners,
+                      ),
+                      child: Text(
+                        _showAllFilteredLearners ? 'Show first 50' : 'Show all',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ...shownActive.map((learner) {
               final cls = ecs.classrooms
                   .where((c) => c.id == learner.classroomId)
                   .firstOrNull;
@@ -1665,6 +2023,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 ),
               );
             }),
+          ],
         ],
       ),
     );

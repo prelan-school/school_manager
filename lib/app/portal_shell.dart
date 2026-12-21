@@ -359,7 +359,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 if (isSm) ...[
                   Icon(Icons.chevron_right, size: 16, color: p.textMuted),
                   SizedBox(width: 6),
-                  Flexible(
+                  Expanded(
                     child: Text(
                       _tr(activeItem.labelFor(role)),
                       overflow: TextOverflow.ellipsis,

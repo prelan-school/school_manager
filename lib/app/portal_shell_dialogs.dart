@@ -410,6 +410,87 @@ void showPortalQuickJumpDialog(
                       .toList()
                 : <ClassroomEntity>[];
 
+            final quickActions =
+                <({
+                  String title,
+                  String subtitle,
+                  IconData icon,
+                  VoidCallback onTap,
+                })>[
+                  if (role == PortalRole.admin || role == PortalRole.teacher) ...[
+                    (
+                      title: 'Take Attendance Register',
+                      subtitle: 'Open today\'s register sheet',
+                      icon: Icons.fact_check_outlined,
+                      onTap: () => PortalNavigator.go(context, '/register'),
+                    ),
+                    (
+                      title: 'Open Weekly Timetable',
+                      subtitle: 'View schedule grids & period slots',
+                      icon: Icons.calendar_view_week_outlined,
+                      onTap: () => PortalNavigator.go(context, '/timetable'),
+                    ),
+                  ],
+                  if (role == PortalRole.admin) ...[
+                    (
+                      title: 'Enroll / Manage Learners',
+                      subtitle: 'Jump to Setup · Learners tab',
+                      icon: Icons.person_add_outlined,
+                      onTap: () {
+                        ref
+                                .read(schoolSetupRequestedTabProvider.notifier)
+                                .state =
+                            4;
+                        PortalNavigator.go(context, '/setup');
+                      },
+                    ),
+                    (
+                      title: 'Manage Teachers',
+                      subtitle: 'Jump to Setup · Teachers tab',
+                      icon: Icons.badge_outlined,
+                      onTap: () {
+                        ref
+                                .read(schoolSetupRequestedTabProvider.notifier)
+                                .state =
+                            3;
+                        PortalNavigator.go(context, '/setup');
+                      },
+                    ),
+                    (
+                      title: 'Manage Classrooms',
+                      subtitle: 'Jump to Setup · Classrooms tab',
+                      icon: Icons.meeting_room_outlined,
+                      onTap: () {
+                        ref
+                                .read(schoolSetupRequestedTabProvider.notifier)
+                                .state =
+                            2;
+                        PortalNavigator.go(context, '/setup');
+                      },
+                    ),
+                    (
+                      title: 'School Years & Rollover',
+                      subtitle: 'Jump to Setup · School Years tab',
+                      icon: Icons.upgrade_outlined,
+                      onTap: () {
+                        ref
+                                .read(schoolSetupRequestedTabProvider.notifier)
+                                .state =
+                            6;
+                        PortalNavigator.go(context, '/setup');
+                      },
+                    ),
+                  ],
+                ]
+                    .where(
+                      (a) =>
+                          query.isEmpty ||
+                          a.title.toLowerCase().contains(query) ||
+                          a.subtitle.toLowerCase().contains(query),
+                    )
+                    .take(5)
+                    .toList();
+
             return AlertDialog(
               title: Row(
                 children: [
@@ -428,7 +509,7 @@ void showPortalQuickJumpDialog(
                       controller: searchCtrl,
                       autofocus: true,
                       decoration: InputDecoration(
-                        hintText: 'Search pages, learner ID/name, or stream...',
+                        hintText: 'Search actions, pages, learner, or stream...',
                         prefixIcon: Icon(Icons.search, size: 18),
                         suffixIcon: searchCtrl.text.isNotEmpty
                             ? IconButton(
@@ -465,6 +546,56 @@ void showPortalQuickJumpDialog(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            if (quickActions.isNotEmpty) ...[
+                              Text(
+                                'ACTIONS',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.6,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                              SizedBox(height: 4),
+                              ...quickActions.map(
+                                (act) => ListTile(
+                                  dense: true,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  leading: Icon(
+                                    act.icon,
+                                    size: 18,
+                                    color: p.primary,
+                                  ),
+                                  title: Text(
+                                    act.title,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    act.subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: p.textMuted,
+                                    ),
+                                  ),
+                                  onTap: () {
+                                    Navigator.pop(ctx);
+                                    act.onTap();
+                                  },
+                                ),
+                              ),
+                              Divider(height: 16, color: p.divider),
+                            ],
                             if (matchingPages.isNotEmpty) ...[
                               Text(
                                 'SECTIONS',
@@ -624,13 +755,14 @@ void showPortalQuickJumpDialog(
                                 ),
                               ),
                             ],
-                            if (matchingPages.isEmpty &&
+                            if (quickActions.isEmpty &&
+                                matchingPages.isEmpty &&
                                 matchingLearners.isEmpty &&
                                 matchingClassrooms.isEmpty)
                               Padding(
                                 padding: EdgeInsets.symmetric(vertical: 16),
                                 child: Text(
-                                  'No modules, learners, or classrooms match "$query".',
+                                  'No actions, modules, learners, or classrooms match "$query".',
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     color: p.textMuted,
