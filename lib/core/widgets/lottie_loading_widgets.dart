@@ -139,7 +139,7 @@ class ScholaLoadingOverlay extends StatelessWidget {
                     ? Container(
                         key: ValueKey<String>('loading_$message'),
                         decoration: BoxDecoration(
-                          color: p.background.withValues(
+                          color: p.canvas.withValues(
                             alpha: p.isDark ? 0.56 : 0.62,
                           ),
                           borderRadius: BorderRadius.circular(16),
