@@ -1531,54 +1531,55 @@ Future<void> showBroadcastDiaryDialog({
                           else
                             ConstrainedBox(
                               constraints: const BoxConstraints(maxHeight: 200),
-                              child: ListView.builder(
-                                shrinkWrap: true,
-                                itemCount: visibleClassLearners.length,
-                                itemBuilder: (_, idx) {
-                                  final learner = visibleClassLearners[idx];
-                                  final checked = selectedLearnerIds.contains(
-                                    learner.id,
-                                  );
-                                  return CheckboxListTile(
-                                    dense: true,
-                                    visualDensity: VisualDensity.compact,
-                                    controlAffinity:
-                                        ListTileControlAffinity.leading,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                    ),
-                                    value: checked,
-                                    title: Text(
-                                      learner.name,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: ctx.schola.textPrimary,
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: visibleClassLearners.map((learner) {
+                                    final checked = selectedLearnerIds.contains(
+                                      learner.id,
+                                    );
+                                    return CheckboxListTile(
+                                      dense: true,
+                                      visualDensity: VisualDensity.compact,
+                                      controlAffinity:
+                                          ListTileControlAffinity.leading,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: 4,
+                                          ),
+                                      value: checked,
+                                      title: Text(
+                                        learner.name,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: ctx.schola.textPrimary,
+                                        ),
                                       ),
-                                    ),
-                                    subtitle: Text(
-                                      learner.admissionNo,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: ctx.schola.textMuted,
+                                      subtitle: Text(
+                                        learner.admissionNo,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: ctx.schola.textMuted,
+                                        ),
                                       ),
-                                    ),
-                                    onChanged: isSubmitting
-                                        ? null
-                                        : (val) => setState(() {
-                                              if (val == true) {
-                                                selectedLearnerIds.add(
-                                                  learner.id,
-                                                );
-                                              } else {
-                                                selectedLearnerIds.remove(
-                                                  learner.id,
-                                                );
-                                              }
-                                            }),
-                                  );
-                                },
+                                      onChanged: isSubmitting
+                                          ? null
+                                          : (val) => setState(() {
+                                                if (val == true) {
+                                                  selectedLearnerIds.add(
+                                                    learner.id,
+                                                  );
+                                                } else {
+                                                  selectedLearnerIds.remove(
+                                                    learner.id,
+                                                  );
+                                                }
+                                              }),
+                                    );
+                                  }).toList(),
+                                ),
                               ),
                             ),
                           if (classLearners.isNotEmpty && targetCount == 0) ...[

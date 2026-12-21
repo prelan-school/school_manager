@@ -105,7 +105,7 @@ class LocalAuthRegistryNotifier extends StateNotifier<List<LocalPortalAccount>> 
           LocalPortalAccount(
             user: AuthUser(
               uid: 'local_tch_amara',
-              email: 'amara.okafor@scholaecs.edu',
+              email: 'amara.okafor@schola.edu',
               displayName: 'Amara Okafor',
               role: PortalRole.teacher,
               teacherId: 'tch_amara',
@@ -117,7 +117,7 @@ class LocalAuthRegistryNotifier extends StateNotifier<List<LocalPortalAccount>> 
           LocalPortalAccount(
             user: AuthUser(
               uid: 'local_tch_david',
-              email: 'david.kamau@scholaecs.edu',
+              email: 'david.kamau@schola.edu',
               displayName: 'David Kamau',
               role: PortalRole.teacher,
               teacherId: 'tch_david',

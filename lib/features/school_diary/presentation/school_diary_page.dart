@@ -22,46 +22,99 @@ class SchoolDiaryPage extends ConsumerStatefulWidget {
 
 class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
     with BusyActionMixin {
-  String _selectedClassroomId = 'all';
+  String _selectedClassroomId = '';
+  String _selectedDate = DateTime.now().toIso8601String().substring(0, 10);
   String _selectedCompetency = 'all';
   String _ackFilter = 'all'; // all | pending | signed
-  bool _initialLoading = true;
+  bool _initialLoading = false;
   bool _pageDataLoading = false;
+  bool _hasLoadedSelectedLogs = false;
+  String? _loadedClassroomId;
+  String? _loadedDate;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadDiaryData();
+      final user = ref.read(currentUserProvider).value;
+      final role = user?.role ?? PortalRole.admin;
+      final ecs = ref.read(schoolEcsProvider);
+      if (role != PortalRole.parent && ecs.classrooms.isNotEmpty) {
+        final scope = TeacherScope.resolve(ecs, role: role, user: user);
+        final firstCls = scope.visibleClassrooms(ecs).firstOrNull;
+        if (firstCls != null && mounted) {
+          setState(() => _selectedClassroomId = firstCls.id);
+        }
+      }
+      if (!ecs.isLiveSynced) {
+        // Seed / local mode already holds sample entries in memory.
+        if (mounted) {
+          setState(() {
+            _hasLoadedSelectedLogs = true;
+            _loadedClassroomId = _selectedClassroomId.isEmpty
+                ? null
+                : _selectedClassroomId;
+            _loadedDate = _selectedDate;
+          });
+        }
+      }
     });
   }
 
-  Future<void> _loadDiaryData({
-    String? classroomId,
-    bool forceRefresh = false,
+  Future<void> _pickDiaryDate() async {
+    final current = DateTime.tryParse(_selectedDate) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(2020, 1, 1),
+      lastDate: DateTime(DateTime.now().year + 3, 12, 31),
+    );
+    if (picked == null || !mounted) return;
+    final formatted =
+        '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+    setState(() {
+      _selectedDate = formatted;
+      _hasLoadedSelectedLogs =
+          _loadedClassroomId == _selectedClassroomId &&
+          _loadedDate == formatted;
+    });
+  }
+
+  Future<void> _loadDiaryLogsForSelection({
+    required String classroomId,
+    required String date,
+    bool forceRefresh = true,
   }) async {
-    if (!_initialLoading && mounted) {
+    if (classroomId.isEmpty || date.trim().isEmpty) {
+      return;
+    }
+    if (mounted) {
       setState(() => _pageDataLoading = true);
     }
     try {
-      final cleanClass =
-          (classroomId == null || classroomId == 'all') ? null : classroomId;
       final notifier = ref.read(schoolEcsProvider.notifier);
       await Future.wait([
         notifier.ensureLearnersLoaded(
-          classroomId: cleanClass,
+          classroomId: classroomId,
           forceRefresh: forceRefresh,
         ),
-        notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
         notifier.ensureSchemesLoaded(
-          classroomId: cleanClass,
+          classroomId: classroomId,
           forceRefresh: forceRefresh,
         ),
         notifier.ensureDiaryLoaded(
-          classroomId: cleanClass,
+          classroomId: classroomId,
+          date: date.trim(),
           forceRefresh: forceRefresh,
         ),
       ]);
+      if (mounted) {
+        setState(() {
+          _hasLoadedSelectedLogs = true;
+          _loadedClassroomId = classroomId;
+          _loadedDate = date.trim();
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -80,10 +133,17 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
     final ecs = ref.watch(schoolEcsProvider);
     final scope = TeacherScope.resolve(ecs, role: role, user: user);
     final visibleClassrooms = scope.visibleClassrooms(ecs);
-    final effectiveClassroomId = (_selectedClassroomId == 'all' ||
-            visibleClassrooms.any((c) => c.id == _selectedClassroomId))
-        ? _selectedClassroomId
-        : 'all';
+    final isParent = role == PortalRole.parent;
+    final effectiveClassroomId = isParent
+        ? 'all'
+        : (visibleClassrooms.any((c) => c.id == _selectedClassroomId)
+            ? _selectedClassroomId
+            : (visibleClassrooms.firstOrNull?.id ?? ''));
+    final isSelectionLoaded = isParent ||
+        !ecs.isLiveSynced ||
+        (_hasLoadedSelectedLogs &&
+            _loadedClassroomId == effectiveClassroomId &&
+            _loadedDate == _selectedDate);
     final teacherId = role == PortalRole.teacher
         ? (scope.resolvedTeacherId ?? '')
         : (user?.teacherId ?? ecs.teachers.firstOrNull?.id ?? '');
@@ -102,7 +162,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
     final yearStrands = ecs.strands;
     final yearSubstrands = ecs.substrands;
 
-    final scopedEntries = role == PortalRole.parent
+    final scopedEntries = isParent
         ? yearDiary
             .where((d) => user?.linkedLearnerIds.contains(d.learnerId) ?? false)
             .toList()
@@ -110,28 +170,35 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
             ? yearDiary.where((d) => scope.canViewDiaryEntry(d, ecs)).toList()
             : yearDiary);
 
-    final filtered = scopedEntries.where((entry) {
-      if (effectiveClassroomId != 'all' &&
-          entry.classroomId != effectiveClassroomId) {
-        return false;
-      }
-      if (_selectedCompetency != 'all' &&
-          curriculumTagCodeFor(
-                ecs.curriculumTags,
-                CurriculumTagKind.competency,
-                entry.coreCompetency,
-              ) !=
-              _selectedCompetency) {
-        return false;
-      }
-      if (_ackFilter == 'pending' && entry.parentAcknowledged) {
-        return false;
-      }
-      if (_ackFilter == 'signed' && !entry.parentAcknowledged) {
-        return false;
-      }
-      return true;
-    }).toList();
+    final filtered = !isSelectionLoaded
+        ? <DiaryEntryEntity>[]
+        : scopedEntries.where((entry) {
+            if (!isParent) {
+              if (effectiveClassroomId.isNotEmpty &&
+                  entry.classroomId != effectiveClassroomId) {
+                return false;
+              }
+              if (_selectedDate.isNotEmpty && entry.date != _selectedDate) {
+                return false;
+              }
+            }
+            if (_selectedCompetency != 'all' &&
+                curriculumTagCodeFor(
+                      ecs.curriculumTags,
+                      CurriculumTagKind.competency,
+                      entry.coreCompetency,
+                    ) !=
+                    _selectedCompetency) {
+              return false;
+            }
+            if (_ackFilter == 'pending' && entry.parentAcknowledged) {
+              return false;
+            }
+            if (_ackFilter == 'signed' && !entry.parentAcknowledged) {
+              return false;
+            }
+            return true;
+          }).toList();
 
     final pendingCount =
         scopedEntries.where((e) => !e.parentAcknowledged).length;
@@ -204,46 +271,74 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
             runSpacing: 10,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              SizedBox(
-                width: 210,
-                child: ScholaLottieDropdownField(
-                  isLoading:
-                      ecs.hasAnyLoadingScope && visibleClassrooms.isEmpty,
-                  labelText: 'Classroom',
-                  loadingMessage: 'Loading classrooms...',
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey((
-                      'diary_cls_filter',
-                      effectiveClassroomId,
-                      visibleClassrooms.length,
-                    )),
-                    initialValue: effectiveClassroomId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Classroom'),
-                    items: [
-                      DropdownMenuItem(
-                        value: 'all',
-                        child: Text(
-                          role == PortalRole.teacher
-                              ? 'All My Classes'
-                              : 'All Classrooms',
-                        ),
+              if (!isParent) ...[
+                SizedBox(
+                  width: 210,
+                  child: ScholaLottieDropdownField(
+                    isLoading:
+                        ecs.hasAnyLoadingScope && visibleClassrooms.isEmpty,
+                    labelText: 'Class / Stream',
+                    loadingMessage: 'Loading classes...',
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey((
+                        'diary_cls_filter',
+                        effectiveClassroomId,
+                        visibleClassrooms.length,
+                      )),
+                      initialValue: effectiveClassroomId.isEmpty
+                          ? null
+                          : effectiveClassroomId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Class / Stream',
                       ),
-                      ...visibleClassrooms.map(
-                        (c) => DropdownMenuItem(
-                          value: c.id,
-                          child: Text(c.name, overflow: TextOverflow.ellipsis),
-                        ),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      final next = v ?? 'all';
-                      setState(() => _selectedClassroomId = next);
-                      _loadDiaryData(classroomId: next);
-                    },
+                      items: visibleClassrooms
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c.id,
+                              child: Text(
+                                c.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setState(() {
+                          _selectedClassroomId = v;
+                          _hasLoadedSelectedLogs =
+                              _loadedClassroomId == v &&
+                              _loadedDate == _selectedDate;
+                        });
+                      },
+                    ),
                   ),
                 ),
-              ),
+                OutlinedButton.icon(
+                  onPressed: _pageDataLoading ? null : _pickDiaryDate,
+                  icon: const Icon(Icons.calendar_today_outlined, size: 15),
+                  label: Text('Date: $_selectedDate'),
+                ),
+                FilledButton.icon(
+                  onPressed: _pageDataLoading || effectiveClassroomId.isEmpty
+                      ? null
+                      : () => _loadDiaryLogsForSelection(
+                            classroomId: effectiveClassroomId,
+                            date: _selectedDate,
+                            forceRefresh: true,
+                          ),
+                  icon: Icon(
+                    isSelectionLoaded ? Icons.refresh : Icons.download_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    _pageDataLoading
+                        ? 'Loading...'
+                        : (isSelectionLoaded ? 'Refresh Logs' : 'Load Logs'),
+                  ),
+                ),
+              ],
               SizedBox(
                 width: 240,
                 child: DropdownButtonFormField<String>(
@@ -295,28 +390,44 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (filtered.isEmpty)
+              if (!isSelectionLoaded)
+                ScholaEmptyState(
+                  icon: Icons.cloud_download_outlined,
+                  title: 'Ready to load diary logs',
+                  message: effectiveClassroomId.isEmpty
+                      ? 'Pick a class / stream and date to load diary notes.'
+                      : 'Click Load Logs to get diary notes for this class on $_selectedDate.',
+                  action: effectiveClassroomId.isEmpty
+                      ? null
+                      : FilledButton.icon(
+                          onPressed: _pageDataLoading
+                              ? null
+                              : () => _loadDiaryLogsForSelection(
+                                    classroomId: effectiveClassroomId,
+                                    date: _selectedDate,
+                                    forceRefresh: true,
+                                  ),
+                          icon: const Icon(Icons.download_outlined, size: 16),
+                          label: const Text('Load Logs'),
+                        ),
+                )
+              else if (filtered.isEmpty)
           ScholaEmptyState(
             icon: Icons.book_outlined,
-            title: scopedEntries.isEmpty
-                ? (role == PortalRole.teacher && visibleClassrooms.isEmpty
+            title: isParent
+                ? 'No diary notes yet'
+                : (role == PortalRole.teacher && visibleClassrooms.isEmpty
                     ? 'No homeroom class assigned'
-                    : 'No diary notes yet')
-                : 'No matching diary notes',
-            message: scopedEntries.isEmpty
-                ? (role == PortalRole.parent
-                    ? 'Teachers have not added any diary notes for your children yet.'
-                    : (role == PortalRole.teacher && visibleClassrooms.isEmpty
-                        ? 'You are not set as class teacher for any class yet.'
-                        : 'Add a homework note or home activity to share with parents.'))
-                : 'Try changing your class, skill, or sign-off filter.',
-            action: (effectiveClassroomId != 'all' ||
-                    _selectedCompetency != 'all' ||
-                    _ackFilter != 'all')
+                    : 'No diary notes for $_selectedDate'),
+            message: isParent
+                ? 'Teachers have not added any diary notes for your children yet.'
+                : (role == PortalRole.teacher && visibleClassrooms.isEmpty
+                    ? 'You are not set as class teacher for any class yet.'
+                    : 'No notes found for this class on $_selectedDate. Add a note or pick another date.'),
+            action: (_selectedCompetency != 'all' || _ackFilter != 'all')
                 ? OutlinedButton.icon(
                     onPressed: () {
                       setState(() {
-                        _selectedClassroomId = 'all';
                         _selectedCompetency = 'all';
                         _ackFilter = 'all';
                       });
@@ -324,9 +435,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                     icon: const Icon(Icons.filter_alt_off_outlined, size: 15),
                     label: const Text('Clear Filters'),
                   )
-                : (canTeacherLog &&
-                        role != PortalRole.parent &&
-                        teacherId.isNotEmpty
+                : (canTeacherLog && !isParent && teacherId.isNotEmpty
                     ? FilledButton.icon(
                         onPressed: () => showDiaryEntryDialog(
                           context: context,

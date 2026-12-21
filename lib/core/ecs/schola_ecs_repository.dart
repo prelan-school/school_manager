@@ -2299,6 +2299,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
   Future<void> ensureDiaryLoaded({
     String? classroomId,
+    String? date,
     String? academicYear,
     bool forceRefresh = false,
   }) {
@@ -2312,15 +2313,20 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
         ? classroomId
         : null;
-    final scope = cleanClass == null
+    final cleanDate = (date != null && date.trim().isNotEmpty)
+        ? date.trim()
+        : null;
+    final scope = cleanClass == null && cleanDate == null
         ? 'diary:ALL'
-        : _scopeKey('diary', cleanClass, targetYear);
+        : cleanDate != null
+            ? '${_scopeKey('diary', cleanClass, targetYear)}:$cleanDate'
+            : _scopeKey('diary', cleanClass, targetYear);
     return _loadScope(
       scope: scope,
       allScope: 'diary:ALL',
       forceRefresh: forceRefresh,
       loader: (db) async {
-        if (cleanClass == null) {
+        if (cleanClass == null && cleanDate == null) {
           final snap = await _historyQuery(db, 'diary_entries').get();
           if (!mounted) return;
           final entries =
@@ -2331,12 +2337,16 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           state = state.copyWith(diaryEntries: entries);
           return;
         }
-        final snap = await db
-            .collection('diary_entries')
-            .where('classroomId', isEqualTo: cleanClass)
-            .get();
+        Query<Map<String, dynamic>> query = db.collection('diary_entries');
+        if (cleanClass != null) {
+          query = query.where('classroomId', isEqualTo: cleanClass);
+        }
+        if (cleanDate != null) {
+          query = query.where('date', isEqualTo: cleanDate);
+        }
+        final snap = await query.get();
         if (!mounted) return;
-        final cutoff = _historyDays > 0
+        final cutoff = (cleanDate == null && _historyDays > 0)
             ? DateTime.now()
                   .subtract(const Duration(days: _historyDays))
                   .toIso8601String()
@@ -2346,9 +2356,11 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             .map((d) => DiaryEntryEntity.fromMap(d.id, d.data()))
             .where((e) => cutoff == null || e.date.compareTo(cutoff) >= 0)
             .toList();
-        final remaining = state.diaryEntries
-            .where((e) => e.classroomId != cleanClass)
-            .toList();
+        final remaining = state.diaryEntries.where((e) {
+          final classMatch = cleanClass == null || e.classroomId == cleanClass;
+          final dateMatch = cleanDate == null || e.date == cleanDate;
+          return !(classMatch && dateMatch);
+        }).toList();
         final nextEntries = _mergeById(
           remaining,
           fetched,
