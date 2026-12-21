@@ -52,6 +52,7 @@ class LearnerEntity {
 
   LearnerEntity copyWith({
     String? name,
+    String? admissionNo,
     String? classroomId,
     String? locationId,
     bool clearLocation = false,
@@ -65,7 +66,7 @@ class LearnerEntity {
     return LearnerEntity(
       id: id,
       name: name ?? this.name,
-      admissionNo: admissionNo,
+      admissionNo: admissionNo ?? this.admissionNo,
       classroomId: classroomId ?? this.classroomId,
       locationId: clearLocation ? null : (locationId ?? this.locationId),
       parentName: parentName ?? this.parentName,
