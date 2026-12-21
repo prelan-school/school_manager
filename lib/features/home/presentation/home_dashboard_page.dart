@@ -15,6 +15,7 @@ import '../../../core/widgets/analytics_charts.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart'
     deferred as data_entry_templates;
 import '../../../core/widgets/deferred_route_view.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
 import '../../../features/assessment_books/domain/assessment_entry.dart';
 import '../../../features/auth/data/firebase_auth_repository.dart';
@@ -48,6 +49,8 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
   bool _checklistExpanded = false;
   AdminDashboardTab _adminTab = AdminDashboardTab.overview;
   TeacherDashboardTab _teacherTab = TeacherDashboardTab.workspace;
+  bool _initialLoading = true;
+  bool _pageReloading = false;
 
   String tr(String en) => translate(ref.read(langProvider), en);
 
@@ -60,9 +63,21 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
   }
 
   Future<void> _loadDashboardData({bool forceRefresh = false}) async {
-    await ref
-        .read(schoolEcsProvider.notifier)
-        .ensureDashboardOverviewLoaded(forceRefresh: forceRefresh);
+    if (forceRefresh && mounted) {
+      setState(() => _pageReloading = true);
+    }
+    try {
+      await ref
+          .read(schoolEcsProvider.notifier)
+          .ensureDashboardOverviewLoaded(forceRefresh: forceRefresh);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageReloading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -233,13 +248,18 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
     final width = MediaQuery.sizeOf(context).width;
     // final isWide = width >= 960;
 
+    final showPageOverlay = _initialLoading || _pageReloading;
+
     return ScholaPageContainer(
       children: [
-        if (ecsState.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        // 1. Dashboard Welcome Header
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading dashboard workspace...',
+          subtitle: 'Syncing calendar events, attendance, and class priorities...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 1. Dashboard Welcome Header
         Container(
           padding: EdgeInsets.symmetric(
             horizontal: width >= 640 ? 22 : 16,
@@ -351,6 +371,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                               context,
                               moduleKey: 'home_dashboard_dialogs',
                               loadLibrary: home_dialogs.loadLibrary,
+                              loadingMessage: 'Opening absence logger...',
                               action: (ctx) =>
                                   home_dialogs.showQuickLogAbsenceDialog(
                                     ctx,
@@ -373,6 +394,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                               context,
                               moduleKey: 'data_entry_templates',
                               loadLibrary: data_entry_templates.loadLibrary,
+                              loadingMessage: 'Opening data templates...',
                               action: (ctx) => data_entry_templates
                                   .showDataEntryTemplatesDialog(
                                     context: ctx,
@@ -467,6 +489,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                               context,
                               moduleKey: 'data_entry_templates',
                               loadLibrary: data_entry_templates.loadLibrary,
+                              loadingMessage: 'Opening data templates...',
                               action: (ctx) => data_entry_templates
                                   .showDataEntryTemplatesDialog(
                                     context: ctx,
@@ -485,6 +508,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                               context,
                               moduleKey: 'day_events_dialog',
                               loadLibrary: day_events_dialog.loadLibrary,
+                              loadingMessage: 'Opening event editor...',
                               action: (ctx) =>
                                   day_events_dialog.showDayEventsCrudDialog(
                                     context: ctx,
@@ -670,6 +694,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
             context,
             moduleKey: 'home_dashboard_dialogs',
             loadLibrary: home_dialogs.loadLibrary,
+            loadingMessage: 'Loading upcoming school events...',
             action: (ctx) => home_dialogs.showUpcomingEventsDrawer(
               ctx,
               ref,
@@ -685,6 +710,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
             context,
             moduleKey: 'home_dashboard_dialogs',
             loadLibrary: home_dialogs.loadLibrary,
+            loadingMessage: 'Opening faculty directory...',
             action: (ctx) => home_dialogs.showFacultyDirectoryModal(
               ctx,
               ref,
@@ -732,8 +758,12 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
             child: isAdmin
-                ? KeyedSubtree(
-                    key: ValueKey('admin_${_adminTab.name}'),
+                ? ScholaTabLoadingGate(
+                    key: const ValueKey('admin_tab_gate'),
+                    tabKey: 'admin_${_adminTab.name}',
+                    loadingMessage: _adminTabLoadingMessage(_adminTab),
+                    isDataLoading:
+                        !showPageOverlay && ecsState.hasAnyLoadingScope,
                     child: _buildAdminTabBody(
                       context: context,
                       role: role,
@@ -750,8 +780,12 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                       p: p,
                     ),
                   )
-                : KeyedSubtree(
-                    key: ValueKey('teacher_${_teacherTab.name}'),
+                : ScholaTabLoadingGate(
+                    key: const ValueKey('teacher_tab_gate'),
+                    tabKey: 'teacher_${_teacherTab.name}',
+                    loadingMessage: _teacherTabLoadingMessage(_teacherTab),
+                    isDataLoading:
+                        !showPageOverlay && ecsState.hasAnyLoadingScope,
                     child: _buildTeacherTabBody(
                       context: context,
                       role: role,
@@ -771,8 +805,31 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   ),
           ),
         ],
+            ],
+          ),
+        ),
       ],
     );
+  }
+
+  String _adminTabLoadingMessage(AdminDashboardTab tab) {
+    switch (tab) {
+      case AdminDashboardTab.overview:
+        return 'Loading school overview and calendar...';
+      case AdminDashboardTab.insightsHealth:
+        return 'Loading insights and curriculum health...';
+      case AdminDashboardTab.tools:
+        return 'Loading school workspace tools...';
+    }
+  }
+
+  String _teacherTabLoadingMessage(TeacherDashboardTab tab) {
+    switch (tab) {
+      case TeacherDashboardTab.workspace:
+        return 'Loading today\'s teacher workspace...';
+      case TeacherDashboardTab.healthTools:
+        return 'Loading syllabus health and teaching tools...';
+    }
   }
 
   Widget _buildDashboardTabToolbar({

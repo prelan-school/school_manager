@@ -9,7 +9,7 @@ import '../../../core/i18n/i18n.dart';
 import '../../../core/platform/web_io.dart';
 import '../../../core/utils/print_report.dart';
 import '../../../core/widgets/action_feedback.dart';
-import '../../../core/widgets/blocking_lottie_overlay.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../assessment_books/domain/cbe_assessment_book_system.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/learner.dart';
@@ -33,6 +33,8 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
   String? _customTo;
   String _timelineFilter = 'all';
   String _sectionSegment = 'all';
+  bool _initialLoading = true;
+  bool _pageDataLoading = false;
 
   @override
   void initState() {
@@ -56,37 +58,49 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
     String learnerId, {
     bool forceRefresh = false,
   }) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await Future.wait([
-      notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
-      notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
-    ]);
-    final current = ref.read(schoolEcsProvider);
-    final learner = current.findAnyLearnerById(learnerId);
-    final clsId = learner?.classroomId;
-    await Future.wait([
-      notifier.ensureSchemesLoaded(
-        classroomId: clsId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureAssessmentsLoaded(
-        learnerIds: [learnerId],
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureDiaryLoaded(
-        classroomId: clsId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureAttendanceLoaded(
-        classroomId: clsId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureTimetableLoaded(
-        classroomId: clsId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureAuditLogsLoaded(forceRefresh: forceRefresh),
-    ]);
+    if (!_initialLoading && mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await Future.wait([
+        notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
+        notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
+      ]);
+      final current = ref.read(schoolEcsProvider);
+      final learner = current.findAnyLearnerById(learnerId);
+      final clsId = learner?.classroomId;
+      await Future.wait([
+        notifier.ensureSchemesLoaded(
+          classroomId: clsId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureAssessmentsLoaded(
+          learnerIds: [learnerId],
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureDiaryLoaded(
+          classroomId: clsId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureAttendanceLoaded(
+          classroomId: clsId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureTimetableLoaded(
+          classroomId: clsId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureAuditLogsLoaded(forceRefresh: forceRefresh),
+      ]);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
   Future<void> _pickCustomDateRange(LearnerEntity learner) async {
@@ -156,12 +170,21 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
     );
     final activeWidgets = LearnerLongitudinalSystem.getWidgetsForRole(ecs, role);
 
+    final showPageOverlay =
+        _initialLoading || _pageDataLoading || ecs.hasAnyLoadingScope;
+
     if (report == null) {
-      if (ecs.hasAnyLoadingScope) {
+      if (showPageOverlay) {
         return const ScholaPageContainer(
           children: [
-            SizedBox(height: 64),
-            Center(child: ScholaLottieLoader(size: 58)),
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+              child: ScholaLottiePlaceholder(
+                title: 'Loading learner profile...',
+                subtitle:
+                    'Restoring assessments, diary, and attendance records...',
+              ),
+            ),
           ],
         );
       }
@@ -248,11 +271,15 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
 
     return ScholaPageContainer(
       children: [
-        if (ecs.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaCard(
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading learner profile...',
+          subtitle:
+              'Syncing longitudinal assessments, diary, and attendance...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaCard(
           padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -569,44 +596,74 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
           ),
         ),
         const SizedBox(height: 16),
-        if (visibleWidgets.isEmpty)
-          ScholaEmptyState(
-            icon: Icons.layers_clear_outlined,
-            title: 'No sections match this filter',
-            message: _sectionSegment == 'all'
-                ? 'All profile sections are currently hidden for ${role.label}.'
-                : 'This profile section is empty or hidden for ${role.label}.',
-            action: _sectionSegment != 'all'
-                ? OutlinedButton.icon(
-                    onPressed: () => setState(() => _sectionSegment = 'all'),
-                    icon: const Icon(Icons.filter_alt_off_outlined, size: 15),
-                    label: const Text('Show All Sections'),
-                  )
-                : null,
-          )
-        else
-          ...visibleWidgets.map(
-            (w) => buildLearnerProfileSectionWidget(
-              context,
-              ref,
-              w.id,
-              ecs,
-              report,
-              role,
-              scope,
-              teacherId,
-              learnerFields,
-              p,
-              timelineFilter: _timelineFilter,
-              onTimelineFilterChanged: (cat) =>
-                  setState(() => _timelineFilter = cat),
-              isBusy: isBusy,
-              onRunLocked: runLockedAction,
-              tr: tr,
-            ),
+        ScholaTabLoadingGate(
+          tabKey: 'learner_seg_$_sectionSegment',
+          loadingMessage: _profileSegmentLoadingMessage(_sectionSegment),
+          isDataLoading: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (visibleWidgets.isEmpty)
+                ScholaEmptyState(
+                  icon: Icons.layers_clear_outlined,
+                  title: 'No sections match this filter',
+                  message: _sectionSegment == 'all'
+                      ? 'All profile sections are currently hidden for ${role.label}.'
+                      : 'This profile section is empty or hidden for ${role.label}.',
+                  action: _sectionSegment != 'all'
+                      ? OutlinedButton.icon(
+                          onPressed: () =>
+                              setState(() => _sectionSegment = 'all'),
+                          icon: const Icon(Icons.filter_alt_off_outlined, size: 15),
+                          label: const Text('Show All Sections'),
+                        )
+                      : null,
+                )
+              else
+                ...visibleWidgets.map(
+                  (w) => buildLearnerProfileSectionWidget(
+                    context,
+                    ref,
+                    w.id,
+                    ecs,
+                    report,
+                    role,
+                    scope,
+                    teacherId,
+                    learnerFields,
+                    p,
+                    timelineFilter: _timelineFilter,
+                    onTimelineFilterChanged: (cat) =>
+                        setState(() => _timelineFilter = cat),
+                    isBusy: isBusy,
+                    onRunLocked: runLockedAction,
+                    tr: tr,
+                  ),
+                ),
+            ],
           ),
+        ),
+            ],
+          ),
+        ),
       ],
     );
   }
 
+  String _profileSegmentLoadingMessage(String segment) {
+    switch (segment) {
+      case 'overview':
+        return 'Loading learner overview and timetable...';
+      case 'assessments':
+        return 'Loading academic mastery charts...';
+      case 'diary':
+        return 'Loading school diary and reading log...';
+      case 'attendance':
+        return 'Loading attendance history...';
+      case 'timeline':
+        return 'Loading longitudinal timeline and audit...';
+      default:
+        return 'Loading all learner profile sections...';
+    }
+  }
 }

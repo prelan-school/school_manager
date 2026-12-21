@@ -8,6 +8,7 @@ import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../auth/data/firebase_auth_repository.dart';
@@ -157,46 +158,58 @@ Future<void> showDiaryEntryDialog({
   await showDialog<void>(
     context: context,
     builder: (dialogCtx) {
-      return StatefulBuilder(
-        builder: (ctx, setState) {
-          final currentLearner = selectableLearners
-              .where((l) => l.id == selectedLearnerId)
-              .firstOrNull;
-          final currentCls = currentLearner == null
-              ? null
-              : state.classrooms
-                    .where((c) => c.id == currentLearner.classroomId)
-                    .firstOrNull;
-          List<SchemeStrandEntity> resolveStrandsFor(
-            String? subjectId,
-            ClassroomEntity? cls,
-          ) {
-            final bySubject = yearStrands
-                .where((s) => subjectId == null || s.subjectId == subjectId)
-                .toList();
-            if (cls == null) return bySubject;
-            final scoped = bySubject
-                .where(
-                  (s) => s.appliesToClassroom(
-                    cls,
-                    allClassrooms: state.classrooms,
-                  ),
-                )
-                .toList();
-            return scoped.isNotEmpty ? scoped : bySubject;
-          }
-
-          final matchingStrands = resolveStrandsFor(
-            selectedSubjectId,
-            currentCls,
-          );
-          final matchingSubstrands = yearSubstrands
-              .where(
-                (sub) =>
-                    selectedStrandId != null &&
-                    sub.strandId == selectedStrandId,
-              )
+      return Consumer(
+        builder: (consumerCtx, dialogRef, _) {
+          final liveState = dialogRef.watch(schoolEcsProvider);
+          final liveYearStrands = liveState.strands
+              .where(scope.canViewSchemeStrand)
               .toList();
+          final liveYearSubstrands = liveState.substrands
+              .where(scope.canViewSchemeSubstrand)
+              .toList();
+          final isSchemesLoading = liveState.isScopeLoading('schemes:ALL');
+          final needsSchemesFetch = liveState.isLiveSynced &&
+              !liveState.isScopeLoaded('schemes:ALL');
+          return StatefulBuilder(
+            builder: (ctx, setState) {
+              final currentLearner = selectableLearners
+                  .where((l) => l.id == selectedLearnerId)
+                  .firstOrNull;
+              final currentCls = currentLearner == null
+                  ? null
+                  : liveState.classrooms
+                        .where((c) => c.id == currentLearner.classroomId)
+                        .firstOrNull;
+              List<SchemeStrandEntity> resolveStrandsFor(
+                String? subjectId,
+                ClassroomEntity? cls,
+              ) {
+                final bySubject = liveYearStrands
+                    .where((s) => subjectId == null || s.subjectId == subjectId)
+                    .toList();
+                if (cls == null) return bySubject;
+                final scoped = bySubject
+                    .where(
+                      (s) => s.appliesToClassroom(
+                        cls,
+                        allClassrooms: liveState.classrooms,
+                      ),
+                    )
+                    .toList();
+                return scoped.isNotEmpty ? scoped : bySubject;
+              }
+
+              final matchingStrands = resolveStrandsFor(
+                selectedSubjectId,
+                currentCls,
+              );
+              final matchingSubstrands = liveYearSubstrands
+                  .where(
+                    (sub) =>
+                        selectedStrandId != null &&
+                        sub.strandId == selectedStrandId,
+                  )
+                  .toList();
 
           return AlertDialog(
             title: const Text('Log CBE Daily Diary Entry'),
@@ -284,61 +297,67 @@ Future<void> showDiaryEntryDialog({
                       },
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(('dd_49', selectedLearnerId)),
-                      initialValue: selectedLearnerId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Learner',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      items: selectableLearners
-                          .map(
-                            (l) => DropdownMenuItem(
-                              value: l.id,
-                              child: Text(
-                                '${l.name} (${l.admissionNo})',
-                                overflow: TextOverflow.ellipsis,
+                    ScholaLottieDropdownField(
+                      isLoading: liveState.isScopeLoading('learners:ALL'),
+                      loadingMessage: 'Loading learners...',
+                      labelText: 'Learner',
+                      isDense: true,
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey(('dd_49', selectedLearnerId)),
+                        initialValue: selectedLearnerId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Learner',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: selectableLearners
+                            .map(
+                              (l) => DropdownMenuItem(
+                                value: l.id,
+                                child: Text(
+                                  '${l.name} (${l.admissionNo})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) {
-                          setState(() {
-                            selectedLearnerId = v;
-                            final nextLearner = selectableLearners
-                                .where((l) => l.id == v)
-                                .firstOrNull;
-                            final nextCls = nextLearner == null
-                                ? null
-                                : state.classrooms
-                                      .where(
-                                        (c) => c.id == nextLearner.classroomId,
-                                      )
-                                      .firstOrNull;
-                            final nextStrands = resolveStrandsFor(
-                              selectedSubjectId,
-                              nextCls,
-                            );
-                            if (!nextStrands.any(
-                              (s) => s.id == selectedStrandId,
-                            )) {
-                              selectedStrandId = nextStrands.firstOrNull?.id;
-                              selectedSubstrandId = selectedStrandId == null
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() {
+                              selectedLearnerId = v;
+                              final nextLearner = selectableLearners
+                                  .where((l) => l.id == v)
+                                  .firstOrNull;
+                              final nextCls = nextLearner == null
                                   ? null
-                                  : yearSubstrands
+                                  : liveState.classrooms
                                         .where(
-                                          (sb) =>
-                                              sb.strandId == selectedStrandId,
+                                          (c) => c.id == nextLearner.classroomId,
                                         )
-                                        .firstOrNull
-                                        ?.id;
-                            }
-                          });
-                        }
-                      },
+                                        .firstOrNull;
+                              final nextStrands = resolveStrandsFor(
+                                selectedSubjectId,
+                                nextCls,
+                              );
+                              if (!nextStrands.any(
+                                (s) => s.id == selectedStrandId,
+                              )) {
+                                selectedStrandId = nextStrands.firstOrNull?.id;
+                                selectedSubstrandId = selectedStrandId == null
+                                    ? null
+                                    : liveYearSubstrands
+                                          .where(
+                                            (sb) =>
+                                                sb.strandId == selectedStrandId,
+                                          )
+                                          .firstOrNull
+                                          ?.id;
+                              }
+                            });
+                          }
+                        },
+                      ),
                     ),
                     const SizedBox(height: 12),
                     Row(
@@ -355,88 +374,34 @@ Future<void> showDiaryEntryDialog({
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: DropdownButtonFormField<String?>(
-                            key: ValueKey((
-                              'dd_subj_single',
-                              selectedSubjectId,
-                            )),
-                            initialValue: selectedSubjectId,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Learning Area',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                            items: [
-                              const DropdownMenuItem<String?>(
-                                value: null,
-                                child: Text('General'),
-                              ),
-                              ...selectableSubjects.map(
-                                (s) => DropdownMenuItem<String?>(
-                                  value: s.id,
-                                  child: Text(
-                                    s.name,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                            ],
-                            onChanged: (v) {
-                              setState(() {
-                                selectedSubjectId = v;
-                                final firstStr = resolveStrandsFor(
-                                  v,
-                                  currentCls,
-                                ).firstOrNull;
-                                selectedStrandId = firstStr?.id;
-                                selectedSubstrandId = selectedStrandId == null
-                                    ? null
-                                    : yearSubstrands
-                                          .where(
-                                            (sb) =>
-                                                sb.strandId == selectedStrandId,
-                                          )
-                                          .firstOrNull
-                                          ?.id;
-                              });
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (matchingStrands.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
+                          child: ScholaLottieDropdownField(
+                            isLoading: liveState.hasAnyLoadingScope &&
+                                selectableSubjects.isEmpty,
+                            loadingMessage: 'Loading subjects...',
+                            labelText: 'Learning Area',
+                            isDense: true,
                             child: DropdownButtonFormField<String?>(
                               key: ValueKey((
-                                'dd_str_single',
-                                selectedStrandId,
+                                'dd_subj_single',
+                                selectedSubjectId,
                               )),
-                              initialValue:
-                                  matchingStrands.any(
-                                    (s) => s.id == selectedStrandId,
-                                  )
-                                  ? selectedStrandId
-                                  : null,
+                              initialValue: selectedSubjectId,
                               isExpanded: true,
                               decoration: const InputDecoration(
-                                labelText: 'CBE Strand',
+                                labelText: 'Learning Area',
                                 border: OutlineInputBorder(),
                                 isDense: true,
                               ),
                               items: [
                                 const DropdownMenuItem<String?>(
                                   value: null,
-                                  child: Text('None'),
+                                  child: Text('General'),
                                 ),
-                                ...matchingStrands.map(
+                                ...selectableSubjects.map(
                                   (s) => DropdownMenuItem<String?>(
                                     value: s.id,
                                     child: Text(
-                                      '${s.code}: ${s.title}',
+                                      s.name,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
@@ -444,53 +409,138 @@ Future<void> showDiaryEntryDialog({
                               ],
                               onChanged: (v) {
                                 setState(() {
-                                  selectedStrandId = v;
-                                  selectedSubstrandId = v == null
+                                  selectedSubjectId = v;
+                                  final firstStr = resolveStrandsFor(
+                                    v,
+                                    currentCls,
+                                  ).firstOrNull;
+                                  selectedStrandId = firstStr?.id;
+                                  selectedSubstrandId = selectedStrandId == null
                                       ? null
-                                      : yearSubstrands
-                                            .where((sb) => sb.strandId == v)
+                                      : liveYearSubstrands
+                                            .where(
+                                              (sb) =>
+                                                  sb.strandId == selectedStrandId,
+                                            )
                                             .firstOrNull
                                             ?.id;
                                 });
                               },
                             ),
                           ),
-                          const SizedBox(width: 10),
+                        ),
+                      ],
+                    ),
+                    if (matchingStrands.isNotEmpty ||
+                        isSchemesLoading ||
+                        needsSchemesFetch) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
                           Expanded(
-                            child: DropdownButtonFormField<String?>(
-                              key: ValueKey((
-                                'dd_sub_single',
-                                selectedSubstrandId,
-                              )),
-                              initialValue:
-                                  matchingSubstrands.any(
-                                    (s) => s.id == selectedSubstrandId,
-                                  )
-                                  ? selectedSubstrandId
-                                  : null,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Sub-strand',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              items: [
-                                const DropdownMenuItem<String?>(
-                                  value: null,
-                                  child: Text('None'),
+                            child: ScholaLottieDropdownField(
+                              isLoading: isSchemesLoading,
+                              needsFetch:
+                                  needsSchemesFetch && matchingStrands.isEmpty,
+                              onBeforeOpenFetch: () => dialogRef
+                                  .read(schoolEcsProvider.notifier)
+                                  .ensureSchemesLoaded(),
+                              loadingMessage: 'Loading strands...',
+                              labelText: 'CBE Strand',
+                              isDense: true,
+                              child: DropdownButtonFormField<String?>(
+                                key: ValueKey((
+                                  'dd_str_single',
+                                  selectedStrandId,
+                                )),
+                                initialValue:
+                                    matchingStrands.any(
+                                      (s) => s.id == selectedStrandId,
+                                    )
+                                    ? selectedStrandId
+                                    : null,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'CBE Strand',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
                                 ),
-                                ...matchingSubstrands.map(
-                                  (sb) => DropdownMenuItem<String?>(
-                                    value: sb.id,
-                                    child: Text(
-                                      '${sb.code}: ${sb.title}',
-                                      overflow: TextOverflow.ellipsis,
+                                items: [
+                                  const DropdownMenuItem<String?>(
+                                    value: null,
+                                    child: Text('None'),
+                                  ),
+                                  ...matchingStrands.map(
+                                    (s) => DropdownMenuItem<String?>(
+                                      value: s.id,
+                                      child: Text(
+                                        '${s.code}: ${s.title}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                   ),
+                                ],
+                                onChanged: (v) {
+                                  setState(() {
+                                    selectedStrandId = v;
+                                    selectedSubstrandId = v == null
+                                        ? null
+                                        : liveYearSubstrands
+                                              .where((sb) => sb.strandId == v)
+                                              .firstOrNull
+                                              ?.id;
+                                  });
+                                },
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ScholaLottieDropdownField(
+                              isLoading: isSchemesLoading,
+                              needsFetch: needsSchemesFetch &&
+                                  matchingSubstrands.isEmpty,
+                              onBeforeOpenFetch: () => dialogRef
+                                  .read(schoolEcsProvider.notifier)
+                                  .ensureSchemesLoaded(),
+                              loadingMessage: 'Loading sub-strands...',
+                              labelText: 'Sub-strand',
+                              isDense: true,
+                              child: DropdownButtonFormField<String?>(
+                                key: ValueKey((
+                                  'dd_sub_single',
+                                  selectedSubstrandId,
+                                )),
+                                initialValue:
+                                    matchingSubstrands.any(
+                                      (s) => s.id == selectedSubstrandId,
+                                    )
+                                    ? selectedSubstrandId
+                                    : null,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Sub-strand',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
                                 ),
-                              ],
-                              onChanged: (v) =>
-                                  setState(() => selectedSubstrandId = v),
+                                items: [
+                                  const DropdownMenuItem<String?>(
+                                    value: null,
+                                    child: Text('None'),
+                                  ),
+                                  ...matchingSubstrands.map(
+                                    (sb) => DropdownMenuItem<String?>(
+                                      value: sb.id,
+                                      child: Text(
+                                        '${sb.code}: ${sb.title}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (v) =>
+                                    setState(() => selectedSubstrandId = v),
+                              ),
                             ),
                           ),
                         ],
@@ -690,6 +740,8 @@ Future<void> showDiaryEntryDialog({
                 ),
               ),
             ],
+          );
+            },
           );
         },
       );
@@ -1077,43 +1129,56 @@ Future<void> showBroadcastDiaryDialog({
   await showDialog<void>(
     context: context,
     builder: (dialogCtx) {
-      return StatefulBuilder(
-        builder: (ctx, setState) {
-          final targetCount = state.activeLearners
-              .where((l) => l.classroomId == selectedClassroomId)
-              .length;
-          final targetCls = state.classrooms
-              .where((c) => c.id == selectedClassroomId)
-              .firstOrNull;
-          List<SchemeStrandEntity> resolveBroadcastStrandsFor(
-            String? subjectId,
-            ClassroomEntity? cls,
-          ) {
-            final bySubject = yearStrands
-                .where((s) => subjectId == null || s.subjectId == subjectId)
-                .toList();
-            if (cls == null) return bySubject;
-            final scoped = bySubject
-                .where(
-                  (s) => s.appliesToClassroom(
-                    cls,
-                    allClassrooms: state.classrooms,
-                  ),
-                )
-                .toList();
-            return scoped.isNotEmpty ? scoped : bySubject;
-          }
-
-          final matchingStrands = resolveBroadcastStrandsFor(
-            selectedSubjectId,
-            targetCls,
-          );
-          final matchingSubstrands = yearSubstrands
-              .where(
-                (sb) =>
-                    selectedStrandId != null && sb.strandId == selectedStrandId,
-              )
+      return Consumer(
+        builder: (consumerCtx, dialogRef, _) {
+          final liveState = dialogRef.watch(schoolEcsProvider);
+          final liveYearStrands = liveState.strands
+              .where(scope.canViewSchemeStrand)
               .toList();
+          final liveYearSubstrands = liveState.substrands
+              .where(scope.canViewSchemeSubstrand)
+              .toList();
+          final isSchemesLoading = liveState.isScopeLoading('schemes:ALL');
+          final needsSchemesFetch = liveState.isLiveSynced &&
+              !liveState.isScopeLoaded('schemes:ALL');
+          return StatefulBuilder(
+            builder: (ctx, setState) {
+              final targetCount = liveState.activeLearners
+                  .where((l) => l.classroomId == selectedClassroomId)
+                  .length;
+              final targetCls = liveState.classrooms
+                  .where((c) => c.id == selectedClassroomId)
+                  .firstOrNull;
+              List<SchemeStrandEntity> resolveBroadcastStrandsFor(
+                String? subjectId,
+                ClassroomEntity? cls,
+              ) {
+                final bySubject = liveYearStrands
+                    .where((s) => subjectId == null || s.subjectId == subjectId)
+                    .toList();
+                if (cls == null) return bySubject;
+                final scoped = bySubject
+                    .where(
+                      (s) => s.appliesToClassroom(
+                        cls,
+                        allClassrooms: liveState.classrooms,
+                      ),
+                    )
+                    .toList();
+                return scoped.isNotEmpty ? scoped : bySubject;
+              }
+
+              final matchingStrands = resolveBroadcastStrandsFor(
+                selectedSubjectId,
+                targetCls,
+              );
+              final matchingSubstrands = liveYearSubstrands
+                  .where(
+                    (sb) =>
+                        selectedStrandId != null &&
+                        sb.strandId == selectedStrandId,
+                  )
+                  .toList();
 
           return AlertDialog(
             title: const Text('Broadcast CBE Diary to Entire Class'),
@@ -1201,54 +1266,61 @@ Future<void> showBroadcastDiaryDialog({
                       },
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(('dd_51', selectedClassroomId)),
-                      initialValue: selectedClassroomId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Target Classroom',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      items: selectableClassrooms
-                          .map(
-                            (c) => DropdownMenuItem(
-                              value: c.id,
-                              child: Text(
-                                c.name,
-                                overflow: TextOverflow.ellipsis,
+                    ScholaLottieDropdownField(
+                      isLoading: liveState.hasAnyLoadingScope &&
+                          selectableClassrooms.isEmpty,
+                      loadingMessage: 'Loading classrooms...',
+                      labelText: 'Target Classroom',
+                      isDense: true,
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey(('dd_51', selectedClassroomId)),
+                        initialValue: selectedClassroomId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Target Classroom',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: selectableClassrooms
+                            .map(
+                              (c) => DropdownMenuItem(
+                                value: c.id,
+                                child: Text(
+                                  c.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) {
-                          setState(() {
-                            selectedClassroomId = v;
-                            final nextCls = state.classrooms
-                                .where((c) => c.id == v)
-                                .firstOrNull;
-                            final nextStrands = resolveBroadcastStrandsFor(
-                              selectedSubjectId,
-                              nextCls,
-                            );
-                            if (!nextStrands.any(
-                              (s) => s.id == selectedStrandId,
-                            )) {
-                              selectedStrandId = nextStrands.firstOrNull?.id;
-                              selectedSubstrandId = selectedStrandId == null
-                                  ? null
-                                  : yearSubstrands
-                                        .where(
-                                          (sb) =>
-                                              sb.strandId == selectedStrandId,
-                                        )
-                                        .firstOrNull
-                                        ?.id;
-                            }
-                          });
-                        }
-                      },
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() {
+                              selectedClassroomId = v;
+                              final nextCls = liveState.classrooms
+                                  .where((c) => c.id == v)
+                                  .firstOrNull;
+                              final nextStrands = resolveBroadcastStrandsFor(
+                                selectedSubjectId,
+                                nextCls,
+                              );
+                              if (!nextStrands.any(
+                                (s) => s.id == selectedStrandId,
+                              )) {
+                                selectedStrandId = nextStrands.firstOrNull?.id;
+                                selectedSubstrandId = selectedStrandId == null
+                                    ? null
+                                    : liveYearSubstrands
+                                          .where(
+                                            (sb) =>
+                                                sb.strandId == selectedStrandId,
+                                          )
+                                          .firstOrNull
+                                          ?.id;
+                              }
+                            });
+                          }
+                        },
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -1273,82 +1345,31 @@ Future<void> showBroadcastDiaryDialog({
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: DropdownButtonFormField<String?>(
-                            key: ValueKey(('dd_subj_bc', selectedSubjectId)),
-                            initialValue: selectedSubjectId,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Learning Area',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                            items: [
-                              const DropdownMenuItem<String?>(
-                                value: null,
-                                child: Text('General'),
-                              ),
-                              ...selectableSubjects.map(
-                                (s) => DropdownMenuItem<String?>(
-                                  value: s.id,
-                                  child: Text(
-                                    s.name,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                            ],
-                            onChanged: (v) {
-                              setState(() {
-                                selectedSubjectId = v;
-                                final firstStr = resolveBroadcastStrandsFor(
-                                  v,
-                                  targetCls,
-                                ).firstOrNull;
-                                selectedStrandId = firstStr?.id;
-                                selectedSubstrandId = selectedStrandId == null
-                                    ? null
-                                    : yearSubstrands
-                                          .where(
-                                            (sb) =>
-                                                sb.strandId == selectedStrandId,
-                                          )
-                                          .firstOrNull
-                                          ?.id;
-                              });
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (matchingStrands.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
+                          child: ScholaLottieDropdownField(
+                            isLoading: liveState.hasAnyLoadingScope &&
+                                selectableSubjects.isEmpty,
+                            loadingMessage: 'Loading subjects...',
+                            labelText: 'Learning Area',
+                            isDense: true,
                             child: DropdownButtonFormField<String?>(
-                              key: ValueKey(('dd_str_bc', selectedStrandId)),
-                              initialValue:
-                                  matchingStrands.any(
-                                    (s) => s.id == selectedStrandId,
-                                  )
-                                  ? selectedStrandId
-                                  : null,
+                              key: ValueKey(('dd_subj_bc', selectedSubjectId)),
+                              initialValue: selectedSubjectId,
                               isExpanded: true,
                               decoration: const InputDecoration(
-                                labelText: 'CBE Strand',
+                                labelText: 'Learning Area',
                                 border: OutlineInputBorder(),
                                 isDense: true,
                               ),
                               items: [
                                 const DropdownMenuItem<String?>(
                                   value: null,
-                                  child: Text('None'),
+                                  child: Text('General'),
                                 ),
-                                ...matchingStrands.map(
+                                ...selectableSubjects.map(
                                   (s) => DropdownMenuItem<String?>(
                                     value: s.id,
                                     child: Text(
-                                      '${s.code}: ${s.title}',
+                                      s.name,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
@@ -1356,50 +1377,132 @@ Future<void> showBroadcastDiaryDialog({
                               ],
                               onChanged: (v) {
                                 setState(() {
-                                  selectedStrandId = v;
-                                  selectedSubstrandId = v == null
+                                  selectedSubjectId = v;
+                                  final firstStr = resolveBroadcastStrandsFor(
+                                    v,
+                                    targetCls,
+                                  ).firstOrNull;
+                                  selectedStrandId = firstStr?.id;
+                                  selectedSubstrandId = selectedStrandId == null
                                       ? null
-                                      : yearSubstrands
-                                            .where((sb) => sb.strandId == v)
+                                      : liveYearSubstrands
+                                            .where(
+                                              (sb) =>
+                                                  sb.strandId == selectedStrandId,
+                                            )
                                             .firstOrNull
                                             ?.id;
                                 });
                               },
                             ),
                           ),
-                          const SizedBox(width: 10),
+                        ),
+                      ],
+                    ),
+                    if (matchingStrands.isNotEmpty ||
+                        isSchemesLoading ||
+                        needsSchemesFetch) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
                           Expanded(
-                            child: DropdownButtonFormField<String?>(
-                              key: ValueKey(('dd_sub_bc', selectedSubstrandId)),
-                              initialValue:
-                                  matchingSubstrands.any(
-                                    (s) => s.id == selectedSubstrandId,
-                                  )
-                                  ? selectedSubstrandId
-                                  : null,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Sub-strand',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              items: [
-                                const DropdownMenuItem<String?>(
-                                  value: null,
-                                  child: Text('None'),
+                            child: ScholaLottieDropdownField(
+                              isLoading: isSchemesLoading,
+                              needsFetch:
+                                  needsSchemesFetch && matchingStrands.isEmpty,
+                              onBeforeOpenFetch: () => dialogRef
+                                  .read(schoolEcsProvider.notifier)
+                                  .ensureSchemesLoaded(),
+                              loadingMessage: 'Loading strands...',
+                              labelText: 'CBE Strand',
+                              isDense: true,
+                              child: DropdownButtonFormField<String?>(
+                                key: ValueKey(('dd_str_bc', selectedStrandId)),
+                                initialValue:
+                                    matchingStrands.any(
+                                      (s) => s.id == selectedStrandId,
+                                    )
+                                    ? selectedStrandId
+                                    : null,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'CBE Strand',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
                                 ),
-                                ...matchingSubstrands.map(
-                                  (sb) => DropdownMenuItem<String?>(
-                                    value: sb.id,
-                                    child: Text(
-                                      '${sb.code}: ${sb.title}',
-                                      overflow: TextOverflow.ellipsis,
+                                items: [
+                                  const DropdownMenuItem<String?>(
+                                    value: null,
+                                    child: Text('None'),
+                                  ),
+                                  ...matchingStrands.map(
+                                    (s) => DropdownMenuItem<String?>(
+                                      value: s.id,
+                                      child: Text(
+                                        '${s.code}: ${s.title}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                   ),
+                                ],
+                                onChanged: (v) {
+                                  setState(() {
+                                    selectedStrandId = v;
+                                    selectedSubstrandId = v == null
+                                        ? null
+                                        : liveYearSubstrands
+                                              .where((sb) => sb.strandId == v)
+                                              .firstOrNull
+                                              ?.id;
+                                  });
+                                },
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ScholaLottieDropdownField(
+                              isLoading: isSchemesLoading,
+                              needsFetch: needsSchemesFetch &&
+                                  matchingSubstrands.isEmpty,
+                              onBeforeOpenFetch: () => dialogRef
+                                  .read(schoolEcsProvider.notifier)
+                                  .ensureSchemesLoaded(),
+                              loadingMessage: 'Loading sub-strands...',
+                              labelText: 'Sub-strand',
+                              isDense: true,
+                              child: DropdownButtonFormField<String?>(
+                                key: ValueKey(('dd_sub_bc', selectedSubstrandId)),
+                                initialValue:
+                                    matchingSubstrands.any(
+                                      (s) => s.id == selectedSubstrandId,
+                                    )
+                                    ? selectedSubstrandId
+                                    : null,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Sub-strand',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
                                 ),
-                              ],
-                              onChanged: (v) =>
-                                  setState(() => selectedSubstrandId = v),
+                                items: [
+                                  const DropdownMenuItem<String?>(
+                                    value: null,
+                                    child: Text('None'),
+                                  ),
+                                  ...matchingSubstrands.map(
+                                    (sb) => DropdownMenuItem<String?>(
+                                      value: sb.id,
+                                      child: Text(
+                                        '${sb.code}: ${sb.title}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (v) =>
+                                    setState(() => selectedSubstrandId = v),
+                              ),
                             ),
                           ),
                         ],
@@ -1589,6 +1692,8 @@ Future<void> showBroadcastDiaryDialog({
                 ),
               ),
             ],
+          );
+            },
           );
         },
       );

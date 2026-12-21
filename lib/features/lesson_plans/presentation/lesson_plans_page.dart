@@ -10,6 +10,7 @@ import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/analytics_charts.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../school_diary/presentation/diary_dialogs.dart';
@@ -27,6 +28,8 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
   String _filterMode = 'all'; // 'all' | 'planned' | 'in_progress' | 'taught'
   String _classroomFilter = 'ALL';
   String _subjectFilter = 'ALL';
+  bool _initialLoading = true;
+  bool _pageDataLoading = false;
 
   @override
   void initState() {
@@ -40,20 +43,32 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     String? classroomId,
     bool forceRefresh = false,
   }) async {
-    final cleanClass =
-        (classroomId == null || classroomId == 'ALL') ? null : classroomId;
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await Future.wait([
-      notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
-      notifier.ensureLessonPlansLoaded(
-        classroomId: cleanClass,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureSchemesLoaded(
-        classroomId: cleanClass,
-        forceRefresh: forceRefresh,
-      ),
-    ]);
+    if (!_initialLoading && mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final cleanClass =
+          (classroomId == null || classroomId == 'ALL') ? null : classroomId;
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await Future.wait([
+        notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
+        notifier.ensureLessonPlansLoaded(
+          classroomId: cleanClass,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureSchemesLoaded(
+          classroomId: cleanClass,
+          forceRefresh: forceRefresh,
+        ),
+      ]);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
   SchoolEcsState _scopedEcsFor(SchoolEcsState rawEcs, TeacherScope scope) {
@@ -431,13 +446,20 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final taughtCount =
         yearPlans.where((lp) => lp.status == LessonStatus.taught).length;
 
+    final showPageOverlay =
+        _initialLoading || _pageDataLoading || ecs.hasAnyLoadingScope;
+
     return ScholaPageContainer(
       children: [
-        if (ecs.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaSectionHeader(
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading lesson plans...',
+          subtitle:
+              'Syncing registered lessons, scheme targets, and delivery stats...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
           title: 'Lesson Plans (${ecs.activeAcademicYear})',
           subtitle: role == PortalRole.teacher
               ? 'Prepare curriculum lessons for ${ecs.activeAcademicYear} in your assigned learning areas, inherit scheme targets, and track syllabus delivery.'
@@ -577,71 +599,99 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
               ),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 220),
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey(('dd_36', effectiveClassFilter)),
-                  initialValue: effectiveClassFilter,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Classroom Filter'),
-                  items: [
-                    DropdownMenuItem(
-                      value: 'ALL',
-                      child: Text(
-                        role == PortalRole.teacher
-                            ? 'My Classes'
-                            : 'All Classrooms',
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                child: ScholaLottieDropdownField(
+                  isLoading:
+                      ecs.hasAnyLoadingScope && visibleClassrooms.isEmpty,
+                  labelText: 'Classroom Filter',
+                  loadingMessage: 'Loading classrooms...',
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey(('dd_36', effectiveClassFilter)),
+                    initialValue: effectiveClassFilter,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Classroom Filter',
                     ),
-                    ...visibleClassrooms.map(
-                      (c) => DropdownMenuItem(
-                        value: c.id,
-                        child: Text(c.name, overflow: TextOverflow.ellipsis),
+                    items: [
+                      DropdownMenuItem(
+                        value: 'ALL',
+                        child: Text(
+                          role == PortalRole.teacher
+                              ? 'My Classes'
+                              : 'All Classrooms',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() {
-                        _classroomFilter = v;
-                      });
-                      _loadLessonPlansData(classroomId: v);
-                    }
-                  },
+                      ...visibleClassrooms.map(
+                        (c) => DropdownMenuItem(
+                          value: c.id,
+                          child: Text(c.name, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) {
+                        setState(() {
+                          _classroomFilter = v;
+                        });
+                        _loadLessonPlansData(classroomId: v);
+                      }
+                    },
+                  ),
                 ),
               ),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 240),
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey(('dd_sub_flt', effectiveSubjectFilter)),
-                  initialValue: effectiveSubjectFilter,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Learning Area Filter'),
-                  items: [
-                    const DropdownMenuItem(
-                      value: 'ALL',
-                      child: Text('All Learning Areas', overflow: TextOverflow.ellipsis),
+                child: ScholaLottieDropdownField(
+                  isLoading: ecs.hasAnyLoadingScope && visibleSubjects.isEmpty,
+                  labelText: 'Learning Area Filter',
+                  loadingMessage: 'Loading learning areas...',
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey(('dd_sub_flt', effectiveSubjectFilter)),
+                    initialValue: effectiveSubjectFilter,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Learning Area Filter',
                     ),
-                    ...visibleSubjects.map(
-                      (s) => DropdownMenuItem(
-                        value: s.id,
-                        child: Text('${s.code} · ${s.name}', overflow: TextOverflow.ellipsis),
+                    items: [
+                      const DropdownMenuItem(
+                        value: 'ALL',
+                        child: Text(
+                          'All Learning Areas',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() {
-                        _subjectFilter = v;
-                      });
-                    }
-                  },
+                      ...visibleSubjects.map(
+                        (s) => DropdownMenuItem(
+                          value: s.id,
+                          child: Text(
+                            '${s.code} · ${s.name}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) {
+                        setState(() {
+                          _subjectFilter = v;
+                        });
+                      }
+                    },
+                  ),
                 ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        if (filtered.isEmpty)
+        ScholaTabLoadingGate(
+          tabKey: 'lp_$_filterMode',
+          loadingMessage: _lessonTabLoadingMessage(_filterMode),
+          isDataLoading: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (filtered.isEmpty)
           ScholaEmptyState(
             icon: Icons.menu_book_outlined,
             title: 'No matching lesson plans',
@@ -685,8 +735,27 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           ...filtered.map(
             (lp) => _buildLessonCard(p, ecs, lp, role, defaultTeacherId, scope),
           ),
+            ],
+          ),
+        ),
+            ],
+          ),
+        ),
       ],
     );
+  }
+
+  String _lessonTabLoadingMessage(String filterMode) {
+    switch (filterMode) {
+      case 'planned':
+        return 'Loading planned lesson schedule...';
+      case 'in_progress':
+        return 'Loading in-progress lessons...';
+      case 'taught':
+        return 'Loading taught lesson records...';
+      default:
+        return 'Loading all lesson plans...';
+    }
   }
 
   Widget _buildLessonCard(

@@ -4,6 +4,7 @@ import '../../../app/app_theme.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/teacher_scope.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import 'widgets/timetable_dialogs.dart';
 import 'widgets/timetable_matrix_views.dart';
@@ -24,6 +25,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
   String? _selectedTeacherId;
   String _matrixSubjectFilter = 'ALL';
   bool _matrixShowAllClasses = false;
+  bool _initialLoading = true;
+  bool _pageDataLoading = false;
 
   @override
   void initState() {
@@ -36,15 +39,28 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
   Future<void> _loadTimetableData({
     String? classroomId,
     bool forceRefresh = false,
+    bool isTabFetch = false,
   }) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await Future.wait([
-      notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
-      notifier.ensureTimetableLoaded(
-        classroomId: classroomId,
-        forceRefresh: forceRefresh,
-      ),
-    ]);
+    if (!isTabFetch && !_initialLoading && mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await Future.wait([
+        notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
+        notifier.ensureTimetableLoaded(
+          classroomId: classroomId,
+          forceRefresh: forceRefresh,
+        ),
+      ]);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -94,13 +110,18 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
       ),
     ];
 
+    final showPageOverlay = _initialLoading || _pageDataLoading;
+
     return ScholaPageContainer(
       children: [
-        if (ecs.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaSectionHeader(
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading school timetable...',
+          subtitle: 'Syncing active schedule days, rooms, and period slots...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
           title: isTeacher
               ? 'My Teaching Timetable'
               : 'Weekly Timetable & Day Mapping',
@@ -156,7 +177,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                         setState(() => _viewMode = v);
                         if (v == _TimetableViewMode.allClassesMatrix ||
                             v == _TimetableViewMode.teacherMatrix) {
-                          _loadTimetableData();
+                          _loadTimetableData(isTabFetch: true);
                         }
                       },
                       options: viewOptions,
@@ -164,32 +185,38 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                     if (effectiveViewMode == _TimetableViewMode.classView)
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 230),
-                        child: DropdownButtonFormField<String>(
-                          key: ValueKey(('dd_64', _classroomId)),
-                          initialValue: _classroomId,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Active Classroom',
-                          ),
-                          items: ecs.classrooms
-                              .map(
-                                (c) => DropdownMenuItem(
-                                  value: c.id,
-                                  child: Text(
-                                    c.name,
-                                    overflow: TextOverflow.ellipsis,
+                        child: ScholaLottieDropdownField(
+                          isLoading:
+                              ecs.hasAnyLoadingScope && ecs.classrooms.isEmpty,
+                          labelText: 'Active Classroom',
+                          loadingMessage: 'Loading classrooms...',
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey(('dd_64', _classroomId)),
+                            initialValue: _classroomId,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Active Classroom',
+                            ),
+                            items: ecs.classrooms
+                                .map(
+                                  (c) => DropdownMenuItem(
+                                    value: c.id,
+                                    child: Text(
+                                      c.name,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) {
-                              setState(() {
-                                _classroomId = v;
-                              });
-                              _loadTimetableData(classroomId: v);
-                            }
-                          },
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() {
+                                  _classroomId = v;
+                                });
+                                _loadTimetableData(classroomId: v);
+                              }
+                            },
+                          ),
                         ),
                       ),
                   ],
@@ -217,37 +244,46 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
           ),
           const SizedBox(height: 16),
         ],
-        if (effectiveViewMode == _TimetableViewMode.teacherMatrix)
-          TimetableTeacherCoverageTable(
-            p: p,
-            ecs: ecs,
-            user: user,
-            role: role,
-            scope: scope,
-            selectedTeacherId: _selectedTeacherId,
-            onTeacherSelected: (nextId) => setState(() {
-              _selectedTeacherId = nextId;
-              _matrixSubjectFilter = 'ALL';
-            }),
-            matrixSubjectFilter: _matrixSubjectFilter,
-            onMatrixSubjectFilterChanged: (s) =>
-                setState(() => _matrixSubjectFilter = s),
-            matrixShowAllClasses: _matrixShowAllClasses,
-            onMatrixShowAllClassesChanged: (v) =>
-                setState(() => _matrixShowAllClasses = v),
-            defaultClassroomId: _classroomId,
-            onClassroomSelected: (id) => setState(() => _classroomId = id),
-          )
-        else if (effectiveViewMode == _TimetableViewMode.allClassesMatrix)
-          TimetableAllClassesMatrix(
-            p: p,
-            ecs: ecs,
-            isAdmin: isAdmin,
-            defaultClassroomId: _classroomId,
-            onClassroomSelected: (id) => setState(() => _classroomId = id),
-          )
-        else ...[
-          if (mappedDays.isEmpty)
+        ScholaTabLoadingGate(
+          tabKey: 'tt_${effectiveViewMode.name}',
+          loadingMessage: _timetableModeLoadingMessage(effectiveViewMode),
+          isDataLoading: !showPageOverlay && ecs.hasAnyLoadingScope,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (effectiveViewMode == _TimetableViewMode.teacherMatrix)
+                TimetableTeacherCoverageTable(
+                  p: p,
+                  ecs: ecs,
+                  user: user,
+                  role: role,
+                  scope: scope,
+                  selectedTeacherId: _selectedTeacherId,
+                  onTeacherSelected: (nextId) => setState(() {
+                    _selectedTeacherId = nextId;
+                    _matrixSubjectFilter = 'ALL';
+                  }),
+                  matrixSubjectFilter: _matrixSubjectFilter,
+                  onMatrixSubjectFilterChanged: (s) =>
+                      setState(() => _matrixSubjectFilter = s),
+                  matrixShowAllClasses: _matrixShowAllClasses,
+                  onMatrixShowAllClassesChanged: (v) =>
+                      setState(() => _matrixShowAllClasses = v),
+                  defaultClassroomId: _classroomId,
+                  onClassroomSelected: (id) =>
+                      setState(() => _classroomId = id),
+                )
+              else if (effectiveViewMode == _TimetableViewMode.allClassesMatrix)
+                TimetableAllClassesMatrix(
+                  p: p,
+                  ecs: ecs,
+                  isAdmin: isAdmin,
+                  defaultClassroomId: _classroomId,
+                  onClassroomSelected: (id) =>
+                      setState(() => _classroomId = id),
+                )
+              else ...[
+                if (mappedDays.isEmpty)
             ScholaEmptyState(
               icon: Icons.date_range_outlined,
               title: 'No schedule days mapped',
@@ -435,8 +471,24 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
               );
             }),
         ],
+            ],
+          ),
+        ),
+            ],
+          ),
+        ),
       ],
     );
   }
 
+  String _timetableModeLoadingMessage(_TimetableViewMode mode) {
+    switch (mode) {
+      case _TimetableViewMode.allClassesMatrix:
+        return 'Loading school-wide day matrix...';
+      case _TimetableViewMode.teacherMatrix:
+        return 'Loading teacher coverage matrix...';
+      case _TimetableViewMode.classView:
+        return 'Loading classroom weekly schedule...';
+    }
+  }
 }

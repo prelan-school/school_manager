@@ -10,6 +10,7 @@ import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../auth/domain/auth_user.dart';
@@ -51,6 +52,25 @@ class SchemaStudioPage extends ConsumerStatefulWidget {
 class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
   EntityType? _filterEntityType;
   bool _showArchived = false;
+  bool _initialLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadSchemaStudioData();
+    });
+  }
+
+  Future<void> _loadSchemaStudioData() async {
+    try {
+      await ref.read(schoolEcsProvider.notifier).ensureCatalogLoaded();
+    } finally {
+      if (mounted) {
+        setState(() => _initialLoading = false);
+      }
+    }
+  }
 
   Future<void> _importStaff() async {
     final firebaseReady = ref.read(firebaseReadyProvider);
@@ -843,10 +863,25 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
 
     final showUsers = widget.view == SchemaStudioView.users;
     final showFields = !showUsers;
+    final showPageOverlay =
+        _initialLoading ||
+        ecs.hasAnyLoadingScope ||
+        (showUsers && usersAsync.isLoading && !usersAsync.hasValue);
 
     return ScholaPageContainer(
       children: [
-        if (ecs.syncError != null) ...[
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: showUsers
+              ? 'Loading staff & guardian access...'
+              : 'Loading schema fields & layout...',
+          subtitle: showUsers
+              ? 'Syncing user accounts and guardian-to-child permissions...'
+              : 'Syncing custom field definitions and widget visibility...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (ecs.syncError != null) ...[
           ScholaCard(
             padding: const EdgeInsets.all(12),
             radius: 10,
@@ -1329,8 +1364,13 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
               children: usersAsync.when(
                 loading: () => const [
                   Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Center(child: CircularProgressIndicator()),
+                    padding: EdgeInsets.all(16),
+                    child: ScholaLottiePlaceholder(
+                      compact: true,
+                      title: 'Loading user accounts...',
+                      subtitle:
+                          'Fetching staff, administrator, and parent links...',
+                    ),
                   ),
                 ],
                 error: (err, _) => [
@@ -1507,6 +1547,9 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
             ),
           ),
         ],
+            ],
+          ),
+        ),
       ],
     );
   }

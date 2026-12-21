@@ -9,6 +9,7 @@ import '../../../core/platform/web_io.dart';
 import '../../../core/utils/csv.dart';
 import '../../../core/utils/print_report.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../learners/domain/learner.dart';
 import '../domain/attendance_record.dart';
@@ -25,6 +26,8 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
   String _monthDay = '11-25';
   String _classroomId = 'cls_5a';
   AttendanceStatus? _statusFilter;
+  bool _initialLoading = true;
+  bool _pageDataLoading = false;
 
   @override
   void initState() {
@@ -38,17 +41,29 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
     String? classroomId,
     bool forceRefresh = false,
   }) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await Future.wait([
-      notifier.ensureLearnersLoaded(
-        classroomId: classroomId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureAttendanceLoaded(
-        classroomId: classroomId,
-        forceRefresh: forceRefresh,
-      ),
-    ]);
+    if (!_initialLoading && mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await Future.wait([
+        notifier.ensureLearnersLoaded(
+          classroomId: classroomId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureAttendanceLoaded(
+          classroomId: classroomId,
+          forceRefresh: forceRefresh,
+        ),
+      ]);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -128,13 +143,19 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
             return (rec?.status ?? AttendanceStatus.present) == _statusFilter;
           }).toList();
 
+    final showPageOverlay =
+        _initialLoading || _pageDataLoading || ecs.hasAnyLoadingScope;
+
     return ScholaPageContainer(
       children: [
-        if (ecs.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaSectionHeader(
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading class register...',
+          subtitle: 'Syncing learners and daily roll call records...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
           title: 'Class Register',
           subtitle: role == PortalRole.parent
               ? 'Child attendance history for ${ecs.activeAcademicYear} (staff uniform checks hidden).'
@@ -186,39 +207,46 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                 ),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 210),
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey((
-                    'dd_22',
-                    effectiveClassroomId.isEmpty ? null : effectiveClassroomId,
-                    visibleClassrooms.length,
-                  )),
-                  initialValue: effectiveClassroomId.isEmpty
-                      ? null
-                      : effectiveClassroomId,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    hintText: visibleClassrooms.isEmpty
-                        ? 'No homeroom assigned'
-                        : null,
+                child: ScholaLottieDropdownField(
+                  isLoading:
+                      ecs.hasAnyLoadingScope && visibleClassrooms.isEmpty,
+                  loadingMessage: 'Loading classrooms...',
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey((
+                      'dd_22',
+                      effectiveClassroomId.isEmpty
+                          ? null
+                          : effectiveClassroomId,
+                      visibleClassrooms.length,
+                    )),
+                    initialValue: effectiveClassroomId.isEmpty
+                        ? null
+                        : effectiveClassroomId,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      hintText: visibleClassrooms.isEmpty
+                          ? 'No homeroom assigned'
+                          : null,
+                    ),
+                    items: visibleClassrooms
+                        .map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Text(c.name, overflow: TextOverflow.ellipsis),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (isBusy || visibleClassrooms.isEmpty)
+                        ? null
+                        : (v) {
+                            if (v != null) {
+                              setState(() {
+                                _classroomId = v;
+                              });
+                              _loadClassRegisterData(classroomId: v);
+                            }
+                          },
                   ),
-                  items: visibleClassrooms
-                      .map(
-                        (c) => DropdownMenuItem(
-                          value: c.id,
-                          child: Text(c.name, overflow: TextOverflow.ellipsis),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (isBusy || visibleClassrooms.isEmpty)
-                      ? null
-                      : (v) {
-                          if (v != null) {
-                            setState(() {
-                              _classroomId = v;
-                            });
-                            _loadClassRegisterData(classroomId: v);
-                          }
-                        },
                 ),
               ),
               if (canEdit) ...[
@@ -612,6 +640,9 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
               ),
             );
           }),
+            ],
+          ),
+        ),
       ],
     );
   }

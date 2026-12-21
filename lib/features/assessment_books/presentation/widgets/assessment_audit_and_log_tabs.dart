@@ -5,6 +5,7 @@ import '../../../../core/ecs/dynamic_field_factory.dart';
 import '../../../../core/ecs/ecs_providers.dart';
 import '../../../../core/ecs/school_entity.dart';
 import '../../../../core/ecs/teacher_scope.dart';
+import '../../../../core/widgets/lottie_loading_widgets.dart';
 import '../../domain/assessment_entry.dart';
 import '../../domain/cbe_assessment_book_system.dart';
 import 'assessment_mastery_style.dart';
@@ -59,73 +60,84 @@ class AssessmentSchemeAuditTab extends StatelessWidget {
             children: [
               SizedBox(
                 width: 220,
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey((
-                    'dd_9',
-                    selectedClassroomId.isEmpty ? null : selectedClassroomId,
-                    visibleClassrooms.length,
-                  )),
-                  initialValue: selectedClassroomId.isEmpty
-                      ? null
-                      : selectedClassroomId,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: 'Classroom',
-                    hintText: visibleClassrooms.isEmpty
-                        ? 'No assigned stream'
-                        : null,
+                child: ScholaLottieDropdownField(
+                  isLoading:
+                      ecs.hasAnyLoadingScope && visibleClassrooms.isEmpty,
+                  loadingMessage: 'Loading classrooms...',
+                  labelText: 'Classroom',
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey((
+                      'dd_9',
+                      selectedClassroomId.isEmpty ? null : selectedClassroomId,
+                      visibleClassrooms.length,
+                    )),
+                    initialValue: selectedClassroomId.isEmpty
+                        ? null
+                        : selectedClassroomId,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Classroom',
+                      hintText: visibleClassrooms.isEmpty
+                          ? 'No assigned stream'
+                          : null,
+                    ),
+                    items: visibleClassrooms
+                        .map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Text(c.name, overflow: TextOverflow.ellipsis),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: visibleClassrooms.isEmpty
+                        ? null
+                        : (v) {
+                            if (v != null) {
+                              onClassroomSelected(v);
+                              onReloadData(v);
+                            }
+                          },
                   ),
-                  items: visibleClassrooms
-                      .map(
-                        (c) => DropdownMenuItem(
-                          value: c.id,
-                          child: Text(c.name, overflow: TextOverflow.ellipsis),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: visibleClassrooms.isEmpty
-                      ? null
-                      : (v) {
-                          if (v != null) {
-                            onClassroomSelected(v);
-                            onReloadData(v);
-                          }
-                        },
                 ),
               ),
               SizedBox(
                 width: 220,
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey((
-                    'dd_10',
-                    selectedSubjectId.isEmpty ? null : selectedSubjectId,
-                    visibleSubjects.length,
-                  )),
-                  initialValue: selectedSubjectId.isEmpty
-                      ? null
-                      : selectedSubjectId,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: 'Subject',
-                    hintText: visibleSubjects.isEmpty
-                        ? 'No subjects assigned'
-                        : null,
+                child: ScholaLottieDropdownField(
+                  isLoading: ecs.hasAnyLoadingScope && visibleSubjects.isEmpty,
+                  loadingMessage: 'Loading subjects...',
+                  labelText: 'Subject',
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey((
+                      'dd_10',
+                      selectedSubjectId.isEmpty ? null : selectedSubjectId,
+                      visibleSubjects.length,
+                    )),
+                    initialValue: selectedSubjectId.isEmpty
+                        ? null
+                        : selectedSubjectId,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Subject',
+                      hintText: visibleSubjects.isEmpty
+                          ? 'No subjects assigned'
+                          : null,
+                    ),
+                    items: visibleSubjects
+                        .map(
+                          (s) => DropdownMenuItem(
+                            value: s.id,
+                            child: Text(s.name, overflow: TextOverflow.ellipsis),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: visibleSubjects.isEmpty
+                        ? null
+                        : (v) {
+                            if (v != null) {
+                              onSubjectSelected(v);
+                            }
+                          },
                   ),
-                  items: visibleSubjects
-                      .map(
-                        (s) => DropdownMenuItem(
-                          value: s.id,
-                          child: Text(s.name, overflow: TextOverflow.ellipsis),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: visibleSubjects.isEmpty
-                      ? null
-                      : (v) {
-                          if (v != null) {
-                            onSubjectSelected(v);
-                          }
-                        },
                 ),
               ),
             ],
@@ -384,75 +396,86 @@ class AssessmentEvaluationsLogTab extends StatelessWidget {
               if (!isParent)
                 SizedBox(
                   width: 180,
+                  child: ScholaLottieDropdownField(
+                    isLoading:
+                        ecs.hasAnyLoadingScope && visibleClassrooms.isEmpty,
+                    loadingMessage: 'Loading classrooms...',
+                    labelText: 'Classroom',
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey((
+                        'dd_11',
+                        effectiveLogClassFilter,
+                        visibleClassrooms.length,
+                      )),
+                      initialValue: effectiveLogClassFilter,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Classroom'),
+                      items: [
+                        DropdownMenuItem(
+                          value: 'all',
+                          child: Text(
+                            scope.isTeacher
+                                ? 'All My Classes'
+                                : 'All Classrooms',
+                          ),
+                        ),
+                        ...visibleClassrooms.map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Text(c.name, overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          onLogClassFilterChanged(v);
+                          if (v == 'all') {
+                            onReloadAllClassrooms();
+                          } else {
+                            onReloadClassroom(v);
+                          }
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              SizedBox(
+                width: 180,
+                child: ScholaLottieDropdownField(
+                  isLoading: ecs.hasAnyLoadingScope && visibleSubjects.isEmpty,
+                  loadingMessage: 'Loading subjects...',
+                  labelText: 'Subject',
                   child: DropdownButtonFormField<String>(
                     key: ValueKey((
-                      'dd_11',
-                      effectiveLogClassFilter,
-                      visibleClassrooms.length,
+                      'dd_12',
+                      effectiveLogSubjectFilter,
+                      visibleSubjects.length,
                     )),
-                    initialValue: effectiveLogClassFilter,
+                    initialValue: effectiveLogSubjectFilter,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Classroom'),
+                    decoration: const InputDecoration(labelText: 'Subject'),
                     items: [
                       DropdownMenuItem(
                         value: 'all',
                         child: Text(
                           scope.isTeacher
-                              ? 'All My Classes'
-                              : 'All Classrooms',
+                              ? 'All Assigned Subjects'
+                              : 'All Subjects',
                         ),
                       ),
-                      ...visibleClassrooms.map(
-                        (c) => DropdownMenuItem(
-                          value: c.id,
-                          child: Text(c.name, overflow: TextOverflow.ellipsis),
+                      ...visibleSubjects.map(
+                        (s) => DropdownMenuItem(
+                          value: s.id,
+                          child: Text(s.name, overflow: TextOverflow.ellipsis),
                         ),
                       ),
                     ],
                     onChanged: (v) {
                       if (v != null) {
-                        onLogClassFilterChanged(v);
-                        if (v == 'all') {
-                          onReloadAllClassrooms();
-                        } else {
-                          onReloadClassroom(v);
-                        }
+                        onLogSubjectFilterChanged(v);
                       }
                     },
                   ),
-                ),
-              SizedBox(
-                width: 180,
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey((
-                    'dd_12',
-                    effectiveLogSubjectFilter,
-                    visibleSubjects.length,
-                  )),
-                  initialValue: effectiveLogSubjectFilter,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Subject'),
-                  items: [
-                    DropdownMenuItem(
-                      value: 'all',
-                      child: Text(
-                        scope.isTeacher
-                            ? 'All Assigned Subjects'
-                            : 'All Subjects',
-                      ),
-                    ),
-                    ...visibleSubjects.map(
-                      (s) => DropdownMenuItem(
-                        value: s.id,
-                        child: Text(s.name, overflow: TextOverflow.ellipsis),
-                      ),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) {
-                      onLogSubjectFilterChanged(v);
-                    }
-                  },
                 ),
               ),
               SizedBox(

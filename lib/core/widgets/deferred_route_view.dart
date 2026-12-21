@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'blocking_lottie_overlay.dart';
+import 'lottie_loading_widgets.dart';
 
 /// Renders a [builder] once a Dart deferred library has loaded, caching loaded
 /// module keys so revisiting a route renders synchronously without spinner flash.
@@ -126,42 +128,33 @@ class _DeferredRouteViewState extends State<DeferredRouteView> {
       );
     }
 
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2.5),
-            ),
-            if (widget.loadingLabel != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                widget.loadingLabel!,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
-            ],
-          ],
-        ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+      child: ScholaLottiePlaceholder(
+        title: widget.loadingLabel ?? 'Loading module...',
+        subtitle: 'Preparing workspace view and syncing records...',
       ),
     );
   }
 }
 
 /// Ensures a deferred library is loaded before invoking [action] with a
-/// mounted-check on [context].
+/// mounted-check on [context], showing the Lottie overlay while downloading.
 Future<void> runDeferredAction(
   BuildContext context, {
   required String moduleKey,
   required Future<void> Function() loadLibrary,
   required void Function(BuildContext mountedContext) action,
+  String loadingMessage = 'Opening workspace dialog...',
 }) async {
-  await DeferredRouteView.ensureLoaded(moduleKey, loadLibrary);
+  if (!DeferredRouteView._loadedModules.contains(moduleKey)) {
+    await runBlockingOperation(
+      () => DeferredRouteView.ensureLoaded(moduleKey, loadLibrary),
+      message: loadingMessage,
+    );
+  } else {
+    await DeferredRouteView.ensureLoaded(moduleKey, loadLibrary);
+  }
   if (!context.mounted) return;
   action(context);
 }

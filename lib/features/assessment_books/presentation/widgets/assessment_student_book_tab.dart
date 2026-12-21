@@ -5,6 +5,7 @@ import '../../../../core/ecs/school_entity.dart';
 import '../../../../core/ecs/teacher_scope.dart';
 import '../../../../core/platform/web_io.dart';
 import '../../../../core/utils/print_report.dart';
+import '../../../../core/widgets/lottie_loading_widgets.dart';
 import '../../domain/cbe_assessment_book_system.dart';
 import 'assessment_mastery_style.dart';
 import 'assessment_report_dialog.dart';
@@ -61,37 +62,43 @@ class AssessmentStudentBookTab extends StatelessWidget {
                           color: p.textPrimary,
                         ),
                       )
-                    : DropdownButtonFormField<String>(
-                        key: ValueKey((
-                          'dd_8',
-                          selectedStudentId.isEmpty
+                    : ScholaLottieDropdownField(
+                        isLoading:
+                            ecs.hasAnyLoadingScope && parentLearners.isEmpty,
+                        labelText: 'Learner Portfolio',
+                        loadingMessage: 'Loading learner portfolios...',
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey((
+                            'dd_8',
+                            selectedStudentId.isEmpty
+                                ? null
+                                : selectedStudentId,
+                          )),
+                          initialValue: selectedStudentId.isEmpty
                               ? null
                               : selectedStudentId,
-                        )),
-                        initialValue: selectedStudentId.isEmpty
-                            ? null
-                            : selectedStudentId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Learner Portfolio',
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Learner Portfolio',
+                          ),
+                          items: parentLearners.map((l) {
+                            final cls = ecs.classrooms
+                                .where((c) => c.id == l.classroomId)
+                                .firstOrNull;
+                            return DropdownMenuItem<String>(
+                              value: l.id as String,
+                              child: Text(
+                                '${l.name} (${cls?.name ?? 'Class'})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              onStudentSelected(v);
+                            }
+                          },
                         ),
-                        items: parentLearners.map((l) {
-                          final cls = ecs.classrooms
-                              .where((c) => c.id == l.classroomId)
-                              .firstOrNull;
-                          return DropdownMenuItem<String>(
-                            value: l.id as String,
-                            child: Text(
-                              '${l.name} (${cls?.name ?? 'Class'})',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            onStudentSelected(v);
-                          }
-                        },
                       ),
               ),
               if (report != null)

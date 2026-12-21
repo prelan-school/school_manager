@@ -12,6 +12,7 @@ import '../platform/web_io.dart';
 import '../utils/csv_parse.dart';
 import 'action_feedback.dart';
 import 'csv_import_dialog.dart';
+import 'lottie_loading_widgets.dart';
 
 class _TemplateSpec {
   const _TemplateSpec({
@@ -407,74 +408,85 @@ class _DataEntryTemplatesDialogState
                   children: [
                     SizedBox(
                       width: 240,
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey(('tpl_cls', _selectedClassroomId)),
-                        initialValue: _selectedClassroomId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Pre-fill Classroom Context',
-                        ),
-                        items: [
-                          DropdownMenuItem(
-                            value: 'ALL',
-                            child: Text(
-                              isTeacherScoped
-                                  ? (sortedClasses.isEmpty
-                                      ? 'No Homeroom Assigned'
-                                      : 'My Homeroom Classes')
-                                  : 'First Available Class',
-                            ),
+                      child: ScholaLottieDropdownField(
+                        isLoading:
+                            isSyncingFullCatalog && sortedClasses.isEmpty,
+                        loadingMessage: 'Loading classrooms...',
+                        labelText: 'Pre-fill Classroom Context',
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey(('tpl_cls', _selectedClassroomId)),
+                          initialValue: _selectedClassroomId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Pre-fill Classroom Context',
                           ),
-                          ...sortedClasses.map(
-                            (c) => DropdownMenuItem(
-                              value: c.id,
+                          items: [
+                            DropdownMenuItem(
+                              value: 'ALL',
                               child: Text(
-                                '${c.name} (${c.gradeLevel})',
-                                overflow: TextOverflow.ellipsis,
+                                isTeacherScoped
+                                    ? (sortedClasses.isEmpty
+                                        ? 'No Homeroom Assigned'
+                                        : 'My Homeroom Classes')
+                                    : 'First Available Class',
                               ),
                             ),
-                          ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) {
-                            setState(() => _selectedClassroomId = v);
-                          }
-                        },
+                            ...sortedClasses.map(
+                              (c) => DropdownMenuItem(
+                                value: c.id,
+                                child: Text(
+                                  '${c.name} (${c.gradeLevel})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _selectedClassroomId = v);
+                            }
+                          },
+                        ),
                       ),
                     ),
                     SizedBox(
                       width: 240,
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey(('tpl_sub', _selectedSubjectId)),
-                        initialValue: _selectedSubjectId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Filter Learning Area / Subject',
-                        ),
-                        items: [
-                          DropdownMenuItem(
-                            value: 'ALL',
-                            child: Text(
-                              isTeacherScoped
-                                  ? 'All Assigned Subjects'
-                                  : 'All Subjects',
-                            ),
+                      child: ScholaLottieDropdownField(
+                        isLoading: isSyncingFullCatalog && ecs.subjects.isEmpty,
+                        loadingMessage: 'Loading subjects...',
+                        labelText: 'Filter Learning Area / Subject',
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey(('tpl_sub', _selectedSubjectId)),
+                          initialValue: _selectedSubjectId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Filter Learning Area / Subject',
                           ),
-                          ...ecs.subjects.map(
-                            (s) => DropdownMenuItem(
-                              value: s.id,
+                          items: [
+                            DropdownMenuItem(
+                              value: 'ALL',
                               child: Text(
-                                '${s.code} · ${s.name}',
-                                overflow: TextOverflow.ellipsis,
+                                isTeacherScoped
+                                    ? 'All Assigned Subjects'
+                                    : 'All Subjects',
                               ),
                             ),
-                          ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) {
-                            setState(() => _selectedSubjectId = v);
-                          }
-                        },
+                            ...ecs.subjects.map(
+                              (s) => DropdownMenuItem(
+                                value: s.id,
+                                child: Text(
+                                  '${s.code} · ${s.name}',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _selectedSubjectId = v);
+                            }
+                          },
+                        ),
                       ),
                     ),
                   ],

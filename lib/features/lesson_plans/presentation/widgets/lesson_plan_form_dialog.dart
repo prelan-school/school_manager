@@ -7,6 +7,7 @@ import '../../../../core/ecs/school_entity.dart';
 import '../../../../core/ecs/teacher_scope.dart';
 import '../../../../core/ecs/uniqueness_engine.dart';
 import '../../../../core/widgets/action_feedback.dart';
+import '../../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../../../core/widgets/unique_conflict_banner.dart';
 import '../../domain/lesson_plan.dart';
@@ -274,175 +275,266 @@ Future<void> showLessonPlanFormDialog({
                       Row(
                         children: [
                           Expanded(
-                            child: DropdownButtonFormField<String>(
-                              key: ValueKey(('dd_26', classroomId)),
-                              initialValue: classroomId,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Classroom',
-                                prefixIcon:
-                                    Icon(Icons.meeting_room_outlined, size: 18),
-                              ),
-                              items: dialogClassrooms
-                                  .map(
-                                    (c) => DropdownMenuItem(
-                                      value: c.id,
-                                      child: Text(
-                                        c.name,
-                                        overflow: TextOverflow.ellipsis,
+                            child: ScholaLottieDropdownField(
+                              isLoading: liveEcs.hasAnyLoadingScope &&
+                                  dialogClassrooms.isEmpty,
+                              loadingMessage: 'Loading classrooms...',
+                              labelText: 'Classroom',
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey(('dd_26', classroomId)),
+                                initialValue: classroomId,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Classroom',
+                                  prefixIcon:
+                                      Icon(Icons.meeting_room_outlined, size: 18),
+                                ),
+                                items: dialogClassrooms
+                                    .map(
+                                      (c) => DropdownMenuItem(
+                                        value: c.id,
+                                        child: Text(
+                                          c.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                       ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setModalState(() {
-                                    classroomId = v;
-                                    final nextClass = liveEcs.classrooms
-                                        .where((c) => c.id == v)
-                                        .firstOrNull;
-                                    final nextStrandIds = nextClass == null
-                                        ? <String>{}
-                                        : yearStrands
-                                            .where(
-                                              (st) => st.appliesToClassroom(
-                                                nextClass,
-                                                allClassrooms:
-                                                    liveEcs.classrooms,
-                                              ),
-                                            )
-                                            .map((st) => st.id)
-                                            .toSet();
-                                    final nextPool = yearSubstrands
-                                        .where(
-                                          (sub) => nextStrandIds
-                                              .contains(sub.strandId),
-                                        )
-                                        .toList();
-                                    final pool = nextPool.isNotEmpty
-                                        ? nextPool
-                                        : yearSubstrands;
-                                    final filtered = (selectedSubjectId ==
-                                                'ALL' ||
-                                            selectedSubjectId.isEmpty)
-                                        ? pool
-                                        : pool
-                                            .where(
-                                              (s) =>
-                                                  s.subjectId ==
-                                                  selectedSubjectId,
-                                            )
-                                            .toList();
-                                    final nextSubs = filtered.isNotEmpty
-                                        ? filtered
-                                        : pool;
-                                    if (nextSubs.isNotEmpty) {
-                                      substrandId = nextSubs.first.id;
-                                      if (existing == null &&
-                                          nextSubs.first.assessmentMethods
-                                              .isNotEmpty) {
-                                        selectedMethods =
-                                            canonicalizeAssessmentMethodTokens(
-                                          liveEcs.assessmentMethods,
-                                          nextSubs.first.assessmentMethods,
-                                        ).canonical;
+                                    )
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setModalState(() {
+                                      classroomId = v;
+                                      final nextClass = liveEcs.classrooms
+                                          .where((c) => c.id == v)
+                                          .firstOrNull;
+                                      final nextStrandIds = nextClass == null
+                                          ? <String>{}
+                                          : yearStrands
+                                              .where(
+                                                (st) => st.appliesToClassroom(
+                                                  nextClass,
+                                                  allClassrooms:
+                                                      liveEcs.classrooms,
+                                                ),
+                                              )
+                                              .map((st) => st.id)
+                                              .toSet();
+                                      final nextPool = yearSubstrands
+                                          .where(
+                                            (sub) => nextStrandIds
+                                                .contains(sub.strandId),
+                                          )
+                                          .toList();
+                                      final pool = nextPool.isNotEmpty
+                                          ? nextPool
+                                          : yearSubstrands;
+                                      final filtered = (selectedSubjectId ==
+                                                  'ALL' ||
+                                              selectedSubjectId.isEmpty)
+                                          ? pool
+                                          : pool
+                                              .where(
+                                                (s) =>
+                                                    s.subjectId ==
+                                                    selectedSubjectId,
+                                              )
+                                              .toList();
+                                      final nextSubs = filtered.isNotEmpty
+                                          ? filtered
+                                          : pool;
+                                      if (nextSubs.isNotEmpty) {
+                                        substrandId = nextSubs.first.id;
+                                        if (existing == null &&
+                                            nextSubs.first.assessmentMethods
+                                                .isNotEmpty) {
+                                          selectedMethods =
+                                              canonicalizeAssessmentMethodTokens(
+                                            liveEcs.assessmentMethods,
+                                            nextSubs.first.assessmentMethods,
+                                          ).canonical;
+                                        }
                                       }
-                                    }
-                                  });
-                                }
-                              },
+                                    });
+                                  }
+                                },
+                              ),
                             ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: DropdownButtonFormField<String>(
-                              key: ValueKey(('dd_27', teacherId)),
-                              initialValue: teacherId,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Assigned Teacher',
-                                prefixIcon:
-                                    Icon(Icons.person_outline, size: 18),
-                              ),
-                              items: dialogTeachers
-                                  .map(
-                                    (t) => DropdownMenuItem(
-                                      value: t.id,
-                                      child: Text(
-                                        t.name,
-                                        overflow: TextOverflow.ellipsis,
+                            child: ScholaLottieDropdownField(
+                              isLoading: liveEcs.hasAnyLoadingScope &&
+                                  dialogTeachers.isEmpty,
+                              loadingMessage: 'Loading teachers...',
+                              labelText: 'Assigned Teacher',
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey(('dd_27', teacherId)),
+                                initialValue: teacherId,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Assigned Teacher',
+                                  prefixIcon:
+                                      Icon(Icons.person_outline, size: 18),
+                                ),
+                                items: dialogTeachers
+                                    .map(
+                                      (t) => DropdownMenuItem(
+                                        value: t.id,
+                                        child: Text(
+                                          t.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                       ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: role == PortalRole.admin
-                                  ? (v) {
-                                      if (v != null) {
-                                        setModalState(() => teacherId = v);
+                                    )
+                                    .toList(),
+                                onChanged: role == PortalRole.admin
+                                    ? (v) {
+                                        if (v != null) {
+                                          setModalState(() => teacherId = v);
+                                        }
                                       }
-                                    }
-                                  : null,
+                                    : null,
+                              ),
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey(('dd_lp_subj', selectedSubjectId)),
-                        initialValue: (selectedSubjectId == 'ALL' ||
-                                dialogSubjects.any(
-                                  (s) => s.id == selectedSubjectId,
-                                ))
-                            ? selectedSubjectId
-                            : 'ALL',
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Learning Area / Subject Filter',
-                          prefixIcon: Icon(Icons.school_outlined, size: 18),
-                        ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: 'ALL',
-                            child: Text(
-                              'All Learning Areas / Subjects',
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                      ScholaLottieDropdownField(
+                        isLoading: liveEcs.hasAnyLoadingScope &&
+                            dialogSubjects.isEmpty,
+                        loadingMessage: 'Loading subjects...',
+                        labelText: 'Learning Area / Subject Filter',
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey(('dd_lp_subj', selectedSubjectId)),
+                          initialValue: (selectedSubjectId == 'ALL' ||
+                                  dialogSubjects.any(
+                                    (s) => s.id == selectedSubjectId,
+                                  ))
+                              ? selectedSubjectId
+                              : 'ALL',
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Learning Area / Subject Filter',
+                            prefixIcon: Icon(Icons.school_outlined, size: 18),
                           ),
-                          ...dialogSubjects.map(
-                            (s) => DropdownMenuItem(
-                              value: s.id,
+                          items: [
+                            const DropdownMenuItem(
+                              value: 'ALL',
                               child: Text(
-                                '${s.code} · ${s.name}',
+                                'All Learning Areas / Subjects',
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
+                            ...dialogSubjects.map(
+                              (s) => DropdownMenuItem(
+                                value: s.id,
+                                child: Text(
+                                  '${s.code} · ${s.name}',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setModalState(() {
+                                selectedSubjectId = v;
+                                final nextPool = classSubstrands.isNotEmpty
+                                    ? classSubstrands
+                                    : yearSubstrands;
+                                final nextSubs = (v == 'ALL' || v.isEmpty)
+                                    ? nextPool
+                                    : nextPool
+                                        .where((s) => s.subjectId == v)
+                                        .toList();
+                                final effectiveSubs = nextSubs.isNotEmpty
+                                    ? nextSubs
+                                    : (v != 'ALL'
+                                        ? yearSubstrands
+                                            .where((s) => s.subjectId == v)
+                                            .toList()
+                                        : nextPool);
+                                if (effectiveSubs.isNotEmpty &&
+                                    !effectiveSubs
+                                        .any((s) => s.id == substrandId)) {
+                                  substrandId = effectiveSubs.first.id;
+                                  final newSub = effectiveSubs.first;
+                                  if (existing == null &&
+                                      newSub.assessmentMethods.isNotEmpty) {
+                                    selectedMethods =
+                                        canonicalizeAssessmentMethodTokens(
+                                      liveEcs.assessmentMethods,
+                                      newSub.assessmentMethods,
+                                    ).canonical;
+                                  }
+                                }
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ScholaLottieDropdownField(
+                        isLoading: liveEcs.isScopeLoading('schemes:ALL') ||
+                            (liveEcs.hasAnyLoadingScope &&
+                                availableSubstrands.isEmpty),
+                        needsFetch: liveEcs.isLiveSynced &&
+                            !liveEcs.isScopeLoaded('schemes:ALL') &&
+                            availableSubstrands.isEmpty,
+                        onBeforeOpenFetch: () => dialogRef
+                            .read(schoolEcsProvider.notifier)
+                            .ensureSchemesLoaded(),
+                        loadingMessage: 'Loading substrands...',
+                        labelText: selectedSubjectId != 'ALL'
+                            ? 'Linked Substrand (${dialogSubjects.where((s) => s.id == selectedSubjectId).firstOrNull?.code ?? 'Selected Subject'})'
+                            : (classSubstrands.isNotEmpty
+                                ? 'Linked Substrand (Class Scheme)'
+                                : 'Linked Substrand (All Schemes)'),
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey((
+                            'dd_28',
+                            '$classroomId-$selectedSubjectId-$substrandId',
+                          )),
+                          initialValue:
+                              availableSubstrands.any((s) => s.id == substrandId)
+                                  ? substrandId
+                                  : (availableSubstrands.firstOrNull?.id),
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: selectedSubjectId != 'ALL'
+                                ? 'Linked Substrand (${dialogSubjects.where((s) => s.id == selectedSubjectId).firstOrNull?.code ?? 'Selected Subject'})'
+                                : (classSubstrands.isNotEmpty
+                                    ? 'Linked Substrand (Class Scheme)'
+                                    : 'Linked Substrand (All Schemes)'),
+                            prefixIcon:
+                                const Icon(Icons.bookmark_outline, size: 18),
                           ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) {
-                            setModalState(() {
-                              selectedSubjectId = v;
-                              final nextPool = classSubstrands.isNotEmpty
-                                  ? classSubstrands
-                                  : yearSubstrands;
-                              final nextSubs = (v == 'ALL' || v.isEmpty)
-                                  ? nextPool
-                                  : nextPool
-                                      .where((s) => s.subjectId == v)
-                                      .toList();
-                              final effectiveSubs = nextSubs.isNotEmpty
-                                  ? nextSubs
-                                  : (v != 'ALL'
-                                      ? yearSubstrands
-                                          .where((s) => s.subjectId == v)
-                                          .toList()
-                                      : nextPool);
-                              if (effectiveSubs.isNotEmpty &&
-                                  !effectiveSubs
-                                      .any((s) => s.id == substrandId)) {
-                                substrandId = effectiveSubs.first.id;
-                                final newSub = effectiveSubs.first;
-                                if (existing == null &&
+                          items: availableSubstrands.map((s) {
+                            final subSubj = liveEcs.subjects
+                                .where((sub) => sub.id == s.subjectId)
+                                .firstOrNull;
+                            final prefix =
+                                (selectedSubjectId == 'ALL' && subSubj != null)
+                                    ? '[${subSubj.code}] '
+                                    : '';
+                            return DropdownMenuItem(
+                              value: s.id,
+                              child: Text(
+                                '$prefix${s.code} — ${s.title}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              setModalState(() {
+                                substrandId = v;
+                                final newSub = availableSubstrands
+                                    .where((s) => s.id == v)
+                                    .firstOrNull;
+                                if (newSub != null &&
+                                    existing == null &&
                                     newSub.assessmentMethods.isNotEmpty) {
                                   selectedMethods =
                                       canonicalizeAssessmentMethodTokens(
@@ -450,66 +542,10 @@ Future<void> showLessonPlanFormDialog({
                                     newSub.assessmentMethods,
                                   ).canonical;
                                 }
-                              }
-                            });
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey((
-                          'dd_28',
-                          '$classroomId-$selectedSubjectId-$substrandId',
-                        )),
-                        initialValue:
-                            availableSubstrands.any((s) => s.id == substrandId)
-                                ? substrandId
-                                : (availableSubstrands.firstOrNull?.id),
-                        isExpanded: true,
-                        decoration: InputDecoration(
-                          labelText: selectedSubjectId != 'ALL'
-                              ? 'Linked Substrand (${dialogSubjects.where((s) => s.id == selectedSubjectId).firstOrNull?.code ?? 'Selected Subject'})'
-                              : (classSubstrands.isNotEmpty
-                                  ? 'Linked Substrand (Class Scheme)'
-                                  : 'Linked Substrand (All Schemes)'),
-                          prefixIcon:
-                              const Icon(Icons.bookmark_outline, size: 18),
+                              });
+                            }
+                          },
                         ),
-                        items: availableSubstrands.map((s) {
-                          final subSubj = liveEcs.subjects
-                              .where((sub) => sub.id == s.subjectId)
-                              .firstOrNull;
-                          final prefix =
-                              (selectedSubjectId == 'ALL' && subSubj != null)
-                                  ? '[${subSubj.code}] '
-                                  : '';
-                          return DropdownMenuItem(
-                            value: s.id,
-                            child: Text(
-                              '$prefix${s.code} — ${s.title}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            setModalState(() {
-                              substrandId = v;
-                              final newSub = availableSubstrands
-                                  .where((s) => s.id == v)
-                                  .firstOrNull;
-                              if (newSub != null &&
-                                  existing == null &&
-                                  newSub.assessmentMethods.isNotEmpty) {
-                                selectedMethods =
-                                    canonicalizeAssessmentMethodTokens(
-                                  liveEcs.assessmentMethods,
-                                  newSub.assessmentMethods,
-                                ).canonical;
-                              }
-                            });
-                          }
-                        },
                       ),
                       if (activeSub != null) ...[
                         const SizedBox(height: 10),

@@ -8,6 +8,7 @@ import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/scheme_nodes.dart';
@@ -23,6 +24,8 @@ class SchemesPage extends ConsumerStatefulWidget {
 class _SchemesPageState extends ConsumerState<SchemesPage> {
   String _selectedGradeLevel = 'ALL';
   String _selectedSubjectId = 'ALL';
+  bool _initialLoading = true;
+  bool _pageDataLoading = false;
 
   @override
   void initState() {
@@ -33,13 +36,25 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
   }
 
   Future<void> _loadSchemesData({bool forceRefresh = false}) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await Future.wait([
-      notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
-      notifier.ensureSchemesLoaded(forceRefresh: forceRefresh),
-      notifier.ensureLessonPlansLoaded(forceRefresh: forceRefresh),
-      notifier.ensureAssessmentsLoaded(forceRefresh: forceRefresh),
-    ]);
+    if (!_initialLoading && mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await Future.wait([
+        notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
+        notifier.ensureSchemesLoaded(forceRefresh: forceRefresh),
+        notifier.ensureLessonPlansLoaded(forceRefresh: forceRefresh),
+        notifier.ensureAssessmentsLoaded(forceRefresh: forceRefresh),
+      ]);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
 
@@ -389,13 +404,20 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
             .firstOrNull
             ?.id;
 
+    final showPageOverlay =
+        _initialLoading || _pageDataLoading || ecs.hasAnyLoadingScope;
+
     return ScholaPageContainer(
       children: [
-        if (ecs.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaSectionHeader(
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading schemes of work...',
+          subtitle:
+              'Syncing grade strands, substrands, and curriculum catalogs...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
           title: 'Schemes of Work',
           subtitle: role == PortalRole.teacher
               ? 'View and manage grade-shared strands and substrands strictly for your assigned learning areas.'
@@ -501,42 +523,58 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               ),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 210),
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey(('dd_48', effectiveSubjectId)),
-                  initialValue: effectiveSubjectId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Subject Filter'),
-                  items: [
-                    DropdownMenuItem(
-                      value: 'ALL',
-                      child: Text(
-                        role == PortalRole.teacher
-                            ? 'All Assigned Subjects'
-                            : 'All Subjects',
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                child: ScholaLottieDropdownField(
+                  isLoading: ecs.hasAnyLoadingScope && visibleSubjects.isEmpty,
+                  labelText: 'Subject Filter',
+                  loadingMessage: 'Loading subjects...',
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey(('dd_48', effectiveSubjectId)),
+                    initialValue: effectiveSubjectId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Subject Filter',
                     ),
-                    ...visibleSubjects.map(
-                      (s) => DropdownMenuItem(
-                        value: s.id,
-                        child: Text(s.name, overflow: TextOverflow.ellipsis),
+                    items: [
+                      DropdownMenuItem(
+                        value: 'ALL',
+                        child: Text(
+                          role == PortalRole.teacher
+                              ? 'All Assigned Subjects'
+                              : 'All Subjects',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() {
-                        _selectedSubjectId = v;
-                      });
-                    }
-                  },
+                      ...visibleSubjects.map(
+                        (s) => DropdownMenuItem(
+                          value: s.id,
+                          child: Text(s.name, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) {
+                        setState(() {
+                          _selectedSubjectId = v;
+                        });
+                      }
+                    },
+                  ),
                 ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        if (role == PortalRole.teacher &&
+        ScholaTabLoadingGate(
+          tabKey: 'schemes_$effectiveGradeFilter',
+          loadingMessage: effectiveGradeFilter == 'ALL'
+              ? 'Loading all grade schemes...'
+              : 'Loading $effectiveGradeFilter schemes...',
+          isDataLoading: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (role == PortalRole.teacher &&
             (!scope.hasTeacherProfile || scope.assignedSubjects.isEmpty))
           const ScholaEmptyState(
             icon: Icons.menu_book_outlined,
@@ -1114,6 +1152,12 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               ),
             );
           }),
+            ],
+          ),
+        ),
+            ],
+          ),
+        ),
       ],
     );
   }

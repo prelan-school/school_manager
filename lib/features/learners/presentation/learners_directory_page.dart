@@ -11,6 +11,7 @@ import '../../../core/i18n/i18n.dart';
 import '../../../core/platform/web_io.dart';
 import '../../../core/utils/csv.dart';
 import '../../../core/utils/print_report.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/learner.dart';
 import '../domain/learner_longitudinal_system.dart';
@@ -32,6 +33,8 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
   String _exitedYear = 'ALL';
   int _currentPage = 0;
   int _pageSize = 24;
+  bool _initialLoading = true;
+  bool _pageDataLoading = false;
 
   @override
   void initState() {
@@ -50,14 +53,26 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
   }
 
   Future<void> _loadDirectoryData({bool forceRefresh = false}) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await Future.wait([
-      notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
-      notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
-      notifier.ensureAssessmentsLoaded(forceRefresh: forceRefresh),
-      notifier.ensureDiaryLoaded(forceRefresh: forceRefresh),
-      notifier.ensureAttendanceLoaded(forceRefresh: forceRefresh),
-    ]);
+    if (!_initialLoading && mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await Future.wait([
+        notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
+        notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
+        notifier.ensureAssessmentsLoaded(forceRefresh: forceRefresh),
+        notifier.ensureDiaryLoaded(forceRefresh: forceRefresh),
+        notifier.ensureAttendanceLoaded(forceRefresh: forceRefresh),
+      ]);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -191,13 +206,19 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
         ? (role == PortalRole.teacher ? 'All My Classes' : 'All Classrooms')
         : (classNameById[effectiveClassroomId] ?? effectiveClassroomId);
 
+    final showPageOverlay =
+        _initialLoading || _pageDataLoading || ecs.hasAnyLoadingScope;
+
     return ScholaPageContainer(
       children: [
-        if (ecs.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaSectionHeader(
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading learners directory...',
+          subtitle: 'Syncing active, graduated, and transferred cohorts...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
           title: role == PortalRole.parent
               ? tr('My Children')
               : 'Learners Directory',
@@ -329,77 +350,91 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
               if (_cohort == 'enrolled')
                 SizedBox(
                   width: 210,
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey((
-                      'dd_25',
-                      effectiveClassroomId,
-                      visibleClassrooms.length,
-                    )),
-                    initialValue: effectiveClassroomId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Classroom',
+                  child: ScholaLottieDropdownField(
+                    isLoading:
+                        ecs.hasAnyLoadingScope && visibleClassrooms.isEmpty,
+                    labelText: 'Classroom',
+                    loadingMessage: 'Loading classrooms...',
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey((
+                        'dd_25',
+                        effectiveClassroomId,
+                        visibleClassrooms.length,
+                      )),
+                      initialValue: effectiveClassroomId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Classroom',
+                      ),
+                      items: [
+                        DropdownMenuItem(
+                          value: 'all',
+                          child: Text(
+                            role == PortalRole.teacher
+                                ? 'All My Classes'
+                                : 'All Classrooms',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        ...visibleClassrooms.map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Text(c.name, overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() {
+                            _classroomId = v;
+                            _currentPage = 0;
+                          });
+                        }
+                      },
                     ),
-                    items: [
-                      DropdownMenuItem(
-                        value: 'all',
-                        child: Text(
-                          role == PortalRole.teacher
-                              ? 'All My Classes'
-                              : 'All Classrooms',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      ...visibleClassrooms.map(
-                        (c) => DropdownMenuItem(
-                          value: c.id,
-                          child: Text(c.name, overflow: TextOverflow.ellipsis),
-                        ),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        setState(() {
-                          _classroomId = v;
-                          _currentPage = 0;
-                        });
-                      }
-                    },
                   ),
                 )
               else
                 SizedBox(
                   width: 170,
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey(('dd_exit_yr', _exitedYear, ecs.exitedYears.length)),
-                    initialValue: _exitedYear == 'ALL' ||
-                            ecs.exitedYears.contains(_exitedYear)
-                        ? _exitedYear
-                        : 'ALL',
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Cohort Year',
-                    ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: 'ALL',
-                        child: Text('All Years'),
+                  child: ScholaLottieDropdownField(
+                    isLoading:
+                        ecs.hasAnyLoadingScope && ecs.exitedYears.isEmpty,
+                    labelText: 'Cohort Year',
+                    loadingMessage: 'Loading exit years...',
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey(
+                        ('dd_exit_yr', _exitedYear, ecs.exitedYears.length),
                       ),
-                      ...ecs.exitedYears.map(
-                        (y) => DropdownMenuItem(
-                          value: y,
-                          child: Text('Year $y'),
+                      initialValue: _exitedYear == 'ALL' ||
+                              ecs.exitedYears.contains(_exitedYear)
+                          ? _exitedYear
+                          : 'ALL',
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Cohort Year',
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: 'ALL',
+                          child: Text('All Years'),
                         ),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        setState(() {
-                          _exitedYear = v;
-                          _currentPage = 0;
-                        });
-                      }
-                    },
+                        ...ecs.exitedYears.map(
+                          (y) => DropdownMenuItem(
+                            value: y,
+                            child: Text('Year $y'),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() {
+                            _exitedYear = v;
+                            _currentPage = 0;
+                          });
+                        }
+                      },
+                    ),
                   ),
                 ),
             ],
@@ -436,7 +471,14 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
           ),
         ],
         const SizedBox(height: 16),
-        if (displayLearners.isEmpty)
+        ScholaTabLoadingGate(
+          tabKey: 'learners_$_cohort',
+          loadingMessage: _cohortLoadingMessage(_cohort),
+          isDataLoading: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (displayLearners.isEmpty)
           ScholaEmptyState(
             icon: Icons.groups_outlined,
             title: role == PortalRole.parent
@@ -764,9 +806,26 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
               ),
             ),
           ],
-        ],
+              ],
+            ],
+          ),
+        ),
+            ],
+          ),
+        ),
       ],
     );
+  }
+
+  String _cohortLoadingMessage(String cohort) {
+    switch (cohort) {
+      case 'graduated':
+        return 'Loading graduated cohorts...';
+      case 'transferred':
+        return 'Loading transferred learner records...';
+      default:
+        return 'Loading enrolled learners...';
+    }
   }
 }
 

@@ -10,9 +10,9 @@ import '../../../core/platform/web_io.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/annual_rollover_dialog.dart';
 import '../../../core/widgets/archive_confirm_dialog.dart';
-import '../../../core/widgets/blocking_lottie_overlay.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../learners/domain/learner.dart';
 import 'widgets/school_setup_people_dialogs.dart';
@@ -34,6 +34,8 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   SchoolIntegrityReport? _lastIntegrityReport;
   String _learnerCohort = 'enrolled';
   String _exitedYearFilter = 'ALL';
+  bool _initialLoading = true;
+  bool _pageDataLoading = false;
 
   @override
   void initState() {
@@ -51,14 +53,26 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   }
 
   Future<void> _loadSetupData({bool forceRefresh = false}) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await Future.wait([
-      notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
-      notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
-      notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
-      notifier.ensureArchivesLoaded(forceRefresh: forceRefresh),
-      notifier.ensureAnnualRolloversLoaded(forceRefresh: forceRefresh),
-    ]);
+    if (!_initialLoading && mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await Future.wait([
+        notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
+        notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
+        notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
+        notifier.ensureArchivesLoaded(forceRefresh: forceRefresh),
+        notifier.ensureAnnualRolloversLoaded(forceRefresh: forceRefresh),
+      ]);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -79,13 +93,6 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
       });
     }
 
-    if (ecsState.isLoading &&
-        ecsState.subjects.isEmpty &&
-        ecsState.classrooms.isEmpty &&
-        ecsState.learners.isEmpty) {
-      return const Center(child: ScholaLottieLoader(size: 62));
-    }
-
     final hasSubjects = ecsState.subjects.isNotEmpty;
     final hasClassrooms = ecsState.classrooms.isNotEmpty;
     final hasTeachers = ecsState.teachers.isNotEmpty;
@@ -101,13 +108,20 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
     ].where((c) => c).length;
     final progress = completedSteps / 5.0;
 
+    final showPageOverlay =
+        _initialLoading || _pageDataLoading || ecsState.hasAnyLoadingScope;
+
     return ScholaPageContainer(
       children: [
-        if (ecsState.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaSectionHeader(
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading school setup & directories...',
+          subtitle:
+              'Syncing subjects, classrooms, faculty, learners, and archives...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
           title: 'School Setup & Onboarding',
           subtitle:
               'Configure subjects, classrooms, faculty, enrolled learners, and protected archive recovery.',
@@ -226,28 +240,57 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
           ),
         ),
         const SizedBox(height: 16),
-        switch (_activeTab) {
-          1 => _buildSubjectsTab(context, ecsState, notifier),
-          2 => _buildClassroomsTab(context, ecsState, notifier),
-          3 => _buildTeachersTab(context, ecsState, notifier),
-          4 => _buildLearnersTab(context, ecsState, notifier),
-          5 => SchoolSetupArchiveVaultTab(
-            ecs: ecsState,
-            notifier: notifier,
-            isBusy: isBusy,
-            onRunLocked: runLockedAction,
+        ScholaTabLoadingGate(
+          tabKey: 'setup_tab_$_activeTab',
+          loadingMessage: _setupTabLoadingMessage(_activeTab),
+          isDataLoading: false,
+          child: switch (_activeTab) {
+            1 => _buildSubjectsTab(context, ecsState, notifier),
+            2 => _buildClassroomsTab(context, ecsState, notifier),
+            3 => _buildTeachersTab(context, ecsState, notifier),
+            4 => _buildLearnersTab(context, ecsState, notifier),
+            5 => SchoolSetupArchiveVaultTab(
+              ecs: ecsState,
+              notifier: notifier,
+              isBusy: isBusy,
+              onRunLocked: runLockedAction,
+            ),
+            6 => SchoolSetupAcademicYearsTab(
+              ecs: ecsState,
+              notifier: notifier,
+              isBusy: isBusy,
+              onRunLocked: runLockedAction,
+            ),
+            7 => const ReusableCatalogRegistryView(allowDelete: true),
+            _ => _buildChecklistTab(context, ecsState, notifier),
+          },
+        ),
+            ],
           ),
-          6 => SchoolSetupAcademicYearsTab(
-            ecs: ecsState,
-            notifier: notifier,
-            isBusy: isBusy,
-            onRunLocked: runLockedAction,
-          ),
-          7 => const ReusableCatalogRegistryView(allowDelete: true),
-          _ => _buildChecklistTab(context, ecsState, notifier),
-        },
+        ),
       ],
     );
+  }
+
+  String _setupTabLoadingMessage(int tabIndex) {
+    switch (tabIndex) {
+      case 1:
+        return 'Loading subjects & learning areas...';
+      case 2:
+        return 'Loading classroom streams & rooms...';
+      case 3:
+        return 'Loading teachers & staff assignments...';
+      case 4:
+        return 'Loading learner roster & admissions...';
+      case 5:
+        return 'Loading protected archive vault...';
+      case 6:
+        return 'Loading academic years & rollover history...';
+      case 7:
+        return 'Loading reusable content codes & rubrics...';
+      default:
+        return 'Loading school deployment checklist...';
+    }
   }
 
   Widget _buildChecklistTab(
@@ -1291,34 +1334,40 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               if (_learnerCohort != 'enrolled')
                 SizedBox(
                   width: 170,
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey((
-                      'setup_exit_yr',
-                      _exitedYearFilter,
-                      ecs.exitedYears.length,
-                    )),
-                    initialValue:
-                        _exitedYearFilter == 'ALL' ||
-                            ecs.exitedYears.contains(_exitedYearFilter)
-                        ? _exitedYearFilter
-                        : 'ALL',
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Cohort Year'),
-                    items: [
-                      const DropdownMenuItem(
-                        value: 'ALL',
-                        child: Text('All Years'),
-                      ),
-                      ...ecs.exitedYears.map(
-                        (y) =>
-                            DropdownMenuItem(value: y, child: Text('Year $y')),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        setState(() => _exitedYearFilter = v);
-                      }
-                    },
+                  child: ScholaLottieDropdownField(
+                    isLoading:
+                        ecs.hasAnyLoadingScope && ecs.exitedYears.isEmpty,
+                    labelText: 'Cohort Year',
+                    loadingMessage: 'Loading exit years...',
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey((
+                        'setup_exit_yr',
+                        _exitedYearFilter,
+                        ecs.exitedYears.length,
+                      )),
+                      initialValue:
+                          _exitedYearFilter == 'ALL' ||
+                              ecs.exitedYears.contains(_exitedYearFilter)
+                          ? _exitedYearFilter
+                          : 'ALL',
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Cohort Year'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: 'ALL',
+                          child: Text('All Years'),
+                        ),
+                        ...ecs.exitedYears.map(
+                          (y) =>
+                              DropdownMenuItem(value: y, child: Text('Year $y')),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() => _exitedYearFilter = v);
+                        }
+                      },
+                    ),
                   ),
                 ),
             ],

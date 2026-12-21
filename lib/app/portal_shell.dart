@@ -155,6 +155,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               context,
               moduleKey: 'portal_shell_dialogs',
               loadLibrary: shell_dialogs.loadLibrary,
+              loadingMessage: 'Opening Quick Jump...',
               action: (ctx) => shell_dialogs.showPortalQuickJumpDialog(
                 ctx,
                 ref,
@@ -167,6 +168,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               context,
               moduleKey: 'portal_shell_dialogs',
               loadLibrary: shell_dialogs.loadLibrary,
+              loadingMessage: 'Opening Quick Jump...',
               action: (ctx) => shell_dialogs.showPortalQuickJumpDialog(
                 ctx,
                 ref,
@@ -428,6 +430,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     context,
                     moduleKey: 'portal_shell_dialogs',
                     loadLibrary: shell_dialogs.loadLibrary,
+                    loadingMessage: 'Opening Quick Jump...',
                     action: (ctx) => shell_dialogs.showPortalQuickJumpDialog(
                       ctx,
                       ref,
@@ -493,6 +496,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           context,
                           moduleKey: 'user_guide_dialog',
                           loadLibrary: user_guide_dialog.loadLibrary,
+                          loadingMessage: 'Opening User Guide...',
                           action: (ctx) =>
                               user_guide_dialog.showScholaUserGuideDialog(ctx),
                         ),
@@ -524,6 +528,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           context,
                           moduleKey: 'user_guide_dialog',
                           loadLibrary: user_guide_dialog.loadLibrary,
+                          loadingMessage: 'Opening User Guide...',
                           action: (ctx) =>
                               user_guide_dialog.showScholaUserGuideDialog(ctx),
                         ),
@@ -560,6 +565,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           context,
                           moduleKey: 'user_guide_dialog',
                           loadLibrary: user_guide_dialog.loadLibrary,
+                          loadingMessage: 'Opening User Guide...',
                           action: (ctx) =>
                               user_guide_dialog.showScholaUserGuideDialog(ctx),
                         ),
@@ -633,6 +639,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                 context,
                                 moduleKey: 'portal_shell_dialogs',
                                 loadLibrary: shell_dialogs.loadLibrary,
+                                loadingMessage: 'Opening password settings...',
                                 action: (ctx) => shell_dialogs
                                     .showPortalChangePasswordDialog(ctx, ref),
                               );
@@ -1545,6 +1552,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         context,
                         moduleKey: 'portal_shell_dialogs',
                         loadLibrary: shell_dialogs.loadLibrary,
+                        loadingMessage: 'Opening password setup...',
                         action: (ctx) =>
                             shell_dialogs.showPortalChangePasswordDialog(
                               ctx,
@@ -1754,6 +1762,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           context,
                           moduleKey: 'portal_shell_dialogs',
                           loadLibrary: shell_dialogs.loadLibrary,
+                          loadingMessage: 'Opening navigation menu...',
                           action: (ctx) =>
                               shell_dialogs.showPortalGroupedMenuSheet(
                                 ctx,

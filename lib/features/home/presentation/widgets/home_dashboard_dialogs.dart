@@ -7,6 +7,7 @@ import '../../../../core/ecs/school_entity.dart';
 import '../../../../core/ecs/teacher_scope.dart';
 import '../../../../core/widgets/action_feedback.dart';
 import '../../../../core/widgets/deferred_route_view.dart';
+import '../../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../auth/domain/auth_user.dart';
 import '../../../class_register/domain/attendance_record.dart';
 import '../../domain/attention_items.dart';
@@ -163,6 +164,7 @@ void showUpcomingEventsDrawer(
                           context,
                           moduleKey: 'day_events_dialog',
                           loadLibrary: day_events_dialog.loadLibrary,
+                          loadingMessage: 'Opening event editor...',
                           action: (ctx) =>
                               day_events_dialog.showDayEventsCrudDialog(
                                 context: ctx,
@@ -250,6 +252,7 @@ void showUpcomingEventsDrawer(
                 context,
                 moduleKey: 'day_events_dialog',
                 loadLibrary: day_events_dialog.loadLibrary,
+                loadingMessage: 'Opening event editor...',
                 action: (ctx) => day_events_dialog.showDayEventsCrudDialog(
                   context: ctx,
                   ref: ref,
@@ -301,6 +304,7 @@ Future<void> showQuickLogAbsenceDialog(
   String? selectedLearnerId;
   final remarkCtrl = TextEditingController();
   var saving = false;
+  var fetchingLearners = false;
 
   await showDialog<void>(
     context: context,
@@ -346,35 +350,50 @@ Future<void> showQuickLogAbsenceDialog(
                               setModalState(() {
                                 selectedClassId = v;
                                 selectedLearnerId = null;
+                                fetchingLearners = true;
                               });
-                              await notifier.ensureLearnersLoaded(
-                                classroomId: v,
-                              );
+                              try {
+                                await notifier.ensureLearnersLoaded(
+                                  classroomId: v,
+                                );
+                              } finally {
+                                if (ctx.mounted) {
+                                  setModalState(() => fetchingLearners = false);
+                                }
+                              }
                             },
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(
-                        ('ql_lrn', selectedClassId, selectedLearnerId),
+                    ScholaLottieDropdownField(
+                      isLoading:
+                          fetchingLearners ||
+                          live.isScopeLoading('learners:$selectedClassId'),
+                      labelText: 'Learner',
+                      loadingMessage: 'Loading class learners...',
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey(
+                          ('ql_lrn', selectedClassId, selectedLearnerId),
+                        ),
+                        initialValue: selectedLearnerId,
+                        decoration: InputDecoration(
+                          labelText: 'Learner',
+                          hintText: classLearners.isEmpty
+                              ? 'No enrolled learners in stream'
+                              : null,
+                        ),
+                        items: classLearners
+                            .map(
+                              (l) => DropdownMenuItem(
+                                value: l.id,
+                                child: Text('${l.name} (${l.admissionNo})'),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: saving || classLearners.isEmpty
+                            ? null
+                            : (v) =>
+                                setModalState(() => selectedLearnerId = v),
                       ),
-                      initialValue: selectedLearnerId,
-                      decoration: InputDecoration(
-                        labelText: 'Learner',
-                        hintText: classLearners.isEmpty
-                            ? 'No enrolled learners in stream'
-                            : null,
-                      ),
-                      items: classLearners
-                          .map(
-                            (l) => DropdownMenuItem(
-                              value: l.id,
-                              child: Text('${l.name} (${l.admissionNo})'),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: saving || classLearners.isEmpty
-                          ? null
-                          : (v) => setModalState(() => selectedLearnerId = v),
                     ),
                     const SizedBox(height: 12),
                     Row(
