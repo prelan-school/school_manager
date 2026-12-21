@@ -28,30 +28,39 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
   String _filterMode = 'all'; // 'all' | 'planned' | 'in_progress' | 'taught'
   String _classroomFilter = 'ALL';
   String _subjectFilter = 'ALL';
-  bool _initialLoading = true;
   bool _pageDataLoading = false;
+  final Set<String> _loadedClassScopes = {};
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadLessonPlansData();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final ecs = ref.read(schoolEcsProvider);
+      if (ecs.isLiveSynced) {
+        await ref.read(schoolEcsProvider.notifier).ensureCatalogLoaded();
+      }
     });
   }
+
+  bool _isScopeLoaded(SchoolEcsState ecs, String classKey) =>
+      !ecs.isLiveSynced ||
+      _loadedClassScopes.contains('ALL') ||
+      _loadedClassScopes.contains(classKey);
 
   Future<void> _loadLessonPlansData({
     String? classroomId,
     bool forceRefresh = false,
   }) async {
-    if (!_initialLoading && mounted) {
+    if (mounted) {
       setState(() => _pageDataLoading = true);
     }
     try {
-      final cleanClass =
-          (classroomId == null || classroomId == 'ALL') ? null : classroomId;
+      final scopeKey =
+          (classroomId == null || classroomId.isEmpty) ? 'ALL' : classroomId;
+      final cleanClass = scopeKey == 'ALL' ? null : scopeKey;
       final notifier = ref.read(schoolEcsProvider.notifier);
+      await notifier.ensureCatalogLoaded(forceRefresh: forceRefresh);
       await Future.wait([
-        notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
         notifier.ensureLessonPlansLoaded(
           classroomId: cleanClass,
           forceRefresh: forceRefresh,
@@ -61,12 +70,12 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           forceRefresh: forceRefresh,
         ),
       ]);
+      if (mounted) {
+        setState(() => _loadedClassScopes.add(scopeKey));
+      }
     } finally {
       if (mounted) {
-        setState(() {
-          _initialLoading = false;
-          _pageDataLoading = false;
-        });
+        setState(() => _pageDataLoading = false);
       }
     }
   }
@@ -446,8 +455,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
     final taughtCount =
         yearPlans.where((lp) => lp.status == LessonStatus.taught).length;
 
-    final showPageOverlay =
-        _initialLoading || _pageDataLoading || ecs.hasAnyLoadingScope;
+    final showPageOverlay = _pageDataLoading;
 
     return ScholaPageContainer(
       children: [
@@ -466,12 +474,25 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
               : 'Prepare curriculum lessons for ${ecs.activeAcademicYear}, inherit scheme targets, attach resources and assessment methods, and track taught syllabus progress.',
           actions: [
             OutlinedButton.icon(
-              onPressed: () => _loadLessonPlansData(
-                classroomId: effectiveClassFilter,
-                forceRefresh: true,
+              onPressed: _pageDataLoading
+                  ? null
+                  : () => _loadLessonPlansData(
+                        classroomId: effectiveClassFilter,
+                        forceRefresh: _isScopeLoaded(ecs, effectiveClassFilter),
+                      ),
+              icon: Icon(
+                _isScopeLoaded(ecs, effectiveClassFilter)
+                    ? Icons.refresh
+                    : Icons.download_outlined,
+                size: 16,
               ),
-              icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('Refresh'),
+              label: Text(
+                _pageDataLoading
+                    ? 'Loading...'
+                    : (_isScopeLoaded(ecs, effectiveClassFilter)
+                        ? 'Refresh'
+                        : 'Load Plans'),
+              ),
             ),
             if (canEdit) ...[
               OutlinedButton.icon(
@@ -633,7 +654,6 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                         setState(() {
                           _classroomFilter = v;
                         });
-                        _loadLessonPlansData(classroomId: v);
                       }
                     },
                   ),
@@ -680,6 +700,28 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                   ),
                 ),
               ),
+              FilledButton.icon(
+                onPressed: _pageDataLoading
+                    ? null
+                    : () => _loadLessonPlansData(
+                          classroomId: effectiveClassFilter,
+                          forceRefresh:
+                              _isScopeLoaded(ecs, effectiveClassFilter),
+                        ),
+                icon: Icon(
+                  _isScopeLoaded(ecs, effectiveClassFilter)
+                      ? Icons.refresh
+                      : Icons.download_outlined,
+                  size: 16,
+                ),
+                label: Text(
+                  _pageDataLoading
+                      ? 'Loading...'
+                      : (_isScopeLoaded(ecs, effectiveClassFilter)
+                          ? 'Refresh Plans'
+                          : 'Load Plans'),
+                ),
+              ),
             ],
           ),
         ),
@@ -691,7 +733,23 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (filtered.isEmpty)
+              if (!_isScopeLoaded(ecs, effectiveClassFilter))
+                ScholaEmptyState(
+                  icon: Icons.menu_book_outlined,
+                  title: 'Ready to load lesson plans',
+                  message:
+                      'Choose a classroom (or All Classrooms) above and click Load Plans to fetch only what you need.',
+                  action: FilledButton.icon(
+                    onPressed: _pageDataLoading
+                        ? null
+                        : () => _loadLessonPlansData(
+                              classroomId: effectiveClassFilter,
+                            ),
+                    icon: const Icon(Icons.download_outlined, size: 16),
+                    label: const Text('Load Plans'),
+                  ),
+                )
+              else if (filtered.isEmpty)
           ScholaEmptyState(
             icon: Icons.menu_book_outlined,
             title: 'No matching lesson plans',

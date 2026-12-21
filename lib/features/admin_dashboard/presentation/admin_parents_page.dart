@@ -26,34 +26,36 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
   String _search = '';
   String _selectedParentKey = 'all';
   String _selectedZoneFilter = 'all';
-  bool _initialLoading = true;
+  bool _hasLoadedFamilies = false;
   bool _pageDataLoading = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadParentAnalyticsData();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final ecs = ref.read(schoolEcsProvider);
+      if (ecs.isLiveSynced) {
+        await ref.read(schoolEcsProvider.notifier).ensureCatalogLoaded();
+      } else if (mounted) {
+        setState(() => _hasLoadedFamilies = true);
+      }
     });
   }
 
   Future<void> _loadParentAnalyticsData({bool forceRefresh = false}) async {
-    if (!_initialLoading && mounted) {
+    if (mounted) {
       setState(() => _pageDataLoading = true);
     }
     try {
       final notifier = ref.read(schoolEcsProvider.notifier);
-      await Future.wait([
-        notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
-        notifier.ensureAssessmentsLoaded(forceRefresh: forceRefresh),
-        notifier.ensureDiaryLoaded(forceRefresh: forceRefresh),
-      ]);
+      await notifier.ensureCatalogLoaded(forceRefresh: forceRefresh);
+      await notifier.ensureLearnersLoaded(forceRefresh: forceRefresh);
+      if (mounted) {
+        setState(() => _hasLoadedFamilies = true);
+      }
     } finally {
       if (mounted) {
-        setState(() {
-          _initialLoading = false;
-          _pageDataLoading = false;
-        });
+        setState(() => _pageDataLoading = false);
       }
     }
   }
@@ -282,8 +284,8 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
         ? 100
         : ((totalSigned / totalDiary) * 100).round();
 
-    final showPageOverlay =
-        _initialLoading || _pageDataLoading || ecs.hasAnyLoadingScope;
+    final isLoaded = !ecs.isLiveSynced || _hasLoadedFamilies;
+    final showPageOverlay = _pageDataLoading;
 
     return ScholaPageContainer(
       children: [
@@ -297,14 +299,21 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
               ScholaSectionHeader(
           title: 'Families & Catchment Zones',
           subtitle:
-              'Manage transport catchment routes, inspect guardian-to-child links, and monitor diary engagement.',
+              'Manage transport catchment routes and view guardian-to-child links on demand.',
           actions: [
             OutlinedButton.icon(
-              onPressed: ecs.hasAnyLoadingScope
+              onPressed: _pageDataLoading
                   ? null
-                  : () => _loadParentAnalyticsData(forceRefresh: true),
-              icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('Refresh'),
+                  : () => _loadParentAnalyticsData(forceRefresh: isLoaded),
+              icon: Icon(
+                isLoaded ? Icons.refresh : Icons.download_outlined,
+                size: 16,
+              ),
+              label: Text(
+                _pageDataLoading
+                    ? 'Loading...'
+                    : (isLoaded ? 'Refresh' : 'Load Families'),
+              ),
             ),
             FilledButton.icon(
               onPressed: isBusy ? null : () => _openLocationDialog(),
@@ -719,7 +728,21 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
           ),
         ),
         const SizedBox(height: 16),
-        if (filtered.isEmpty)
+        if (!isLoaded)
+          ScholaEmptyState(
+            icon: Icons.family_restroom_outlined,
+            title: 'Ready to load families',
+            message:
+                'Click Load Families when you want to view guardian households and learner links.',
+            action: FilledButton.icon(
+              onPressed: _pageDataLoading
+                  ? null
+                  : () => _loadParentAnalyticsData(),
+              icon: const Icon(Icons.download_outlined, size: 16),
+              label: const Text('Load Families'),
+            ),
+          )
+        else if (filtered.isEmpty)
           ScholaEmptyState(
             icon: Icons.family_restroom_outlined,
             title: families.isEmpty

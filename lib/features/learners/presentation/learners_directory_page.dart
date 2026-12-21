@@ -28,49 +28,98 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
   final TextEditingController _searchCtrl = TextEditingController();
   Timer? _searchDebounce;
   String _search = '';
-  String _classroomId = 'all';
+  String _classroomId = '';
   String _cohort = 'enrolled'; // 'enrolled' | 'graduated' | 'transferred'
   String _exitedYear = 'ALL';
   int _currentPage = 0;
   int _pageSize = 24;
-  bool _initialLoading = true;
   bool _pageDataLoading = false;
+  final Set<String> _loadedEnrolledClassIds = {};
+  final Set<String> _loadedExitedScopes = {};
 
   @override
   void initState() {
     super.initState();
     final requestedClassroom = ref.read(learnersFilterClassroomProvider);
-    if (requestedClassroom != null) {
+    if (requestedClassroom != null && requestedClassroom.isNotEmpty) {
       _classroomId = requestedClassroom;
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      if (ref.read(learnersFilterClassroomProvider) != null) {
+      final ecs = ref.read(schoolEcsProvider);
+      final req = ref.read(learnersFilterClassroomProvider);
+      if (req != null) {
         ref.read(learnersFilterClassroomProvider.notifier).state = null;
       }
-      _loadDirectoryData();
+      if (!ecs.isLiveSynced) {
+        return;
+      }
+      await ref.read(schoolEcsProvider.notifier).ensureCatalogLoaded();
+      if (!mounted) return;
+      if (req != null && req.isNotEmpty) {
+        setState(() {
+          _classroomId = req;
+          _cohort = 'enrolled';
+        });
+        await _loadSelectedCohort(forceRefresh: false);
+      }
     });
   }
 
-  Future<void> _loadDirectoryData({bool forceRefresh = false}) async {
-    if (!_initialLoading && mounted) {
+  String _exitedScopeKey(String cohort, String year) => '$cohort:$year';
+
+  bool _isCurrentOrderLoaded(SchoolEcsState ecs, String effectiveClassId) {
+    if (!ecs.isLiveSynced) return true;
+    if (_cohort == 'enrolled') {
+      return _loadedEnrolledClassIds.contains('all') ||
+          _loadedEnrolledClassIds.contains(effectiveClassId);
+    }
+    return _loadedExitedScopes.contains(_exitedScopeKey(_cohort, 'ALL')) ||
+        _loadedExitedScopes.contains(_exitedScopeKey(_cohort, _exitedYear));
+  }
+
+  Future<void> _loadSelectedCohort({
+    String? classroomIdOverride,
+    bool forceRefresh = false,
+  }) async {
+    if (_pageDataLoading) return;
+    if (mounted) {
       setState(() => _pageDataLoading = true);
     }
     try {
       final notifier = ref.read(schoolEcsProvider.notifier);
-      await Future.wait([
-        notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
-        notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
-        notifier.ensureAssessmentsLoaded(forceRefresh: forceRefresh),
-        notifier.ensureDiaryLoaded(forceRefresh: forceRefresh),
-        notifier.ensureAttendanceLoaded(forceRefresh: forceRefresh),
-      ]);
+      await notifier.ensureCatalogLoaded();
+      if (_cohort == 'enrolled') {
+        final targetClass = (classroomIdOverride ?? _classroomId).trim();
+        if (targetClass.isEmpty) {
+          return;
+        }
+        await notifier.ensureLearnersLoaded(
+          classroomId: targetClass == 'all' ? null : targetClass,
+          forceRefresh: forceRefresh,
+        );
+        if (mounted) {
+          setState(() {
+            _loadedEnrolledClassIds.add(targetClass);
+            _currentPage = 0;
+          });
+        }
+      } else {
+        await notifier.ensureExitedLearnersLoaded(
+          exitType: _cohort,
+          year: _exitedYear == 'ALL' ? null : _exitedYear,
+          forceRefresh: forceRefresh,
+        );
+        if (mounted) {
+          setState(() {
+            _loadedExitedScopes.add(_exitedScopeKey(_cohort, _exitedYear));
+            _currentPage = 0;
+          });
+        }
+      }
     } finally {
       if (mounted) {
-        setState(() {
-          _initialLoading = false;
-          _pageDataLoading = false;
-        });
+        setState(() => _pageDataLoading = false);
       }
     }
   }
@@ -119,6 +168,9 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
           _currentPage = 0;
         });
         ref.read(learnersFilterClassroomProvider.notifier).state = null;
+        if (ref.read(schoolEcsProvider).isLiveSynced) {
+          _loadSelectedCohort(classroomIdOverride: next);
+        }
       }
     });
     final p = context.schola;
@@ -128,11 +180,23 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
     final scope = TeacherScope.resolve(ecs, role: role, user: user);
     final visibleClassrooms = scope.visibleClassrooms(ecs);
     final classNameById = {for (final c in ecs.classrooms) c.id: c.name};
+    if (_classroomId.isEmpty && visibleClassrooms.isNotEmpty) {
+      _classroomId = visibleClassrooms.first.id;
+    }
     final effectiveClassroomId = (_classroomId == 'all' ||
             visibleClassrooms.any((c) => c.id == _classroomId))
         ? _classroomId
-        : 'all';
+        : (visibleClassrooms.firstOrNull?.id ?? 'all');
     final selectedParentLearnerId = ref.watch(selectedParentLearnerIdProvider);
+    final isParent = role == PortalRole.parent;
+    final isOrderLoaded =
+        isParent || _isCurrentOrderLoaded(ecs, effectiveClassroomId);
+    final activeYearNum = int.tryParse(ecs.activeAcademicYear) ?? DateTime.now().year;
+    final menuExitYears = ({
+      ...ecs.exitedYears,
+      for (var y = activeYearNum; y >= activeYearNum - 4; y--) '$y',
+    }.toList()
+      ..sort((a, b) => b.compareTo(a)));
 
     bool canViewExited(ExitedLearnerRecord r) =>
         !scope.isTeacher ||
@@ -206,15 +270,16 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
         ? (role == PortalRole.teacher ? 'All My Classes' : 'All Classrooms')
         : (classNameById[effectiveClassroomId] ?? effectiveClassroomId);
 
-    final showPageOverlay =
-        _initialLoading || _pageDataLoading || ecs.hasAnyLoadingScope;
+    final showPageOverlay = _pageDataLoading;
 
     return ScholaPageContainer(
       children: [
         ScholaLoadingOverlay(
           isLoading: showPageOverlay,
-          message: 'Loading learners directory...',
-          subtitle: 'Syncing active, graduated, and transferred cohorts...',
+          message: _cohortLoadingMessage(_cohort),
+          subtitle: _cohort == 'enrolled'
+              ? 'Loading $activeClassroomLabel learners...'
+              : 'Loading $_cohort records${_exitedYear == 'ALL' ? '' : ' for $_exitedYear'}...',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -353,7 +418,7 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                   child: ScholaLottieDropdownField(
                     isLoading:
                         ecs.hasAnyLoadingScope && visibleClassrooms.isEmpty,
-                    labelText: 'Classroom',
+                    labelText: 'Class / Stream',
                     loadingMessage: 'Loading classrooms...',
                     child: DropdownButtonFormField<String>(
                       key: ValueKey((
@@ -364,9 +429,15 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                       initialValue: effectiveClassroomId,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Classroom',
+                        labelText: 'Class / Stream',
                       ),
                       items: [
+                        ...visibleClassrooms.map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Text(c.name, overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
                         DropdownMenuItem(
                           value: 'all',
                           child: Text(
@@ -374,12 +445,6 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                                 ? 'All My Classes'
                                 : 'All Classrooms',
                             overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        ...visibleClassrooms.map(
-                          (c) => DropdownMenuItem(
-                            value: c.id,
-                            child: Text(c.name, overflow: TextOverflow.ellipsis),
                           ),
                         ),
                       ],
@@ -397,46 +462,66 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
               else
                 SizedBox(
                   width: 170,
-                  child: ScholaLottieDropdownField(
-                    isLoading:
-                        ecs.hasAnyLoadingScope && ecs.exitedYears.isEmpty,
-                    labelText: 'Cohort Year',
-                    loadingMessage: 'Loading exit years...',
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey(
-                        ('dd_exit_yr', _exitedYear, ecs.exitedYears.length),
-                      ),
-                      initialValue: _exitedYear == 'ALL' ||
-                              ecs.exitedYears.contains(_exitedYear)
-                          ? _exitedYear
-                          : 'ALL',
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Cohort Year',
-                      ),
-                      items: [
-                        const DropdownMenuItem(
-                          value: 'ALL',
-                          child: Text('All Years'),
-                        ),
-                        ...ecs.exitedYears.map(
-                          (y) => DropdownMenuItem(
-                            value: y,
-                            child: Text('Year $y'),
-                          ),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) {
-                          setState(() {
-                            _exitedYear = v;
-                            _currentPage = 0;
-                          });
-                        }
-                      },
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey(
+                      ('dd_exit_yr', _exitedYear, menuExitYears.length),
                     ),
+                    initialValue: _exitedYear == 'ALL' ||
+                            menuExitYears.contains(_exitedYear)
+                        ? _exitedYear
+                        : 'ALL',
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Exit Year',
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: 'ALL',
+                        child: Text('All Years'),
+                      ),
+                      ...menuExitYears.map(
+                        (y) => DropdownMenuItem(
+                          value: y,
+                          child: Text('Year $y'),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) {
+                        setState(() {
+                          _exitedYear = v;
+                          _currentPage = 0;
+                        });
+                      }
+                    },
                   ),
                 ),
+              FilledButton.icon(
+                onPressed: _pageDataLoading ||
+                        (_cohort == 'enrolled' &&
+                            visibleClassrooms.isEmpty &&
+                            effectiveClassroomId != 'all')
+                    ? null
+                    : () => _loadSelectedCohort(
+                          classroomIdOverride: effectiveClassroomId,
+                          forceRefresh: isOrderLoaded,
+                        ),
+                icon: Icon(
+                  isOrderLoaded ? Icons.refresh : Icons.download_outlined,
+                  size: 16,
+                ),
+                label: Text(
+                  _pageDataLoading
+                      ? 'Loading...'
+                      : (isOrderLoaded
+                          ? 'Refresh'
+                          : (_cohort == 'enrolled'
+                              ? 'Load Learners'
+                              : (_cohort == 'graduated'
+                                  ? 'Load Graduated'
+                                  : 'Load Transferred'))),
+                ),
+              ),
             ],
           ],
         ),
@@ -453,17 +538,26 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
               options: [
                 ScholaSegmentOption(
                   value: 'enrolled',
-                  label: 'Enrolled (${activeLearners.length})',
+                  label: (!ecs.isLiveSynced ||
+                          _loadedEnrolledClassIds.isNotEmpty)
+                      ? 'Enrolled (${activeLearners.length})'
+                      : 'Enrolled',
                   icon: Icons.school_outlined,
                 ),
                 ScholaSegmentOption(
                   value: 'graduated',
-                  label: 'Graduated (${scopedGraduatedAll.length})',
+                  label: (!ecs.isLiveSynced ||
+                          _loadedExitedScopes.any((k) => k.startsWith('graduated:')))
+                      ? 'Graduated (${scopedGraduatedAll.length})'
+                      : 'Graduated',
                   icon: Icons.workspace_premium_outlined,
                 ),
                 ScholaSegmentOption(
                   value: 'transferred',
-                  label: 'Transferred (${scopedTransferredAll.length})',
+                  label: (!ecs.isLiveSynced ||
+                          _loadedExitedScopes.any((k) => k.startsWith('transferred:')))
+                      ? 'Transferred (${scopedTransferredAll.length})'
+                      : 'Transferred',
                   icon: Icons.swap_horiz_outlined,
                 ),
               ],
@@ -478,7 +572,38 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (displayLearners.isEmpty)
+              if (!isOrderLoaded)
+                ScholaEmptyState(
+                  icon: _cohort == 'enrolled'
+                      ? Icons.school_outlined
+                      : (_cohort == 'graduated'
+                          ? Icons.workspace_premium_outlined
+                          : Icons.swap_horiz_outlined),
+                  title: _cohort == 'enrolled'
+                      ? 'Ready to load $activeClassroomLabel'
+                      : (_cohort == 'graduated'
+                          ? 'Ready to load graduated learners'
+                          : 'Ready to load transferred learners'),
+                  message: _cohort == 'enrolled'
+                      ? 'Choose a class stream above and click Load Learners to fetch only the group you need.'
+                      : 'Pick an exit year above (or leave All Years) and click Load to view those records.',
+                  action: FilledButton.icon(
+                    onPressed: _pageDataLoading
+                        ? null
+                        : () => _loadSelectedCohort(
+                              classroomIdOverride: effectiveClassroomId,
+                            ),
+                    icon: const Icon(Icons.download_outlined, size: 16),
+                    label: Text(
+                      _cohort == 'enrolled'
+                          ? 'Load $activeClassroomLabel'
+                          : (_cohort == 'graduated'
+                              ? 'Load Graduated'
+                              : 'Load Transferred'),
+                    ),
+                  ),
+                )
+              else if (displayLearners.isEmpty)
           ScholaEmptyState(
             icon: Icons.groups_outlined,
             title: role == PortalRole.parent
@@ -491,11 +616,11 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                             ? 'No graduated learners found'
                             : 'No transferred learners found',
             message: role == PortalRole.parent
-                ? 'Ask your school administrator to link your guardian account to a learner profile in Schema Studio.'
+                ? 'Ask your school administrator to link your guardian account to a learner profile in School Setup.'
                 : (role == PortalRole.teacher && visibleClassrooms.isEmpty)
                     ? 'No stream lists you as class teacher yet.'
                     : _cohort == 'enrolled'
-                        ? 'Try adjusting your classroom filter or search query.'
+                        ? 'Try another class stream or clear your search.'
                         : _exitedYear == 'ALL'
                             ? 'Graduated and transferred learners appear here once recorded.'
                             : 'No learners recorded in $_cohort for $_exitedYear.',
@@ -509,7 +634,6 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                       _searchCtrl.clear();
                       setState(() {
                         _search = '';
-                        _classroomId = 'all';
                         _exitedYear = 'ALL';
                         _currentPage = 0;
                       });

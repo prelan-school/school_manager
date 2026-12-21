@@ -2077,19 +2077,36 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   }
 
   /// Loads exited student cohorts from flat `exited_learners/{learnerId}`.
+  /// When [exitType] is `'graduated'` or `'transferred'`, queries only that
+  /// cohort using a single-field index and filters [year] in memory.
   Future<void> ensureExitedLearnersLoaded({
+    String? exitType,
     String? year,
     bool forceRefresh = false,
   }) {
     if (_currentUser?.role == PortalRole.parent) {
       return Future.value();
     }
+    final cleanType = (exitType ?? '').trim().toLowerCase();
+    final isScopedType =
+        cleanType == 'graduated' || cleanType == 'transferred';
+    final cleanYear =
+        (year != null && year.trim().isNotEmpty && year.trim() != 'ALL')
+            ? year.trim()
+            : null;
+    final scope = !isScopedType
+        ? 'exited_learners:ALL'
+        : 'exited_learners:$cleanType:${cleanYear ?? 'ALL'}';
     return _loadScope(
-      scope: 'exited_learners:ALL',
+      scope: scope,
       allScope: 'exited_learners:ALL',
       forceRefresh: forceRefresh,
       loader: (db) async {
-        final snap = await db.collection('exited_learners').get();
+        Query<Map<String, dynamic>> query = db.collection('exited_learners');
+        if (isScopedType) {
+          query = query.where('exitType', isEqualTo: cleanType);
+        }
+        final snap = await query.get();
         if (!mounted) return;
         final gradFetched = <ExitedLearnerRecord>[];
         final transFetched = <ExitedLearnerRecord>[];
@@ -2097,21 +2114,46 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           final rec = ExitedLearnerRecord.fromMap(
             doc.id,
             doc.data(),
-            defaultExitType: 'graduated',
+            defaultExitType: isScopedType ? cleanType : 'graduated',
             defaultYear: state.activeAcademicYear,
           );
+          if (cleanYear != null && rec.exitYear != cleanYear) {
+            continue;
+          }
           if (rec.isTransferred) {
             transFetched.add(rec);
           } else {
             gradFetched.add(rec);
           }
         }
-        gradFetched.sort((a, b) => b.exitedAt.compareTo(a.exitedAt));
-        transFetched.sort((a, b) => b.exitedAt.compareTo(a.exitedAt));
-        state = state.copyWith(
-          graduatedLearners: gradFetched,
-          transferredLearners: transFetched,
-        );
+        if (!isScopedType) {
+          gradFetched.sort((a, b) => b.exitedAt.compareTo(a.exitedAt));
+          transFetched.sort((a, b) => b.exitedAt.compareTo(a.exitedAt));
+          state = state.copyWith(
+            graduatedLearners: gradFetched,
+            transferredLearners: transFetched,
+          );
+          return;
+        }
+        if (cleanType == 'transferred') {
+          final merged = _mergeById(
+            state.transferredLearners
+                .where((r) => cleanYear == null ? false : r.exitYear != cleanYear)
+                .toList(),
+            transFetched,
+            (r) => r.id,
+          )..sort((a, b) => b.exitedAt.compareTo(a.exitedAt));
+          state = state.copyWith(transferredLearners: merged);
+        } else {
+          final merged = _mergeById(
+            state.graduatedLearners
+                .where((r) => cleanYear == null ? false : r.exitYear != cleanYear)
+                .toList(),
+            gradFetched,
+            (r) => r.id,
+          )..sort((a, b) => b.exitedAt.compareTo(a.exitedAt));
+          state = state.copyWith(graduatedLearners: merged);
+        }
       },
     );
   }
