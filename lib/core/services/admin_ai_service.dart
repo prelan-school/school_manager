@@ -23,6 +23,32 @@ class AdminAiService {
     _appCheckActivated = active;
   }
 
+  static bool get isAppCheckActivated => _appCheckActivated;
+
+  static GenerativeModel createStructuredModel({
+    required String systemInstruction,
+    required Schema schema,
+    double temperature = 0.25,
+  }) {
+    if (Firebase.apps.isEmpty) {
+      throw StateError(
+        'Firebase is not connected (Demo Mode). Sign in with Firebase to generate live Gemini drafts.',
+      );
+    }
+    return FirebaseAI.googleAI(
+      appCheck: _appCheckActivated ? FirebaseAppCheck.instance : null,
+      auth: FirebaseAuth.instance,
+    ).generativeModel(
+      model: _modelName,
+      systemInstruction: Content.system(systemInstruction),
+      generationConfig: GenerationConfig(
+        responseMimeType: 'application/json',
+        responseSchema: schema,
+        temperature: temperature,
+      ),
+    );
+  }
+
   static final Schema _briefingSchema = Schema.object(
     description:
         'Prioritized school administration briefing ordered from most urgent to least urgent.',

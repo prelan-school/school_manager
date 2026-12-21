@@ -7,6 +7,7 @@ import '../ecs/admin_ai_insights.dart';
 import '../ecs/ecs_seed_data.dart';
 import '../ecs/school_entity.dart';
 import '../services/admin_ai_service.dart';
+import 'ai_draft_dialogs.dart';
 import 'blocking_lottie_overlay.dart';
 
 class AdminAiBriefingCard extends ConsumerStatefulWidget {
@@ -220,18 +221,35 @@ class _AdminAiBriefingCardState extends ConsumerState<AdminAiBriefingCard> {
                   ),
                 ],
               ),
-              FilledButton.icon(
-                onPressed: _loading ? null : _generateAiInsights,
-                icon: _loading
-                    ? const ScholaLottieLoader(size: 18)
-                    : const Icon(Icons.auto_awesome_outlined, size: 16),
-                label: Text(
-                  _loading
-                      ? 'Analyzing School Data...'
-                      : (report.fromAiApi
-                            ? 'Refresh AI Insights'
-                            : 'Generate AI Insights'),
-                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _loading
+                        ? null
+                        : () => showAdminAiActionPlanDialog(
+                              context: context,
+                              ref: ref,
+                              report: report,
+                            ),
+                    icon: const Icon(Icons.checklist_outlined, size: 16),
+                    label: const Text('Action Plan & Cover'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: _loading ? null : _generateAiInsights,
+                    icon: _loading
+                        ? const ScholaLottieLoader(size: 18)
+                        : const Icon(Icons.auto_awesome_outlined, size: 16),
+                    label: Text(
+                      _loading
+                          ? 'Analyzing School Data...'
+                          : (report.fromAiApi
+                                ? 'Refresh AI Insights'
+                                : 'Generate AI Insights'),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

@@ -8,6 +8,7 @@ import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/ai_draft_dialogs.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../../core/widgets/unique_conflict_banner.dart';
@@ -212,7 +213,49 @@ Future<void> showDiaryEntryDialog({
                   .toList();
 
           return AlertDialog(
-            title: const Text('Add Daily Diary Note'),
+            title: Row(
+              children: [
+                const Expanded(child: Text('Add Daily Diary Note')),
+                TextButton.icon(
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          final subjName = selectableSubjects
+                                  .where((s) => s.id == selectedSubjectId)
+                                  .firstOrNull
+                                  ?.name ??
+                              'General';
+                          final strandTitle = matchingStrands
+                              .where((s) => s.id == selectedStrandId)
+                              .firstOrNull
+                              ?.title;
+                          final substrandTitle = matchingSubstrands
+                              .where((s) => s.id == selectedSubstrandId)
+                              .firstOrNull
+                              ?.title;
+                          final draft = await showAiDiaryDraftDialog(
+                            context: ctx,
+                            classroomLabel: currentCls?.name ?? 'Class',
+                            subjectName: subjName,
+                            strandTitle: strandTitle,
+                            substrandTitle: substrandTitle,
+                            isClassBroadcast: false,
+                          );
+                          if (draft == null) return;
+                          setState(() {
+                            hwCtrl.text = draft.homeworkSummary;
+                            if (draft.cslActivity.isNotEmpty) {
+                              cslCtrl.text = draft.cslActivity;
+                            }
+                            noteCtrl.text = draft.teacherNote;
+                            error = null;
+                          });
+                        },
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 15),
+                  label: const Text('Draft with AI'),
+                ),
+              ],
+            ),
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 540),
               child: SingleChildScrollView(
@@ -1223,7 +1266,50 @@ Future<void> showBroadcastDiaryDialog({
                   .toList();
 
           return AlertDialog(
-            title: const Text('Send Diary Note to Class'),
+            title: Row(
+              children: [
+                const Expanded(child: Text('Send Diary Note to Class')),
+                TextButton.icon(
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          final subjName = selectableSubjects
+                                  .where((s) => s.id == selectedSubjectId)
+                                  .firstOrNull
+                                  ?.name ??
+                              'General';
+                          final strandTitle = matchingStrands
+                              .where((s) => s.id == selectedStrandId)
+                              .firstOrNull
+                              ?.title;
+                          final substrandTitle = matchingSubstrands
+                              .where((s) => s.id == selectedSubstrandId)
+                              .firstOrNull
+                              ?.title;
+                          final draft = await showAiDiaryDraftDialog(
+                            context: ctx,
+                            classroomLabel:
+                                targetCls?.name ?? selectedClassroomId,
+                            subjectName: subjName,
+                            strandTitle: strandTitle,
+                            substrandTitle: substrandTitle,
+                            isClassBroadcast: true,
+                          );
+                          if (draft == null) return;
+                          setState(() {
+                            hwCtrl.text = draft.homeworkSummary;
+                            if (draft.cslActivity.isNotEmpty) {
+                              cslCtrl.text = draft.cslActivity;
+                            }
+                            noteCtrl.text = draft.teacherNote;
+                            error = null;
+                          });
+                        },
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 15),
+                  label: const Text('Draft with AI'),
+                ),
+              ],
+            ),
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
               child: SingleChildScrollView(

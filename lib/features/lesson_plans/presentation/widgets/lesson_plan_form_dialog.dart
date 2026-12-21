@@ -7,6 +7,7 @@ import '../../../../core/ecs/school_entity.dart';
 import '../../../../core/ecs/teacher_scope.dart';
 import '../../../../core/ecs/uniqueness_engine.dart';
 import '../../../../core/widgets/action_feedback.dart';
+import '../../../../core/widgets/ai_draft_dialogs.dart';
 import '../../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../../../core/widgets/unique_conflict_banner.dart';
@@ -142,6 +143,9 @@ Future<void> showLessonPlanFormDialog({
   final assessmentActivityCtrl = TextEditingController(
     text: existing?.assessmentActivity ?? '',
   );
+  var keyInquiryQuestions = List<String>.from(
+    existing?.keyInquiryQuestions ?? const [],
+  );
   String? error;
   UniqueConflict? serverConflict;
   var isSubmitting = false;
@@ -262,6 +266,55 @@ Future<void> showLessonPlanFormDialog({
                           : 'Edit Registered Lesson',
                       overflow: TextOverflow.ellipsis,
                     ),
+                  ),
+                  TextButton.icon(
+                    onPressed: isSubmitting || candidateSub == null
+                        ? null
+                        : () async {
+                            final subjName = liveEcs.subjects
+                                    .where(
+                                      (s) => s.id == candidateSub.subjectId,
+                                    )
+                                    .firstOrNull
+                                    ?.name ??
+                                candidateSub.subjectId;
+                            final strandTitle = liveEcs.strands
+                                    .where(
+                                      (st) => st.id == candidateSub.strandId,
+                                    )
+                                    .firstOrNull
+                                    ?.title ??
+                                '';
+                            final clsName = activeClass?.name ?? classroomId;
+                            final gradeLevel = activeClass?.gradeLevel ?? '';
+                            final draft = await showAiLessonPlanDraftDialog(
+                              context: ctx,
+                              classroomName: clsName,
+                              gradeLevel: gradeLevel,
+                              subjectName: subjName,
+                              strandTitle: strandTitle,
+                              substrand: candidateSub,
+                              periodsAllocated: selectedPeriods,
+                            );
+                            if (draft == null) return;
+                            setModalState(() {
+                              titleCtrl.text = draft.title;
+                              outcomeCtrl.text =
+                                  draft.specificLearningOutcomes;
+                              experiencesCtrl.text = draft.learningExperiences;
+                              assessmentActivityCtrl.text =
+                                  draft.assessmentActivity;
+                              if (reflectionCtrl.text.trim().isEmpty) {
+                                reflectionCtrl.text = draft.reflectionPrompt;
+                              }
+                              keyInquiryQuestions =
+                                  List<String>.from(draft.keyInquiryQuestions);
+                              error = null;
+                              serverConflict = null;
+                            });
+                          },
+                    icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                    label: const Text('Draft with AI'),
                   ),
                 ],
               ),
@@ -1409,8 +1462,7 @@ Future<void> showLessonPlanFormDialog({
                             weekNumber: selectedWeek,
                             periodsAllocated: selectedPeriods,
                             specificLearningOutcomes: outcomeCtrl.text.trim(),
-                            keyInquiryQuestions:
-                                existing?.keyInquiryQuestions ?? const [],
+                            keyInquiryQuestions: keyInquiryQuestions,
                             learningExperiences: experiencesCtrl.text.trim(),
                             learningResources: selectedResources,
                             assessmentMethods: selectedMethods,

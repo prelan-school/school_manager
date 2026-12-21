@@ -6,6 +6,7 @@ import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/ai_draft_dialogs.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/assessment_entry.dart';
@@ -527,6 +528,46 @@ Future<void> showAssessmentEntryDialog({
                       ),
                     ],
                     const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: isSubmitting || activeSubstrand == null
+                            ? null
+                            : () async {
+                                final subjName = selectableSubjects
+                                        .where(
+                                          (s) => s.id == selectedSubjectId,
+                                        )
+                                        .firstOrNull
+                                        ?.name ??
+                                    selectedSubjectId;
+                                final parsedScore =
+                                    int.tryParse(scoreCtrl.text.trim()) ??
+                                        mastery.defaultScore;
+                                final rubric = activeSubstrand.resolvedRubricFor(
+                                  mastery.shortCode,
+                                  state.rubricDescriptors,
+                                );
+                                final draft =
+                                    await showAiAssessmentCommentDialog(
+                                  context: ctx,
+                                  subjectName: subjName,
+                                  substrandTitle: activeSubstrand.title,
+                                  mastery: mastery,
+                                  scorePercent: parsedScore.clamp(0, 100),
+                                  rubricDescriptor: rubric,
+                                );
+                                if (draft == null) return;
+                                setState(() {
+                                  commentCtrl.text =
+                                      '${draft.comment} Next step: ${draft.suggestedNextStep}';
+                                  error = null;
+                                });
+                              },
+                        icon: const Icon(Icons.auto_awesome_outlined, size: 15),
+                        label: const Text('Draft Observation'),
+                      ),
+                    ),
                     TextField(
                       controller: commentCtrl,
                       enabled: !isSubmitting,
