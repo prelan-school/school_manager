@@ -49,12 +49,12 @@ const String learnerCsvTemplate =
     'ADM-2026-050,Faith Wanjiku,Grade 5A — Acacia,Mary Wanjiku,mary.wanjiku@family.org,+254 711 123456,2026-09-01,Active\r\n';
 
 const String schemeCsvTemplate =
-    'grade,subject,term,week,strand_code,strand_title,substrand_code,substrand_title,learning_outcome,target_lessons,indicators,key_inquiry_questions,learning_experiences,learning_resources,assessment_methods,suggested_evidence,core_competencies,core_values,pci_focus,rubric_ee,rubric_me,rubric_ae,rubric_be\r\n'
+    'grade,subject_code,term,week,strand_code,strand_title,substrand_code,substrand_title,learning_outcome,target_lessons,indicators,key_inquiry_questions,learning_experiences,learning_resources,assessment_methods,suggested_evidence,core_competencies,core_values,pci_focus,rubric_ee,rubric_me,rubric_ae,rubric_be\r\n'
     'Grade 5,MATH,Term 1,Weeks 1-2,STR-M1,"Fractions, Decimals & Proportional Reasoning",1.1,Equivalent Fractions & Decimals,"Convert between fractions, decimals, and visual area models accurately.",6,"Identifies equivalent tenths;Matches fraction strips to decimal place value","How do fractions and decimals show the same part of a whole?","Learners fold paper strips into equal parts and record matching decimal values on number lines.","LR-FRC, LR-PVG, LR-WKB","OBS, ORL, WRT","Completed fraction-to-decimal equivalence chart","CC-CTP;CC-COM","CV-INT;CV-RSP","PCI-FIN",RUB-EE-NUM,RUB-ME-NUM,RUB-AE-NUM,RUB-BE-NUM\r\n'
     'Grade 5,MATH,Term 1,Weeks 3-4,STR-M1,"Fractions, Decimals & Proportional Reasoning",1.2,Comparing Ratios in Word Problems,"Solve two-step ratio word problems using bar models.",4,"Draws labelled ratio bars correctly;Finds missing quantities from ratio totals","How do visual bar models help compare two quantities fairly?","Learners work in pairs to model classroom sharing ratios using rectangular strip diagrams.","LR-CRD, LR-WKB, LR-RTO","OBS, WRT, PER","Two solved two-step ratio problems in exercise book","CC-CTP;CC-L2L","CV-SJU;CV-RSP","PCI-FIN",RUB-EE-NUM,RUB-ME-NUM,RUB-AE-NUM,RUB-BE-NUM\r\n';
 
 const String lessonPlanCsvTemplate =
-    'classroom,subject,substrand_code,week,lesson_title,scheduled_date,periods,status,lessons_delivered,teacher,specific_learning_outcomes,key_inquiry_questions,learning_experiences,learning_resources,assessment_methods,assessment_activity,reflection_note\r\n'
+    'classroom,subject_code,substrand_code,week,lesson_title,scheduled_date,periods,status,lessons_delivered,teacher,specific_learning_outcomes,key_inquiry_questions,learning_experiences,learning_resources,assessment_methods,assessment_activity,reflection_note\r\n'
     'Grade 5A — Acacia,MATH,1.1,Week 1,Fraction Walls & Tenths Number Lines,2026-11-24,2,planned,0,,,,,"LR-FRC, LR-PVG","OBS, ORL",,Prepared fraction strip manipulatives for table groups.\r\n';
 
 class LearnerImportPlan {
@@ -897,10 +897,28 @@ SchemeImportPlan planSchemeImport(
     missing.insert(0, 'grade');
   }
   if (missing.isNotEmpty) {
+    final friendly = missing.map((m) {
+      switch (m) {
+        case 'subject':
+          return 'subject_code';
+        case 'strandCode':
+          return 'strand_code';
+        case 'strandTitle':
+          return 'strand_title';
+        case 'substrandCode':
+          return 'substrand_code';
+        case 'substrandTitle':
+          return 'substrand_title';
+        case 'learningOutcome':
+          return 'learning_outcome';
+        default:
+          return m;
+      }
+    }).toList();
     return SchemeImportPlan(
       strands: const [],
       substrands: const [],
-      errors: ['Missing required column(s): ${missing.join(', ')}.'],
+      errors: ['Missing required column(s): ${friendly.join(', ')}.'],
     );
   }
   if (parsed.records.isEmpty) {
@@ -988,7 +1006,9 @@ SchemeImportPlan planSchemeImport(
         subjectLookup[subjRaw.toLowerCase()] ??
         subjectLookup[normalizeHeader(subjRaw)];
     if (subject == null) {
-      errors.add('Row $line: unknown subject "$subjRaw".');
+      errors.add(
+        'Row $line: unknown subject code "$subjRaw". Check the Subjects reference table for valid learning area codes.',
+      );
       continue;
     }
 
@@ -1347,9 +1367,23 @@ LessonPlanImportPlan planLessonPlanImport(
   ];
   final missing = parsed.missing.where(required.contains).toList();
   if (missing.isNotEmpty) {
+    final friendly = missing.map((m) {
+      switch (m) {
+        case 'subject':
+          return 'subject_code';
+        case 'substrandCode':
+          return 'substrand_code';
+        case 'title':
+          return 'lesson_title';
+        case 'scheduledDate':
+          return 'scheduled_date';
+        default:
+          return m;
+      }
+    }).toList();
     return LessonPlanImportPlan(
       plans: const [],
-      errors: ['Missing required column(s): ${missing.join(', ')}.'],
+      errors: ['Missing required column(s): ${friendly.join(', ')}.'],
     );
   }
   if (parsed.records.isEmpty) {
@@ -1402,7 +1436,9 @@ LessonPlanImportPlan planLessonPlanImport(
         subjectLookup[subjRaw.toLowerCase()] ??
         subjectLookup[normalizeHeader(subjRaw)];
     if (subject == null) {
-      errors.add('Row $line: unknown subject "$subjRaw".');
+      errors.add(
+        'Row $line: unknown subject code "$subjRaw". Check the Subjects reference table for valid learning area codes.',
+      );
       continue;
     }
 
@@ -1948,7 +1984,7 @@ String buildSchemeEntryTemplateCsv(
   final rows = <List<String>>[
     const [
       'grade',
-      'subject',
+      'subject_code',
       'term',
       'week',
       'strand_code',
@@ -2100,7 +2136,7 @@ String buildLessonPlanEntryTemplateCsv(
   final rows = <List<String>>[
     const [
       'classroom',
-      'subject',
+      'subject_code',
       'substrand_code',
       'week',
       'lesson_title',

@@ -12,6 +12,7 @@ import '../platform/web_io.dart';
 import '../utils/csv_parse.dart';
 import 'action_feedback.dart';
 import 'csv_import_dialog.dart';
+import 'lottie_loading_widgets.dart';
 
 class _TemplateSpec {
   const _TemplateSpec({
@@ -301,7 +302,7 @@ class _DataEntryTemplatesDialogState
             'Upload whole-grade Strands, Substrands, Learning Outcomes, Inquiry Questions, Experiences, comma-separated Resources/Method codes (e.g. "LR-FRC, LR-PVG" & "OBS, ORL, WRT"), Competencies, and registered EE/ME/AE/BE Rubric codes (e.g. "RUB-EE-NUM"). Schemes are shared automatically across all streams of each grade.',
         columnCountLabel: '23 Columns',
         requiredColumns:
-            'Required: grade, subject, strand_code, strand_title, substrand_code, substrand_title, learning_outcome · Term: Term 1-3 (or 1-3) · Week: Week 1 / Weeks 1-2',
+            'Required: grade, subject_code, strand_code, strand_title, substrand_code, substrand_title, learning_outcome · Term: Term 1-3 (or 1-3) · Week: Week 1 / Weeks 1-2',
         sampleFileBase: 'schemes-of-work-template',
         sampleCsv: schemeCsvTemplate,
         prefilledFileBase: 'schemes-$schemeSlug-template',
@@ -315,7 +316,7 @@ class _DataEntryTemplatesDialogState
             'Import lesson rows linked by substrand_code with comma-separated learning_resources & assessment_methods codes. Blank instructional columns automatically inherit from your Scheme.',
         columnCountLabel: '17 Columns',
         requiredColumns:
-            'Required: classroom, subject, substrand_code, lesson_title, scheduled_date',
+            'Required: classroom, subject_code, substrand_code, lesson_title, scheduled_date',
         sampleFileBase: 'lesson-plans-template',
         sampleCsv: lessonPlanCsvTemplate,
         prefilledFileBase:
@@ -407,74 +408,85 @@ class _DataEntryTemplatesDialogState
                   children: [
                     SizedBox(
                       width: 240,
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey(('tpl_cls', _selectedClassroomId)),
-                        initialValue: _selectedClassroomId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Pre-fill Classroom Context',
-                        ),
-                        items: [
-                          DropdownMenuItem(
-                            value: 'ALL',
-                            child: Text(
-                              isTeacherScoped
-                                  ? (sortedClasses.isEmpty
-                                      ? 'No Homeroom Assigned'
-                                      : 'My Homeroom Classes')
-                                  : 'First Available Class',
-                            ),
+                      child: ScholaLottieDropdownField(
+                        isLoading:
+                            isSyncingFullCatalog && sortedClasses.isEmpty,
+                        loadingMessage: 'Loading classrooms...',
+                        labelText: 'Pre-fill Classroom Context',
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey(('tpl_cls', _selectedClassroomId)),
+                          initialValue: _selectedClassroomId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Pre-fill Classroom Context',
                           ),
-                          ...sortedClasses.map(
-                            (c) => DropdownMenuItem(
-                              value: c.id,
+                          items: [
+                            DropdownMenuItem(
+                              value: 'ALL',
                               child: Text(
-                                '${c.name} (${c.gradeLevel})',
-                                overflow: TextOverflow.ellipsis,
+                                isTeacherScoped
+                                    ? (sortedClasses.isEmpty
+                                        ? 'No Homeroom Assigned'
+                                        : 'My Homeroom Classes')
+                                    : 'First Available Class',
                               ),
                             ),
-                          ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) {
-                            setState(() => _selectedClassroomId = v);
-                          }
-                        },
+                            ...sortedClasses.map(
+                              (c) => DropdownMenuItem(
+                                value: c.id,
+                                child: Text(
+                                  '${c.name} (${c.gradeLevel})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _selectedClassroomId = v);
+                            }
+                          },
+                        ),
                       ),
                     ),
                     SizedBox(
                       width: 240,
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey(('tpl_sub', _selectedSubjectId)),
-                        initialValue: _selectedSubjectId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Filter Learning Area / Subject',
-                        ),
-                        items: [
-                          DropdownMenuItem(
-                            value: 'ALL',
-                            child: Text(
-                              isTeacherScoped
-                                  ? 'All Assigned Subjects'
-                                  : 'All Subjects',
-                            ),
+                      child: ScholaLottieDropdownField(
+                        isLoading: isSyncingFullCatalog && ecs.subjects.isEmpty,
+                        loadingMessage: 'Loading subjects...',
+                        labelText: 'Filter Learning Area / Subject',
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey(('tpl_sub', _selectedSubjectId)),
+                          initialValue: _selectedSubjectId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Filter Learning Area / Subject',
                           ),
-                          ...ecs.subjects.map(
-                            (s) => DropdownMenuItem(
-                              value: s.id,
+                          items: [
+                            DropdownMenuItem(
+                              value: 'ALL',
                               child: Text(
-                                '${s.code} · ${s.name}',
-                                overflow: TextOverflow.ellipsis,
+                                isTeacherScoped
+                                    ? 'All Assigned Subjects'
+                                    : 'All Subjects',
                               ),
                             ),
-                          ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) {
-                            setState(() => _selectedSubjectId = v);
-                          }
-                        },
+                            ...ecs.subjects.map(
+                              (s) => DropdownMenuItem(
+                                value: s.id,
+                                child: Text(
+                                  '${s.code} · ${s.name}',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _selectedSubjectId = v);
+                            }
+                          },
+                        ),
                       ),
                     ),
                   ],

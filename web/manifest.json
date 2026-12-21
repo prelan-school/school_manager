@@ -1,11 +1,11 @@
 {
-  "name": "ScholaECS — School Management PWA",
-  "short_name": "ScholaECS",
+  "name": "Schola — School Management App",
+  "short_name": "Schola",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#F8FAFC",
   "theme_color": "#1D4ED8",
-  "description": "Loosely coupled ECS school platform for Admin, Teacher, and Parent portals powered by Firebase.",
+  "description": "School management platform for Admin, Teacher, and Parent portals powered by Firebase.",
   "orientation": "any",
   "prefer_related_applications": false,
   "icons": [

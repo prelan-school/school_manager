@@ -6,7 +6,9 @@ import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/i18n/i18n.dart';
 import '../../../core/widgets/blocking_lottie_overlay.dart';
-import '../../../core/widgets/user_guide_dialog.dart';
+import '../../../core/widgets/deferred_route_view.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
+import '../../../core/widgets/user_guide_dialog.dart' deferred as user_guide_dialog;
 import '../data/firebase_auth_repository.dart';
 import '../domain/auth_user.dart';
 
@@ -312,28 +314,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       });
       return Scaffold(
         backgroundColor: p.canvas,
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.verified_user_outlined, size: 32, color: p.primary),
-              const SizedBox(height: 12),
-              const SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Signed in as ${activeUser.email}. Opening dashboard...',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: p.textSecondary,
-                ),
-              ),
-            ],
-          ),
+        body: ScholaLottiePlaceholder(
+          title: 'Opening dashboard...',
+          subtitle: 'Signed in as ${activeUser.email}',
         ),
       );
     }
@@ -371,7 +354,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           message: 'Open User Guide (Web & PDF)',
                           child: InkWell(
                             borderRadius: BorderRadius.circular(8),
-                            onTap: () => showScholaUserGuideDialog(context),
+                            onTap: () => runDeferredAction(
+                              context,
+                              moduleKey: 'user_guide_dialog',
+                              loadLibrary: user_guide_dialog.loadLibrary,
+                              loadingMessage: 'Opening User Guide...',
+                              action: (ctx) => user_guide_dialog
+                                  .showScholaUserGuideDialog(ctx),
+                            ),
                             child: Container(
                               height: 36,
                               padding: const EdgeInsets.symmetric(

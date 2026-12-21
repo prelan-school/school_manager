@@ -8,6 +8,7 @@ import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/analytics_charts.dart';
 import '../../../core/widgets/archive_confirm_dialog.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../learners/domain/learner.dart';
 import '../../learners/domain/learner_longitudinal_system.dart';
@@ -25,22 +26,38 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
   String _search = '';
   String _selectedParentKey = 'all';
   String _selectedZoneFilter = 'all';
+  bool _hasLoadedFamilies = false;
+  bool _pageDataLoading = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadParentAnalyticsData();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final ecs = ref.read(schoolEcsProvider);
+      if (ecs.isLiveSynced) {
+        await ref.read(schoolEcsProvider.notifier).ensureCatalogLoaded();
+      } else if (mounted) {
+        setState(() => _hasLoadedFamilies = true);
+      }
     });
   }
 
   Future<void> _loadParentAnalyticsData({bool forceRefresh = false}) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await Future.wait([
-      notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
-      notifier.ensureAssessmentsLoaded(forceRefresh: forceRefresh),
-      notifier.ensureDiaryLoaded(forceRefresh: forceRefresh),
-    ]);
+    if (mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await notifier.ensureCatalogLoaded(forceRefresh: forceRefresh);
+      await notifier.ensureLearnersLoaded(forceRefresh: forceRefresh);
+      if (mounted) {
+        setState(() => _hasLoadedFamilies = true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _pageDataLoading = false);
+      }
+    }
   }
 
   @override
@@ -267,23 +284,36 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
         ? 100
         : ((totalSigned / totalDiary) * 100).round();
 
+    final isLoaded = !ecs.isLiveSynced || _hasLoadedFamilies;
+    final showPageOverlay = _pageDataLoading;
+
     return ScholaPageContainer(
       children: [
-        if (ecs.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaSectionHeader(
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading families & catchment routes...',
+          subtitle: 'Syncing guardians, learner links, and transport zones...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
           title: 'Families & Catchment Zones',
           subtitle:
-              'Manage transport catchment routes, inspect guardian-to-child links, and monitor diary engagement.',
+              'Manage transport catchment routes and view guardian-to-child links on demand.',
           actions: [
             OutlinedButton.icon(
-              onPressed: ecs.hasAnyLoadingScope
+              onPressed: _pageDataLoading
                   ? null
-                  : () => _loadParentAnalyticsData(forceRefresh: true),
-              icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('Refresh'),
+                  : () => _loadParentAnalyticsData(forceRefresh: isLoaded),
+              icon: Icon(
+                isLoaded ? Icons.refresh : Icons.download_outlined,
+                size: 16,
+              ),
+              label: Text(
+                _pageDataLoading
+                    ? 'Loading...'
+                    : (isLoaded ? 'Refresh' : 'Load Families'),
+              ),
             ),
             FilledButton.icon(
               onPressed: isBusy ? null : () => _openLocationDialog(),
@@ -555,93 +585,112 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                   ),
                   SizedBox(
                     width: 210,
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey((
-                        'dd_1',
-                        families.any((f) => f.parentKey == _selectedParentKey)
+                    child: ScholaLottieDropdownField(
+                      isLoading: ecs.hasAnyLoadingScope && families.isEmpty,
+                      labelText: 'Guardian Filter',
+                      loadingMessage: 'Loading families...',
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey((
+                          'dd_1',
+                          families.any((f) => f.parentKey == _selectedParentKey)
+                              ? _selectedParentKey
+                              : 'all',
+                        )),
+                        initialValue:
+                            families.any((f) => f.parentKey == _selectedParentKey)
                             ? _selectedParentKey
                             : 'all',
-                      )),
-                      initialValue:
-                          families.any((f) => f.parentKey == _selectedParentKey)
-                          ? _selectedParentKey
-                          : 'all',
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Guardian Filter',
-                      ),
-                      items: [
-                        const DropdownMenuItem(
-                          value: 'all',
-                          child: Text('All Families', overflow: TextOverflow.ellipsis),
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Guardian Filter',
                         ),
-                        ...families.map(
-                          (f) => DropdownMenuItem(
-                            value: f.parentKey,
+                        items: [
+                          const DropdownMenuItem(
+                            value: 'all',
                             child: Text(
-                              f.parentName,
+                              'All Families',
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) {
-                          setState(() {
-                            _selectedParentKey = v;
-                          });
-                        }
-                      },
+                          ...families.map(
+                            (f) => DropdownMenuItem(
+                              value: f.parentKey,
+                              child: Text(
+                                f.parentName,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() {
+                              _selectedParentKey = v;
+                            });
+                          }
+                        },
+                      ),
                     ),
                   ),
                   SizedBox(
                     width: 210,
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey((
-                        'dd_zone',
-                        _selectedZoneFilter == 'all' ||
+                    child: ScholaLottieDropdownField(
+                      isLoading: ecs.hasAnyLoadingScope && ecs.locations.isEmpty,
+                      labelText: 'Catchment Route',
+                      loadingMessage: 'Loading routes...',
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey((
+                          'dd_zone',
+                          _selectedZoneFilter == 'all' ||
+                                  _selectedZoneFilter == 'unassigned' ||
+                                  ecs.locations
+                                      .any((z) => z.id == _selectedZoneFilter)
+                              ? _selectedZoneFilter
+                              : 'all',
+                        )),
+                        initialValue: _selectedZoneFilter == 'all' ||
                                 _selectedZoneFilter == 'unassigned' ||
                                 ecs.locations
                                     .any((z) => z.id == _selectedZoneFilter)
                             ? _selectedZoneFilter
                             : 'all',
-                      )),
-                      initialValue: _selectedZoneFilter == 'all' ||
-                              _selectedZoneFilter == 'unassigned' ||
-                              ecs.locations
-                                  .any((z) => z.id == _selectedZoneFilter)
-                          ? _selectedZoneFilter
-                          : 'all',
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Catchment Route',
-                      ),
-                      items: [
-                        const DropdownMenuItem(
-                          value: 'all',
-                          child: Text('All Catchment Zones', overflow: TextOverflow.ellipsis),
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Catchment Route',
                         ),
-                        const DropdownMenuItem(
-                          value: 'unassigned',
-                          child: Text('Unassigned Route', overflow: TextOverflow.ellipsis),
-                        ),
-                        ...ecs.locations.map(
-                          (z) => DropdownMenuItem(
-                            value: z.id,
+                        items: [
+                          const DropdownMenuItem(
+                            value: 'all',
                             child: Text(
-                              z.name,
+                              'All Catchment Zones',
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) {
-                          setState(() {
-                            _selectedZoneFilter = v;
-                          });
-                        }
-                      },
+                          const DropdownMenuItem(
+                            value: 'unassigned',
+                            child: Text(
+                              'Unassigned Route',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          ...ecs.locations.map(
+                            (z) => DropdownMenuItem(
+                              value: z.id,
+                              child: Text(
+                                z.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() {
+                              _selectedZoneFilter = v;
+                            });
+                          }
+                        },
+                      ),
                     ),
                   ),
                 ],
@@ -679,7 +728,21 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
           ),
         ),
         const SizedBox(height: 16),
-        if (filtered.isEmpty)
+        if (!isLoaded)
+          ScholaEmptyState(
+            icon: Icons.family_restroom_outlined,
+            title: 'Ready to load families',
+            message:
+                'Click Load Families when you want to view guardian households and learner links.',
+            action: FilledButton.icon(
+              onPressed: _pageDataLoading
+                  ? null
+                  : () => _loadParentAnalyticsData(),
+              icon: const Icon(Icons.download_outlined, size: 16),
+              label: const Text('Load Families'),
+            ),
+          )
+        else if (filtered.isEmpty)
           ScholaEmptyState(
             icon: Icons.family_restroom_outlined,
             title: families.isEmpty
@@ -900,6 +963,9 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
             );
           }),
         ],
+            ],
+          ),
+        ),
       ],
     );
   }

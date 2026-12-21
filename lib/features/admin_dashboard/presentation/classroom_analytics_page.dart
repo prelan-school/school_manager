@@ -8,6 +8,7 @@ import '../../../core/ecs/school_entity.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/analytics_charts.dart';
 import '../../../core/widgets/collision_confirm_dialogs.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../learners/domain/learner.dart';
 import '../../learners/domain/learner_longitudinal_system.dart';
 
@@ -25,6 +26,8 @@ class _ClassroomAnalyticsPageState
     extends ConsumerState<ClassroomAnalyticsPage> {
   String? _selectedId;
   int _homeroomDropdownRev = 0;
+  bool _initialLoading = true;
+  bool _pageDataLoading = false;
 
   @override
   void initState() {
@@ -51,36 +54,48 @@ class _ClassroomAnalyticsPageState
     String? classroomId, {
     bool forceRefresh = false,
   }) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    final ecs = ref.read(schoolEcsProvider);
-    final effectiveId = classroomId ?? ecs.classrooms.firstOrNull?.id;
-    await Future.wait([
-      notifier.ensureLearnersLoaded(
-        classroomId: effectiveId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureSchemesLoaded(
-        classroomId: effectiveId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureLessonPlansLoaded(
-        classroomId: effectiveId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureAssessmentsLoaded(
-        classroomId: effectiveId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureAttendanceLoaded(
-        classroomId: effectiveId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureDiaryLoaded(
-        classroomId: effectiveId,
-        forceRefresh: forceRefresh,
-      ),
-      notifier.ensureAuditLogsLoaded(forceRefresh: forceRefresh),
-    ]);
+    if (!_initialLoading && mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      final ecs = ref.read(schoolEcsProvider);
+      final effectiveId = classroomId ?? ecs.classrooms.firstOrNull?.id;
+      await Future.wait([
+        notifier.ensureLearnersLoaded(
+          classroomId: effectiveId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureSchemesLoaded(
+          classroomId: effectiveId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureLessonPlansLoaded(
+          classroomId: effectiveId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureAssessmentsLoaded(
+          classroomId: effectiveId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureAttendanceLoaded(
+          classroomId: effectiveId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureDiaryLoaded(
+          classroomId: effectiveId,
+          forceRefresh: forceRefresh,
+        ),
+        notifier.ensureAuditLogsLoaded(forceRefresh: forceRefresh),
+      ]);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -89,25 +104,37 @@ class _ClassroomAnalyticsPageState
     final ecs = ref.watch(schoolEcsProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
     final matrix = ref.watch(classroomMatrixProvider);
+    final showPageOverlay =
+        _initialLoading || _pageDataLoading || ecs.hasAnyLoadingScope;
 
     if (matrix.isEmpty) {
       return ScholaPageContainer(
         children: [
-          const ScholaSectionHeader(
-            title: 'Classroom Analytics',
-            subtitle:
-                'Instructional delivery, mastery spread, and learner outcomes by classroom.',
-          ),
-          const SizedBox(height: 16),
-          ScholaEmptyState(
-            icon: Icons.class_outlined,
-            title: 'No classrooms configured',
-            message:
-                'Add classrooms in School Setup before viewing stream analytics.',
-            action: FilledButton.icon(
-              onPressed: () => PortalNavigator.go(context, '/setup'),
-              icon: const Icon(Icons.settings_outlined, size: 16),
-              label: const Text('Open School Setup'),
+          ScholaLoadingOverlay(
+            isLoading: showPageOverlay,
+            message: 'Loading classroom analytics...',
+            subtitle: 'Syncing stream performance and attendance...',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const ScholaSectionHeader(
+                  title: 'Classroom Analytics',
+                  subtitle:
+                      'Instructional delivery, mastery spread, and learner outcomes by classroom.',
+                ),
+                const SizedBox(height: 16),
+                ScholaEmptyState(
+                  icon: Icons.class_outlined,
+                  title: 'No classrooms configured',
+                  message:
+                      'Add classrooms in School Setup before viewing stream analytics.',
+                  action: FilledButton.icon(
+                    onPressed: () => PortalNavigator.go(context, '/setup'),
+                    icon: const Icon(Icons.settings_outlined, size: 16),
+                    label: const Text('Open School Setup'),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -135,11 +162,14 @@ class _ClassroomAnalyticsPageState
 
     return ScholaPageContainer(
       children: [
-        if (ecs.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaSectionHeader(
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading classroom analytics...',
+          subtitle: 'Syncing stream mastery, delivery, and activity logs...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
           title: 'Classrooms & Homeroom Mapping',
           subtitle:
               '${selected.classroom.name} (${selected.classroom.gradeLevel}) · Room ${selected.classroom.roomCode} · Class Teacher: ${selected.classTeacher?.name ?? 'Unassigned'}',
@@ -177,64 +207,76 @@ class _ClassroomAnalyticsPageState
                 children: [
                   SizedBox(
                     width: 240,
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey(('dd_2', activeId)),
-                      initialValue: activeId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Active Classroom Stream',
-                      ),
-                      items: matrix
-                          .map(
-                            (m) => DropdownMenuItem<String>(
-                              value: m.classroom.id,
-                              child: Text(
-                                m.classroom.name,
-                                overflow: TextOverflow.ellipsis,
+                    child: ScholaLottieDropdownField(
+                      isLoading: ecs.hasAnyLoadingScope && matrix.isEmpty,
+                      labelText: 'Active Classroom Stream',
+                      loadingMessage: 'Loading classrooms...',
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey(('dd_2', activeId)),
+                        initialValue: activeId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Active Classroom Stream',
+                        ),
+                        items: matrix
+                            .map(
+                              (m) => DropdownMenuItem<String>(
+                                value: m.classroom.id,
+                                child: Text(
+                                  m.classroom.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) {
-                          setState(() {
-                            _selectedId = v;
-                          });
-                          _loadClassroomData(v);
-                        }
-                      },
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() {
+                              _selectedId = v;
+                            });
+                            _loadClassroomData(v);
+                          }
+                        },
+                      ),
                     ),
                   ),
                   SizedBox(
                     width: 240,
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey((
-                        'dd_3',
-                        _homeroomDropdownRev,
-                        ecs.teachers.any(
+                    child: ScholaLottieDropdownField(
+                      isLoading: ecs.hasAnyLoadingScope && ecs.teachers.isEmpty,
+                      labelText: 'Assigned Homeroom Teacher',
+                      loadingMessage: 'Loading teachers...',
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey((
+                          'dd_3',
+                          _homeroomDropdownRev,
+                          ecs.teachers.any(
+                                (t) => t.id == selected.classroom.classTeacherId,
+                              )
+                              ? selected.classroom.classTeacherId
+                              : null,
+                        )),
+                        initialValue:
+                            ecs.teachers.any(
                               (t) => t.id == selected.classroom.classTeacherId,
                             )
                             ? selected.classroom.classTeacherId
                             : null,
-                      )),
-                      initialValue:
-                          ecs.teachers.any(
-                            (t) => t.id == selected.classroom.classTeacherId,
-                          )
-                          ? selected.classroom.classTeacherId
-                          : null,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Assigned Homeroom Teacher',
-                      ),
-                      items: ecs.teachers
-                          .map(
-                            (t) => DropdownMenuItem<String>(
-                              value: t.id,
-                              child: Text(t.name, overflow: TextOverflow.ellipsis),
-                            ),
-                          )
-                          .toList(),
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Assigned Homeroom Teacher',
+                        ),
+                        items: ecs.teachers
+                            .map(
+                              (t) => DropdownMenuItem<String>(
+                                value: t.id,
+                                child: Text(
+                                  t.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
                       onChanged: (tid) async {
                         if (tid == null ||
                             tid == selected.classroom.classTeacherId) {
@@ -277,6 +319,7 @@ class _ClassroomAnalyticsPageState
                               'Assigned $tName as Class Teacher for ${selected.classroom.name}.',
                         );
                       },
+                    ),
                     ),
                   ),
                 ],
@@ -691,6 +734,9 @@ class _ClassroomAnalyticsPageState
                       ),
                     ),
               ],
+            ],
+          ),
+        ),
             ],
           ),
         ),

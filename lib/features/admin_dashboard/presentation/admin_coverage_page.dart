@@ -10,6 +10,7 @@ import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/admin_ai_briefing_card.dart';
 import '../../../core/widgets/analytics_charts.dart';
 import '../../../core/widgets/collision_confirm_dialogs.dart';
+import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../lesson_plans/domain/lesson_plan.dart';
 import '../domain/syllabus_coverage_system.dart';
 
@@ -31,6 +32,8 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
   String _substrandQuery = '';
   bool _isMigrating = false;
   int _homeroomDropdownRev = 0;
+  bool _initialLoading = true;
+  bool _pageDataLoading = false;
 
   @override
   void initState() {
@@ -41,11 +44,23 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
   }
 
   Future<void> _loadCoverageData({bool forceRefresh = false}) async {
-    final notifier = ref.read(schoolEcsProvider.notifier);
-    await Future.wait([
-      notifier.ensureWorkspaceAllLoaded(forceRefresh: forceRefresh),
-      notifier.ensureAuditLogsLoaded(forceRefresh: forceRefresh),
-    ]);
+    if (!_initialLoading && mounted) {
+      setState(() => _pageDataLoading = true);
+    }
+    try {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      await Future.wait([
+        notifier.ensureWorkspaceAllLoaded(forceRefresh: forceRefresh),
+        notifier.ensureAuditLogsLoaded(forceRefresh: forceRefresh),
+      ]);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _pageDataLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -68,15 +83,22 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
         .where((lp) => lp.status == LessonStatus.taught)
         .length;
 
+    final showPageOverlay =
+        _initialLoading || _pageDataLoading || ecs.hasAnyLoadingScope;
+
     return ScholaPageContainer(
       children: [
-        if (ecs.hasAnyLoadingScope) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        ScholaSectionHeader(
+        ScholaLoadingOverlay(
+          isLoading: showPageOverlay,
+          message: 'Loading coverage & staff attribution...',
+          subtitle:
+              'Syncing curriculum pacing, teacher workload, and chronological audits...',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ScholaSectionHeader(
           title:
-              'Curriculum Coverage & Staff Attribution (${ecs.activeAcademicYear})',
+              'Teaching Progress & Staff Report (${ecs.activeAcademicYear})',
           subtitle:
               'Monitor syllabus pacing across classrooms and educators, analyze mastery trends, and manage chronological audit records for ${ecs.activeAcademicYear}.',
           actions: [
@@ -93,7 +115,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
             FilledButton.icon(
               onPressed: () => PortalNavigator.go(context, '/classrooms'),
               icon: const Icon(Icons.class_outlined, size: 16),
-              label: const Text('Classroom Drill-Down'),
+              label: const Text('Class Details'),
             ),
           ],
         ),
@@ -182,12 +204,12 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 ),
                 ScholaSegmentOption(
                   value: 'teachers',
-                  label: 'Teacher Workload',
+                  label: 'Teacher Activity',
                   icon: Icons.badge_outlined,
                 ),
                 ScholaSegmentOption(
                   value: 'substrands',
-                  label: 'Substrand Pacing',
+                  label: 'Topic Progress',
                   icon: Icons.account_tree_outlined,
                 ),
                 ScholaSegmentOption(
@@ -197,7 +219,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 ),
                 ScholaSegmentOption(
                   value: 'audit',
-                  label: 'Activity Trail',
+                  label: 'Recent Activity',
                   icon: Icons.history_outlined,
                 ),
               ],
@@ -205,8 +227,14 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
           ),
         ),
         const SizedBox(height: 16),
-
-        if (_segment == 'classrooms') ...[
+        ScholaTabLoadingGate(
+          tabKey: 'cov_$_segment',
+          loadingMessage: _coverageSegmentLoadingMessage(_segment),
+          isDataLoading: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_segment == 'classrooms') ...[
           GranularBarChart(
             title: 'Delivered vs Planned Lessons by Classroom',
             subtitle:
@@ -361,7 +389,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                               '/classrooms/${c.classroom.id}',
                             ),
                             icon: const Icon(Icons.open_in_new, size: 15),
-                            label: const Text('Inspect Class'),
+                            label: const Text('View Class'),
                           ),
                         ],
                       ),
@@ -669,8 +697,29 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
         ] else ...[
           _buildAuditTrailSection(context, p, ecs, notifier),
         ],
+            ],
+          ),
+        ),
+            ],
+          ),
+        ),
       ],
     );
+  }
+
+  String _coverageSegmentLoadingMessage(String segment) {
+    switch (segment) {
+      case 'teachers':
+        return 'Loading teacher workload attribution...';
+      case 'substrands':
+        return 'Loading substrand curriculum pacing...';
+      case 'charts':
+        return 'Loading school-wide performance trends...';
+      case 'audit':
+        return 'Loading chronological audit trail...';
+      default:
+        return 'Loading classrooms & homeroom mapping...';
+    }
   }
 
   Widget _buildSchoolWideCharts(SchoolEcsState ecs) {
@@ -859,20 +908,20 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                             setState(() => _isMigrating = true);
                             final res = await notifier
                                 .consolidateLegacyCollections();
-                            if (mounted) {
-                              setState(() => _isMigrating = false);
-                              final totalMoved =
-                                  res.consolidatedCount + res.schemesMerged;
-                              showActionSnackBar(
-                                context,
-                                kind: totalMoved > 0
-                                    ? ActionFeedbackKind.success
-                                    : ActionFeedbackKind.info,
-                                message: totalMoved > 0
-                                    ? 'Consolidated ${res.consolidatedCount} legacy records and ${res.schemesMerged} scheme strands.'
-                                    : 'Collections and categorized audits are already consolidated.',
-                              );
-                            }
+                            if (!mounted) return;
+                            setState(() => _isMigrating = false);
+                            if (!context.mounted) return;
+                            final totalMoved =
+                                res.consolidatedCount + res.schemesMerged;
+                            showActionSnackBar(
+                              context,
+                              kind: totalMoved > 0
+                                  ? ActionFeedbackKind.success
+                                  : ActionFeedbackKind.info,
+                              message: totalMoved > 0
+                                  ? 'Consolidated ${res.consolidatedCount} legacy records and ${res.schemesMerged} scheme strands.'
+                                  : 'Collections and categorized audits are already consolidated.',
+                            );
                           },
                     icon: Icon(
                       _isMigrating ? Icons.sync : Icons.sync_alt_outlined,
@@ -881,14 +930,14 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                     label: Text(
                       _isMigrating
                           ? 'Consolidating...'
-                          : 'Consolidate Legacy Data',
+                          : 'Tidy Old Records',
                     ),
                   ),
                   FilledButton.icon(
                     onPressed: () =>
                         _showAuditEntryDialog(context, ecs, notifier, null),
                     icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Add Audit Note'),
+                    label: const Text('Add Note'),
                   ),
                 ],
               ),

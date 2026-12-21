@@ -104,7 +104,7 @@ class TeacherScope {
         ecs.subjects.where((s) => subjectIds.contains(s.id)).toList();
 
     final slots = ecs.activeYearTimetableSlots
-        .where((s) => ids.any(s.involvesTeacher))
+        .where((s) => s.isTeachingBlock && ids.any(s.involvesTeacher))
         .toList();
     final slotClassIds = slots.map((s) => s.classroomId).toSet();
 

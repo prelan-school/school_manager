@@ -57,11 +57,11 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
         aliases: ['grade_level', 'classroom', 'class_name', 'class', 'stream'],
       ),
       UploadColumnSpec(
-        header: 'subject',
+        header: 'subject_code',
         requiredInUpload: true,
         acceptedValues:
-            'Subject code (recommended, e.g. MATH) or exact Subject name from Subjects table below.',
-        aliases: ['subject_code', 'learning_area', 'study_area'],
+            'Subject code (e.g. MATH, ENG, KISW, SCI). Case-insensitive. Check the Subjects table below for valid learning area codes.',
+        aliases: ['subject', 'learning_area', 'study_area'],
       ),
       UploadColumnSpec(
         header: 'term',
@@ -227,11 +227,11 @@ const List<UploadTemplateGuideSpec> uploadTemplateFieldSpecs = [
         aliases: ['class', 'grade', 'classname'],
       ),
       UploadColumnSpec(
-        header: 'subject',
+        header: 'subject_code',
         requiredInUpload: true,
         acceptedValues:
-            'Subject code (e.g. MATH) or Subject name matching the Scheme.',
-        aliases: ['subject_code', 'learning_area', 'study_area'],
+            'Subject code matching the Scheme (e.g. MATH). Full subject names are also accepted.',
+        aliases: ['subject', 'learning_area', 'study_area'],
       ),
       UploadColumnSpec(
         header: 'substrand_code',
@@ -989,7 +989,7 @@ String buildUploadSupportGuideHtml(
     '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
   );
   buf.writeln(
-    '<title>ScholaECS Upload Support Guide &amp; Reference Codes (${_htmlEscape(state.activeAcademicYear)})</title>',
+    '<title>Schola Upload Support Guide &amp; Reference Codes (${_htmlEscape(state.activeAcademicYear)})</title>',
   );
   buf.writeln('''<style>
   :root {
@@ -1246,10 +1246,10 @@ String buildUploadSupportGuideHtml(
   buf.writeln('<div class="hero-top">');
   buf.writeln('<div>');
   buf.writeln(
-    '<h1>ScholaECS Upload Support Guide &amp; Live School Reference</h1>',
+    '<h1>Schola Upload Support Guide &amp; Live School Reference</h1>',
   );
   buf.writeln(
-    '<p class="subtitle">Offline companion document for editing ScholaECS spreadsheet templates (.csv / .tsv). Copy exact Subject codes, Classroom names, Strand &amp; Substrand codes, Resource &amp; Method codes, Teacher emails, Learner admission numbers, and accepted column formats.</p>',
+    '<p class="subtitle">Offline companion document for editing Schola spreadsheet templates (.csv / .tsv). Copy exact Subject codes, Classroom names, Strand &amp; Substrand codes, Resource &amp; Method codes, Teacher emails, Learner admission numbers, and accepted column formats.</p>',
   );
   buf.writeln('</div>');
   buf.writeln(
@@ -1638,7 +1638,7 @@ String buildUploadSupportGuideHtml(
   );
   buf.writeln('</div>');
   buf.writeln(
-    '<p class="card-note">Exact header expectations, accepted aliases, enum values, and Scheme auto-inheritance behavior across all ScholaECS spreadsheet uploads.</p>',
+    '<p class="card-note">Exact header expectations, accepted aliases, enum values, and Scheme auto-inheritance behavior across all Schola spreadsheet uploads.</p>',
   );
   for (final spec in orderedTemplateSpecs) {
     buf.writeln(
