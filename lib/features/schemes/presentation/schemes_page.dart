@@ -436,7 +436,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                   allowDelete: isAdmin,
                 ),
                 icon: const Icon(Icons.inventory_2_outlined, size: 16),
-                label: const Text('Content Codes'),
+                label: const Text('Saved Codes'),
               ),
               OutlinedButton.icon(
                 onPressed: () => showDataEntryTemplatesDialog(
@@ -467,7 +467,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                       : effectiveGradeFilter,
                 ),
                 icon: const Icon(Icons.add, size: 16),
-                label: const Text('Register Strand'),
+                label: const Text('Add Strand'),
               ),
               FilledButton.icon(
                 onPressed: visibleStrands.isEmpty
@@ -671,7 +671,7 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                                   initialGradeLevel: gradeLabel,
                                 ),
                                 icon: const Icon(Icons.add, size: 16),
-                                label: const Text('Register Strand'),
+                                label: const Text('Add Strand'),
                               ),
                           ],
                         ),

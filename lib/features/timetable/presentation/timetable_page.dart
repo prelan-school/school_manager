@@ -100,12 +100,12 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
       ),
       ScholaSegmentOption(
         value: _TimetableViewMode.allClassesMatrix,
-        label: 'School-Wide Day Matrix',
+        label: 'School Day View',
         icon: Icons.grid_view_outlined,
       ),
       ScholaSegmentOption(
         value: _TimetableViewMode.teacherMatrix,
-        label: 'Teacher Coverage Matrix',
+        label: 'Teacher Schedule',
         icon: Icons.table_chart_outlined,
       ),
     ];

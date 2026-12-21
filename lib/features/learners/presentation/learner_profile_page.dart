@@ -585,7 +585,7 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                         ),
                         ScholaSegmentOption(
                           value: 'timeline',
-                          label: 'Timeline & Audit',
+                          label: 'History',
                         ),
                       ],
                     ),

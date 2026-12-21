@@ -433,7 +433,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                               children: [
                                 Icon(Icons.person_add_outlined, size: 17),
                                 SizedBox(width: 8),
-                                Text('Enroll Learner'),
+                                Text('Add Learner'),
                               ],
                             ),
                           ),

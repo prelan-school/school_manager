@@ -3177,7 +3177,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
   }
 
-  /// Broadcasts one homework/note payload across every learner in a classroom.
+  /// Sends one homework/note payload to selected learners (or every active
+  /// learner when [learnerIds] is null) in a classroom/stream.
   Future<int> broadcastClassroomDiary({
     required String classroomId,
     required String teacherId,
@@ -3185,6 +3186,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     required String homeworkSummary,
     required String teacherNote,
     required Map<String, dynamic> customFields,
+    List<String>? learnerIds,
     String? subjectId,
     String? strandId,
     String? substrandId,
@@ -3194,8 +3196,13 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     String? cslActivity,
     String? academicYear,
   }) async {
+    final targetIdSet = learnerIds?.toSet();
     final learners = state.activeLearners
-        .where((l) => l.classroomId == classroomId)
+        .where(
+          (l) =>
+              l.classroomId == classroomId &&
+              (targetIdSet == null || targetIdSet.contains(l.id)),
+        )
         .toList();
     if (learners.isEmpty) {
       return 0;
@@ -3246,7 +3253,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       entityId: classroomId,
       targetLabel: '${cls?.name ?? classroomId} · $date',
       detail:
-          'Broadcast CBE diary (${coreCompetency ?? 'General'}) to ${generated.length} learners: ${homeworkSummary.trim()}',
+          'Sent diary note (${coreCompetency ?? 'General'}) to ${generated.length} learners: ${homeworkSummary.trim()}',
       academicYear: targetYear,
       gradeLevel: gradeLevel,
       classroomId: classroomId,
@@ -6067,34 +6074,89 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   Future<void> deleteTeacher(String teacherId) =>
       archiveTeacher(teacherId, reason: 'Archived by administrator');
 
+  /// Generates a unique admission number (`ADM-<year>-<seq>`) that avoids
+  /// colliding with active, graduated, transferred, or archived learners.
+  String generateNextAdmissionNo({String? academicYear}) {
+    final year = (academicYear ?? state.activeAcademicYear).trim().isNotEmpty
+        ? (academicYear ?? state.activeAcademicYear).trim()
+        : '${DateTime.now().year}';
+    final prefix = 'ADM-$year-';
+    final pattern = RegExp('^ADM-${RegExp.escape(year)}-(\\d+)\$',
+        caseSensitive: false);
+    var maxSeq = 0;
+    void inspect(String adm) {
+      final m = pattern.firstMatch(adm.trim());
+      if (m != null) {
+        final parsed = int.tryParse(m.group(1) ?? '');
+        if (parsed != null && parsed > maxSeq) maxSeq = parsed;
+      }
+    }
+
+    for (final l in state.learners) {
+      inspect(l.admissionNo);
+    }
+    for (final g in state.graduatedLearners) {
+      inspect(g.learner.admissionNo);
+    }
+    for (final t in state.transferredLearners) {
+      inspect(t.learner.admissionNo);
+    }
+    for (final a in state.archivedLearners) {
+      inspect(a.entity.admissionNo);
+    }
+
+    var seq = maxSeq > 0
+        ? maxSeq + 1
+        : state.learners.length +
+            state.graduatedLearners.length +
+            state.transferredLearners.length +
+            state.archivedLearners.length +
+            1;
+    var candidate = '$prefix${seq.toString().padLeft(3, '0')}';
+    while (UniquenessRegistry.checkLearnerAdm(state, candidate) != null) {
+      seq++;
+      candidate = '$prefix${seq.toString().padLeft(3, '0')}';
+    }
+    return candidate;
+  }
+
   Future<UniqueConflict?> upsertLearner(LearnerEntity learner) async {
+    final effectiveLearner = learner.admissionNo.trim().isEmpty
+        ? learner.copyWith(admissionNo: generateNextAdmissionNo())
+        : learner.copyWith(admissionNo: learner.admissionNo.trim());
     final localConflict = UniquenessRegistry.checkLearnerAdm(
       state,
-      learner.admissionNo,
-      ignoreLearnerId: learner.id,
+      effectiveLearner.admissionNo,
+      ignoreLearnerId: effectiveLearner.id,
     );
     if (localConflict != null) {
       return localConflict;
     }
     final existing = state.learners
-        .where((l) => l.id == learner.id)
+        .where((l) => l.id == effectiveLearner.id)
         .firstOrNull;
     await _writeFirestore(
-      (db) => db.collection('learners').doc(learner.id).set(learner.toMap()),
+      (db) => db
+          .collection('learners')
+          .doc(effectiveLearner.id)
+          .set(effectiveLearner.toMap()),
     );
     final exists = existing != null;
     final next = exists
-        ? state.learners.map((l) => l.id == learner.id ? learner : l).toList()
-        : [learner, ...state.learners];
+        ? state.learners
+            .map((l) => l.id == effectiveLearner.id ? effectiveLearner : l)
+            .toList()
+        : [effectiveLearner, ...state.learners];
     state = state.copyWith(learners: next);
     await _recordAudit(
       action: exists ? 'updated' : 'created',
       entityType: 'learner',
-      entityId: learner.id,
-      targetLabel: learner.name,
-      detail: 'Class: ${learner.classroomId} · Guardian: ${learner.parentName}',
-      classroomId: learner.classroomId,
-      learnerId: learner.id,
+      entityId: effectiveLearner.id,
+      targetLabel: effectiveLearner.name,
+      detail:
+          'Adm: ${effectiveLearner.admissionNo} · Class: ${effectiveLearner.classroomId} · Parent: ${effectiveLearner.parentName}',
+      classroomId: effectiveLearner.classroomId,
+      learnerId: effectiveLearner.id,
     );
     return null;
   }

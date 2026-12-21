@@ -98,7 +98,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
             children: [
               ScholaSectionHeader(
           title:
-              'Curriculum Coverage & Staff Attribution (${ecs.activeAcademicYear})',
+              'Teaching Progress & Staff Report (${ecs.activeAcademicYear})',
           subtitle:
               'Monitor syllabus pacing across classrooms and educators, analyze mastery trends, and manage chronological audit records for ${ecs.activeAcademicYear}.',
           actions: [
@@ -115,7 +115,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
             FilledButton.icon(
               onPressed: () => PortalNavigator.go(context, '/classrooms'),
               icon: const Icon(Icons.class_outlined, size: 16),
-              label: const Text('Classroom Drill-Down'),
+              label: const Text('Class Details'),
             ),
           ],
         ),
@@ -204,12 +204,12 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 ),
                 ScholaSegmentOption(
                   value: 'teachers',
-                  label: 'Teacher Workload',
+                  label: 'Teacher Activity',
                   icon: Icons.badge_outlined,
                 ),
                 ScholaSegmentOption(
                   value: 'substrands',
-                  label: 'Substrand Pacing',
+                  label: 'Topic Progress',
                   icon: Icons.account_tree_outlined,
                 ),
                 ScholaSegmentOption(
@@ -219,7 +219,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                 ),
                 ScholaSegmentOption(
                   value: 'audit',
-                  label: 'Activity Trail',
+                  label: 'Recent Activity',
                   icon: Icons.history_outlined,
                 ),
               ],
@@ -389,7 +389,7 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                               '/classrooms/${c.classroom.id}',
                             ),
                             icon: const Icon(Icons.open_in_new, size: 15),
-                            label: const Text('Inspect Class'),
+                            label: const Text('View Class'),
                           ),
                         ],
                       ),
@@ -930,14 +930,14 @@ class _AdminCoveragePageState extends ConsumerState<AdminCoveragePage> {
                     label: Text(
                       _isMigrating
                           ? 'Consolidating...'
-                          : 'Consolidate Legacy Data',
+                          : 'Tidy Old Records',
                     ),
                   ),
                   FilledButton.icon(
                     onPressed: () =>
                         _showAuditEntryDialog(context, ecs, notifier, null),
                     icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Add Audit Note'),
+                    label: const Text('Add Note'),
                   ),
                 ],
               ),

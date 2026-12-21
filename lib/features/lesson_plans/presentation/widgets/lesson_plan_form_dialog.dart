@@ -258,7 +258,7 @@ Future<void> showLessonPlanFormDialog({
                   Expanded(
                     child: Text(
                       existing == null
-                          ? 'Register Lesson Plan'
+                          ? 'Add Lesson Plan'
                           : 'Edit Registered Lesson',
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -1449,7 +1449,7 @@ Future<void> showLessonPlanFormDialog({
                     isSubmitting
                         ? 'Saving...'
                         : (existing == null
-                            ? 'Register Lesson'
+                            ? 'Add Lesson'
                             : 'Save Changes'),
                   ),
                 ),

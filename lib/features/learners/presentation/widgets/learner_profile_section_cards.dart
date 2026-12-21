@@ -911,7 +911,7 @@ Widget buildLearnerProfileSectionWidget(
                           Padding(
                             padding: const EdgeInsets.only(top: 3),
                             child: Text(
-                              'Guardian PE&E Note: ${d.parentComment}',
+                              'Parent Note: ${d.parentComment}',
                               style: TextStyle(fontSize: 12, color: p.success),
                             ),
                           ),

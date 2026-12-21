@@ -924,7 +924,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   FilledButton.icon(
                     onPressed: () => _showFieldDialog(),
                     icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Register Field'),
+                    label: const Text('Add Field'),
                   ),
                 ]
               : const [],
@@ -933,7 +933,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
         const SizedBox(height: 16),
         ScholaCollapsibleSection(
           icon: Icons.tune_outlined,
-          title: 'Custom Field Definitions',
+          title: 'Extra Fields',
           subtitle:
               'Configure school-specific fields across diary entries, learner profiles, assessments, and classrooms.',
           badgeText: '${filteredFields.length} shown',
@@ -1028,7 +1028,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                         FilledButton.icon(
                           onPressed: () => _showFieldDialog(),
                           icon: const Icon(Icons.add, size: 16),
-                          label: const Text('Register Field'),
+                          label: const Text('Add Field'),
                         ),
                     ],
                   ),

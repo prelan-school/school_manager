@@ -515,7 +515,7 @@ class AssessmentEvaluationsLogTab extends StatelessWidget {
                 ? 'No assessments recorded yet'
                 : 'No assessment records match filters',
             message: ecs.activeYearAssessments.isEmpty
-                ? 'Record evaluations from Class Matrix or click Record Assessment above.'
+                ? 'Record scores from Class Scores or click Record Assessment above.'
                 : 'Adjust your search query or filter selections to view recorded evaluations.',
             action:
                 (searchQuery.trim().isNotEmpty ||

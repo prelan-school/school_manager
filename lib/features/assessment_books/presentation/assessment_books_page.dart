@@ -222,34 +222,34 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         ? const [
             ScholaSegmentOption<int>(
               value: 1,
-              label: 'Student CBE Book',
+              label: 'Learner Report',
               icon: Icons.menu_book_outlined,
             ),
             ScholaSegmentOption<int>(
               value: 3,
-              label: 'Evaluations Log',
+              label: 'Scores List',
               icon: Icons.search,
             ),
           ]
         : const [
             ScholaSegmentOption<int>(
               value: 0,
-              label: 'Class Matrix',
+              label: 'Class Scores',
               icon: Icons.grid_view_outlined,
             ),
             ScholaSegmentOption<int>(
               value: 1,
-              label: 'Student CBE Book',
+              label: 'Learner Report',
               icon: Icons.menu_book_outlined,
             ),
             ScholaSegmentOption<int>(
               value: 2,
-              label: 'Scheme Audit',
+              label: 'Topic Check',
               icon: Icons.verified_outlined,
             ),
             ScholaSegmentOption<int>(
               value: 3,
-              label: 'Evaluations Log',
+              label: 'Scores List',
               icon: Icons.search,
             ),
           ];
@@ -270,7 +270,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ScholaSectionHeader(
-          title: 'CBE Student Assessment Book',
+          title: 'Assessment Books',
           subtitle:
               'Competency-based evaluations inheriting rubrics, indicators, and outcomes from Scheme Strands & Substrands.',
           actions: [

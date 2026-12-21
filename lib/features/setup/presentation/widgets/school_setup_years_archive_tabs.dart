@@ -38,7 +38,7 @@ class SchoolSetupArchiveVaultTab extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Protected Archive Vault (Dedicated Archive Collections)',
+                  'Archive (Saved Old Records)',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -57,7 +57,7 @@ class SchoolSetupArchiveVaultTab extends StatelessWidget {
           if (ecs.totalArchivedCount == 0)
             const ScholaEmptyState(
               icon: Icons.inventory_2_outlined,
-              title: 'Archive Vault is empty',
+              title: 'Archive is empty',
               message:
                   'Archived classrooms, teachers, learners, subjects, and zones can be restored from here anytime.',
             )
@@ -97,7 +97,7 @@ class SchoolSetupArchiveVaultTab extends StatelessWidget {
             ),
             _archiveSection<LocationEntity>(
               context: context,
-              title: 'Archived Catchment Zones',
+              title: 'Archived Bus Routes',
               records: ecs.archivedLocations,
               labelOf: (loc) => loc.name,
               subtitleOf: (loc) => loc.zone,
@@ -305,7 +305,7 @@ class SchoolSetupAcademicYearsTab extends ConsumerWidget {
                                 ref: ref,
                               ),
                         icon: const Icon(Icons.upgrade_outlined, size: 16),
-                        label: const Text('Roll Yearly Updates to School'),
+                        label: const Text('Move to New Year'),
                       ),
                     ],
                   ),
@@ -408,7 +408,7 @@ class SchoolSetupAcademicYearsTab extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Academic Years & Audit Logs',
+                        'School Years & History',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
@@ -445,7 +445,7 @@ class SchoolSetupAcademicYearsTab extends ConsumerWidget {
                                 );
                               }),
                         icon: const Icon(Icons.sync_alt_outlined, size: 16),
-                        label: const Text('Consolidate Legacy Data'),
+                        label: const Text('Tidy Old Records'),
                       ),
                       FilledButton.icon(
                         onPressed: isBusy
@@ -456,7 +456,7 @@ class SchoolSetupAcademicYearsTab extends ConsumerWidget {
                                 null,
                               ),
                         icon: const Icon(Icons.add, size: 16),
-                        label: const Text('Add Academic Year'),
+                        label: const Text('Add School Year'),
                       ),
                     ],
                   ),

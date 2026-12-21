@@ -212,7 +212,7 @@ Future<void> showDiaryEntryDialog({
                   .toList();
 
           return AlertDialog(
-            title: const Text('Log CBE Daily Diary Entry'),
+            title: const Text('Add Daily Diary Note'),
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 540),
               child: SingleChildScrollView(
@@ -225,15 +225,14 @@ Future<void> showDiaryEntryDialog({
                       initialValue: selectedTemplateId,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText:
-                            'Load Preexisting KICD CBE Template (Optional)',
+                        labelText: 'Use a Ready Template (Optional)',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
                       items: [
                         const DropdownMenuItem<String?>(
                           value: null,
-                          child: Text('Custom Entry (No Template)'),
+                          child: Text('Write Your Own Note'),
                         ),
                         ...scopedTemplates.map(
                           (tpl) => DropdownMenuItem<String?>(
@@ -552,7 +551,7 @@ Future<void> showDiaryEntryDialog({
                       initialValue: selectedCompetency,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'KICD Core Competency',
+                        labelText: 'Key Skill',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -576,7 +575,7 @@ Future<void> showDiaryEntryDialog({
                             initialValue: selectedValue,
                             isExpanded: true,
                             decoration: const InputDecoration(
-                              labelText: 'KICD Core Value',
+                              labelText: 'Core Value',
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
@@ -599,7 +598,7 @@ Future<void> showDiaryEntryDialog({
                             initialValue: selectedPci,
                             isExpanded: true,
                             decoration: const InputDecoration(
-                              labelText: 'PCI Focus',
+                              labelText: 'Life Topic',
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
@@ -622,7 +621,7 @@ Future<void> showDiaryEntryDialog({
                       controller: hwCtrl,
                       maxLines: 2,
                       decoration: const InputDecoration(
-                        labelText: 'Homework & Learning Task *',
+                        labelText: 'Homework / Class Task *',
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -631,7 +630,7 @@ Future<void> showDiaryEntryDialog({
                       controller: cslCtrl,
                       maxLines: 2,
                       decoration: const InputDecoration(
-                        labelText: 'CSL / Practical Home Activity (PE&E)',
+                        labelText: 'Home Activity (Optional)',
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -639,7 +638,7 @@ Future<void> showDiaryEntryDialog({
                     TextField(
                       controller: noteCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Teacher Observation / Remark',
+                        labelText: 'Teacher Note',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -736,7 +735,7 @@ Future<void> showDiaryEntryDialog({
                         }
                       },
                 child: Text(
-                  isSubmitting ? 'Publishing...' : 'Publish Diary Entry',
+                  isSubmitting ? 'Saving...' : 'Save Diary Note',
                 ),
               ),
             ],
@@ -1048,6 +1047,13 @@ Future<void> showBroadcastDiaryDialog({
       .where((tpl) => !scope.isTeacher || scope.canViewSubject(tpl.subjectId))
       .toList();
   var selectedClassroomId = selectableClassrooms.first.id;
+  final selectedLearnerIds = <String>{
+    for (final l in state.activeLearners)
+      if (l.classroomId == selectedClassroomId) l.id,
+  };
+  final learnerSearchCtrl = TextEditingController();
+  var learnerSearch = '';
+  String? initializedClassForSelection = selectedClassroomId;
   String? selectedTemplateId;
   String? selectedSubjectId = selectableSubjects.isNotEmpty
       ? selectableSubjects.first.id
@@ -1141,11 +1147,41 @@ Future<void> showBroadcastDiaryDialog({
           final isSchemesLoading = liveState.isScopeLoading('schemes:ALL');
           final needsSchemesFetch = liveState.isLiveSynced &&
               !liveState.isScopeLoaded('schemes:ALL');
+          final isLearnersLoading =
+              liveState.isScopeLoading('learners:ALL') ||
+              liveState.isScopeLoading('learners:$selectedClassroomId');
           return StatefulBuilder(
             builder: (ctx, setState) {
-              final targetCount = liveState.activeLearners
+              final classLearners = liveState.activeLearners
                   .where((l) => l.classroomId == selectedClassroomId)
-                  .length;
+                  .toList()
+                ..sort(
+                  (a, b) =>
+                      a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+                );
+              if (initializedClassForSelection != selectedClassroomId &&
+                  classLearners.isNotEmpty) {
+                selectedLearnerIds
+                  ..clear()
+                  ..addAll(classLearners.map((l) => l.id));
+                initializedClassForSelection = selectedClassroomId;
+              }
+              final classLearnerIdSet =
+                  classLearners.map((l) => l.id).toSet();
+              final checkedLearnerIds = selectedLearnerIds
+                  .where(classLearnerIdSet.contains)
+                  .toList();
+              final targetCount = checkedLearnerIds.length;
+              final searchTerm = learnerSearch.trim().toLowerCase();
+              final visibleClassLearners = searchTerm.isEmpty
+                  ? classLearners
+                  : classLearners
+                      .where(
+                        (l) =>
+                            l.name.toLowerCase().contains(searchTerm) ||
+                            l.admissionNo.toLowerCase().contains(searchTerm),
+                      )
+                      .toList();
               final targetCls = liveState.classrooms
                   .where((c) => c.id == selectedClassroomId)
                   .firstOrNull;
@@ -1181,9 +1217,9 @@ Future<void> showBroadcastDiaryDialog({
                   .toList();
 
           return AlertDialog(
-            title: const Text('Broadcast CBE Diary to Entire Class'),
+            title: const Text('Send Diary Note to Class'),
             content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 540),
+              constraints: const BoxConstraints(maxWidth: 560),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1194,15 +1230,14 @@ Future<void> showBroadcastDiaryDialog({
                       initialValue: selectedTemplateId,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText:
-                            'Load Preexisting KICD CBE Template (Optional)',
+                        labelText: 'Use a Ready Template (Optional)',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
                       items: [
                         const DropdownMenuItem<String?>(
                           value: null,
-                          child: Text('Custom Broadcast (No Template)'),
+                          child: Text('Write Your Own Note'),
                         ),
                         ...scopedTemplates.map(
                           (tpl) => DropdownMenuItem<String?>(
@@ -1269,15 +1304,15 @@ Future<void> showBroadcastDiaryDialog({
                     ScholaLottieDropdownField(
                       isLoading: liveState.hasAnyLoadingScope &&
                           selectableClassrooms.isEmpty,
-                      loadingMessage: 'Loading classrooms...',
-                      labelText: 'Target Classroom',
+                      loadingMessage: 'Loading classes...',
+                      labelText: 'Class / Stream',
                       isDense: true,
                       child: DropdownButtonFormField<String>(
                         key: ValueKey(('dd_51', selectedClassroomId)),
                         initialValue: selectedClassroomId,
                         isExpanded: true,
                         decoration: const InputDecoration(
-                          labelText: 'Target Classroom',
+                          labelText: 'Class / Stream',
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -1294,8 +1329,18 @@ Future<void> showBroadcastDiaryDialog({
                             .toList(),
                         onChanged: (v) {
                           if (v != null) {
+                            final nextLearners = liveState.activeLearners
+                                .where((l) => l.classroomId == v)
+                                .toList();
                             setState(() {
                               selectedClassroomId = v;
+                              learnerSearch = '';
+                              learnerSearchCtrl.clear();
+                              selectedLearnerIds
+                                ..clear()
+                                ..addAll(nextLearners.map((l) => l.id));
+                              initializedClassForSelection =
+                                  nextLearners.isNotEmpty ? v : null;
                               final nextCls = liveState.classrooms
                                   .where((c) => c.id == v)
                                   .firstOrNull;
@@ -1318,16 +1363,236 @@ Future<void> showBroadcastDiaryDialog({
                                           ?.id;
                               }
                             });
+                            if (liveState.isLiveSynced &&
+                                !liveState.isScopeLoaded('learners:ALL') &&
+                                !liveState.isScopeLoaded('learners:$v')) {
+                              dialogRef
+                                  .read(schoolEcsProvider.notifier)
+                                  .ensureLearnersLoaded(classroomId: v);
+                            }
                           }
                         },
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Will publish one CBE diary log to $targetCount learner${targetCount == 1 ? '' : 's'} in this class.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: ctx.schola.textMuted,
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: ctx.schola.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: ctx.schola.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Choose Learners',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: ctx.schola.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  ScholaBadge(
+                                    label:
+                                        '$targetCount of ${classLearners.length} selected',
+                                    foreground: targetCount > 0
+                                        ? ctx.schola.primary
+                                        : ctx.schola.warning,
+                                    background: targetCount > 0
+                                        ? ctx.schola.primarySoftBg
+                                        : ctx.schola.warningSoftBg,
+                                    borderColor: targetCount > 0
+                                        ? ctx.schola.primarySoftBorder
+                                        : ctx.schola.warningBorder,
+                                  ),
+                                ],
+                              ),
+                              Wrap(
+                                spacing: 4,
+                                children: [
+                                  TextButton(
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                    ),
+                                    onPressed: (isSubmitting ||
+                                            classLearners.isEmpty ||
+                                            targetCount == classLearners.length)
+                                        ? null
+                                        : () => setState(() {
+                                              selectedLearnerIds.addAll(
+                                                classLearners.map((l) => l.id),
+                                              );
+                                            }),
+                                    child: const Text(
+                                      'Check all',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                    ),
+                                    onPressed:
+                                        (isSubmitting || targetCount == 0)
+                                        ? null
+                                        : () => setState(() {
+                                              selectedLearnerIds.removeAll(
+                                                classLearnerIdSet,
+                                              );
+                                            }),
+                                    child: const Text(
+                                      'Clear all',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          if (classLearners.length > 6) ...[
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: learnerSearchCtrl,
+                              decoration: InputDecoration(
+                                hintText: 'Find a learner by name or Adm No...',
+                                prefixIcon: const Icon(Icons.search, size: 17),
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                suffixIcon: learnerSearch.isNotEmpty
+                                    ? IconButton(
+                                        tooltip: 'Clear search',
+                                        icon: const Icon(Icons.close, size: 15),
+                                        onPressed: () {
+                                          learnerSearchCtrl.clear();
+                                          setState(() => learnerSearch = '');
+                                        },
+                                      )
+                                    : null,
+                              ),
+                              onChanged: (v) =>
+                                  setState(() => learnerSearch = v),
+                            ),
+                          ],
+                          const SizedBox(height: 6),
+                          if (isLearnersLoading && classLearners.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: ScholaLottiePlaceholder(
+                                compact: true,
+                                loaderSize: 40,
+                                title: 'Loading class learners...',
+                                subtitle: 'Getting the list for this class...',
+                              ),
+                            )
+                          else if (classLearners.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              child: Text(
+                                'No active learners in this class yet.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: ctx.schola.textMuted,
+                                ),
+                              ),
+                            )
+                          else if (visibleClassLearners.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              child: Text(
+                                'No learners match "$learnerSearch".',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: ctx.schola.textMuted,
+                                ),
+                              ),
+                            )
+                          else
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 200),
+                              child: ListView.builder(
+                                shrinkWrap: true,
+                                itemCount: visibleClassLearners.length,
+                                itemBuilder: (_, idx) {
+                                  final learner = visibleClassLearners[idx];
+                                  final checked = selectedLearnerIds.contains(
+                                    learner.id,
+                                  );
+                                  return CheckboxListTile(
+                                    dense: true,
+                                    visualDensity: VisualDensity.compact,
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    value: checked,
+                                    title: Text(
+                                      learner.name,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: ctx.schola.textPrimary,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      learner.admissionNo,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: ctx.schola.textMuted,
+                                      ),
+                                    ),
+                                    onChanged: isSubmitting
+                                        ? null
+                                        : (val) => setState(() {
+                                              if (val == true) {
+                                                selectedLearnerIds.add(
+                                                  learner.id,
+                                                );
+                                              } else {
+                                                selectedLearnerIds.remove(
+                                                  learner.id,
+                                                );
+                                              }
+                                            }),
+                                  );
+                                },
+                              ),
+                            ),
+                          if (classLearners.isNotEmpty && targetCount == 0) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Check at least one learner to send this note.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: ctx.schola.warning,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -1514,7 +1779,7 @@ Future<void> showBroadcastDiaryDialog({
                       initialValue: selectedCompetency,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'KICD Core Competency',
+                        labelText: 'Key Skill',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -1538,7 +1803,7 @@ Future<void> showBroadcastDiaryDialog({
                             initialValue: selectedValue,
                             isExpanded: true,
                             decoration: const InputDecoration(
-                              labelText: 'KICD Core Value',
+                              labelText: 'Core Value',
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
@@ -1561,7 +1826,7 @@ Future<void> showBroadcastDiaryDialog({
                             initialValue: selectedPci,
                             isExpanded: true,
                             decoration: const InputDecoration(
-                              labelText: 'PCI Focus',
+                              labelText: 'Life Topic',
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
@@ -1584,7 +1849,7 @@ Future<void> showBroadcastDiaryDialog({
                       controller: hwCtrl,
                       maxLines: 2,
                       decoration: const InputDecoration(
-                        labelText: 'Class Homework & Learning Tasks *',
+                        labelText: 'Homework / Class Task *',
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -1593,7 +1858,7 @@ Future<void> showBroadcastDiaryDialog({
                       controller: cslCtrl,
                       maxLines: 2,
                       decoration: const InputDecoration(
-                        labelText: 'CSL / Practical Home Activity (PE&E)',
+                        labelText: 'Home Activity (Optional)',
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -1601,7 +1866,7 @@ Future<void> showBroadcastDiaryDialog({
                     TextField(
                       controller: noteCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Shared Teacher Remark',
+                        labelText: 'Teacher Note',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -1640,7 +1905,13 @@ Future<void> showBroadcastDiaryDialog({
                     : () async {
                         if (hwCtrl.text.trim().isEmpty) {
                           setState(
-                            () => error = 'Homework summary is required.',
+                            () => error = 'Please write the homework or class task.',
+                          );
+                          return;
+                        }
+                        if (checkedLearnerIds.isEmpty) {
+                          setState(
+                            () => error = 'Check at least one learner to send this note.',
                           );
                           return;
                         }
@@ -1653,6 +1924,7 @@ Future<void> showBroadcastDiaryDialog({
                               .read(schoolEcsProvider.notifier)
                               .broadcastClassroomDiary(
                                 classroomId: selectedClassroomId,
+                                learnerIds: checkedLearnerIds,
                                 teacherId: teacherId,
                                 date: dateCtrl.text.trim(),
                                 subjectId: selectedSubjectId,
@@ -1675,20 +1947,20 @@ Future<void> showBroadcastDiaryDialog({
                               context,
                               kind: ActionFeedbackKind.success,
                               message:
-                                  'CBE broadcast published to $count learners.',
+                                  'Diary note sent to $count learner${count == 1 ? '' : 's'}.',
                             );
                           }
                         } catch (e) {
                           setState(() {
                             isSubmitting = false;
-                            error = 'Broadcast failed: $e';
+                            error = 'Could not send note: $e';
                           });
                         }
                       },
                 child: Text(
                   isSubmitting
-                      ? 'Publishing...'
-                      : 'Publish to $targetCount Learners',
+                      ? 'Sending...'
+                      : 'Send to $targetCount Learner${targetCount == 1 ? '' : 's'}',
                 ),
               ),
             ],

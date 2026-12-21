@@ -370,7 +370,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
           ),
           FilledButton.icon(
             icon: const Icon(Icons.book_outlined, size: 16),
-            label: const Text('Open Diary Dialog'),
+            label: const Text('Send Homework Note'),
             onPressed: () {
               Navigator.pop(dialogCtx);
               showBroadcastDiaryDialog(
@@ -481,7 +481,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                   allowDelete: isAdmin,
                 ),
                 icon: const Icon(Icons.inventory_2_outlined, size: 16),
-                label: const Text('Content Codes'),
+                label: const Text('Saved Codes'),
               ),
               OutlinedButton.icon(
                 onPressed: () => showDataEntryTemplatesDialog(
@@ -508,7 +508,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                   scope: scope,
                 ),
                 icon: const Icon(Icons.add, size: 16),
-                label: const Text('Register Lesson'),
+                label: const Text('Add Lesson'),
               ),
             ],
           ],
@@ -726,7 +726,7 @@ class _LessonPlansPageState extends ConsumerState<LessonPlansPage> {
                       scope: scope,
                     ),
                     icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Register Lesson'),
+                    label: const Text('Add Lesson'),
                   ),
               ],
             ),

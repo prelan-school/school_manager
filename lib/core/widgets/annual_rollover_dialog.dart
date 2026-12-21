@@ -106,7 +106,7 @@ Future<void> showAnnualRolloverDialog({
                 (!needsPassword || passwordCtrl.text.isNotEmpty);
 
             return AlertDialog(
-              title: const Text('Roll Yearly Updates to School'),
+              title: const Text('Move to New Year'),
               content: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
                 child: SingleChildScrollView(
@@ -416,7 +416,7 @@ Future<void> showAnnualRolloverDialog({
                   label: Text(
                     isExecuting
                         ? 'Applying Rollover...'
-                        : 'Confirm & Roll Yearly Updates',
+                        : 'Confirm & Move',
                   ),
                 ),
               ],
