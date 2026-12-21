@@ -12,8 +12,6 @@ import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/admin_ai_briefing_card.dart'
     deferred as admin_ai_briefing;
 import '../../../core/widgets/analytics_charts.dart';
-import '../../../core/widgets/data_entry_templates_dialog.dart'
-    deferred as data_entry_templates;
 import '../../../core/widgets/deferred_route_view.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
@@ -348,182 +346,28 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                 ),
               ),
               if (isAdmin || isTeacher)
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    PopupMenuButton<String>(
-                      enabled: !isBusy,
-                      tooltip: 'Daily Quick Actions',
-                      color: p.surface,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: p.border),
-                      ),
-                      onSelected: (action) {
-                        switch (action) {
-                          case 'take_register':
-                            PortalNavigator.go(context, '/register');
-                            break;
-                          case 'log_absence':
-                            runDeferredAction(
-                              context,
-                              moduleKey: 'home_dashboard_dialogs',
-                              loadLibrary: home_dialogs.loadLibrary,
-                              loadingMessage: 'Opening absence logger...',
-                              action: (ctx) =>
-                                  home_dialogs.showQuickLogAbsenceDialog(
-                                    ctx,
-                                    ref,
-                                    ecsState,
-                                    scope,
-                                    role,
-                                    user,
-                                  ),
-                            );
-                            break;
-                          case 'enroll_learner':
-                            ref
-                                .read(schoolSetupRequestedTabProvider.notifier)
-                                .state = 4;
-                            PortalNavigator.go(context, '/setup');
-                            break;
-                          case 'data_templates':
-                            runDeferredAction(
-                              context,
-                              moduleKey: 'data_entry_templates',
-                              loadLibrary: data_entry_templates.loadLibrary,
-                              loadingMessage: 'Opening data templates...',
-                              action: (ctx) => data_entry_templates
-                                  .showDataEntryTemplatesDialog(
-                                    context: ctx,
-                                    ecs: ecsState,
-                                    teacherScope: scope,
-                                  ),
-                            );
-                            break;
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(
-                          value: 'take_register',
-                          child: Row(
-                            children: [
-                              Icon(Icons.fact_check_outlined, size: 17),
-                              SizedBox(width: 8),
-                              Text('Take Register'),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          value: 'log_absence',
-                          child: Row(
-                            children: [
-                              Icon(Icons.person_off_outlined, size: 17),
-                              SizedBox(width: 8),
-                              Text('Log Absence'),
-                            ],
-                          ),
-                        ),
-                        if (isAdmin)
-                          const PopupMenuItem(
-                            value: 'enroll_learner',
-                            child: Row(
-                              children: [
-                                Icon(Icons.person_add_outlined, size: 17),
-                                SizedBox(width: 8),
-                                Text('Add Learner'),
-                              ],
-                            ),
-                          ),
-                        const PopupMenuDivider(),
-                        const PopupMenuItem(
-                          value: 'data_templates',
-                          child: Row(
-                            children: [
-                              Icon(Icons.download_outlined, size: 17),
-                              SizedBox(width: 8),
-                              Text('Data Templates'),
-                            ],
-                          ),
-                        ),
-                      ],
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.surfaceSubtle,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: p.border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.bolt_outlined, size: 16, color: p.primary),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Quick Actions',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: p.textPrimary,
+                FilledButton.icon(
+                  onPressed:
+                      isBusy || (isTeacher && visibleClassrooms.isEmpty)
+                      ? null
+                      : () => runDeferredAction(
+                          context,
+                          moduleKey: 'day_events_dialog',
+                          loadLibrary: day_events_dialog.loadLibrary,
+                          loadingMessage: 'Opening event editor...',
+                          action: (ctx) =>
+                              day_events_dialog.showDayEventsCrudDialog(
+                                context: ctx,
+                                ref: ref,
+                                date: selectedCalendarDate,
+                                role: role,
+                                user: user,
                               ),
-                            ),
-                            const SizedBox(width: 4),
-                            Icon(
-                              Icons.arrow_drop_down,
-                              size: 18,
-                              color: p.textSecondary,
-                            ),
-                          ],
                         ),
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: isBusy
-                          ? null
-                          : () => runDeferredAction(
-                              context,
-                              moduleKey: 'data_entry_templates',
-                              loadLibrary: data_entry_templates.loadLibrary,
-                              loadingMessage: 'Opening data templates...',
-                              action: (ctx) => data_entry_templates
-                                  .showDataEntryTemplatesDialog(
-                                    context: ctx,
-                                    ecs: ecsState,
-                                    teacherScope: scope,
-                                  ),
-                            ),
-                      icon: const Icon(Icons.download_outlined, size: 16),
-                      label: const Text('Data Templates'),
-                    ),
-                    FilledButton.icon(
-                      onPressed:
-                          isBusy || (isTeacher && visibleClassrooms.isEmpty)
-                          ? null
-                          : () => runDeferredAction(
-                              context,
-                              moduleKey: 'day_events_dialog',
-                              loadLibrary: day_events_dialog.loadLibrary,
-                              loadingMessage: 'Opening event editor...',
-                              action: (ctx) =>
-                                  day_events_dialog.showDayEventsCrudDialog(
-                                    context: ctx,
-                                    ref: ref,
-                                    date: selectedCalendarDate,
-                                    role: role,
-                                    user: user,
-                                  ),
-                            ),
-                      icon: const Icon(Icons.add, size: 16),
-                      label: Text(
-                        isTeacher ? 'Add Class Event' : 'Add Event / Holiday',
-                      ),
-                    ),
-                  ],
+                  icon: const Icon(Icons.add, size: 16),
+                  label: Text(
+                    isTeacher ? 'Add Class Event' : 'Add Event / Holiday',
+                  ),
                 ),
               if (isParent && linkedChildren.isNotEmpty)
                 FilledButton.icon(

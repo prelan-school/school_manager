@@ -8,11 +8,16 @@ import '../core/ecs/academic_year.dart';
 import '../core/ecs/ecs_providers.dart';
 import '../core/i18n/i18n.dart';
 import '../core/ecs/school_entity.dart';
+import '../core/ecs/teacher_scope.dart';
 import '../core/widgets/action_feedback.dart';
+import '../core/widgets/data_entry_templates_dialog.dart'
+    deferred as data_entry_templates;
 import '../core/widgets/deferred_route_view.dart';
 import '../core/widgets/user_guide_dialog.dart' deferred as user_guide_dialog;
 import '../features/auth/data/firebase_auth_repository.dart';
 import '../features/auth/domain/auth_user.dart';
+import '../features/home/presentation/widgets/home_dashboard_dialogs.dart'
+    deferred as home_dialogs;
 import 'app_theme.dart';
 import 'portal_nav_models.dart';
 import 'portal_shell_dialogs.dart' deferred as shell_dialogs;
@@ -487,57 +492,117 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 ),
               ),
 
-              Tooltip(
-                message: 'Curriculum & User Guide (Web & PDF)',
-                child: isSm
-                    ? OutlinedButton.icon(
-                        onPressed: () => runDeferredAction(
+              if (role == PortalRole.admin || role == PortalRole.teacher)
+                PopupMenuButton<String>(
+                  tooltip: 'Quick Actions',
+                  color: p.surface,
+                  elevation: 4,
+                  shadowColor: const Color(0x1A0F172A),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: p.border),
+                  ),
+                  onSelected: (action) {
+                    final liveEcs = ref.read(schoolEcsProvider);
+                    final liveScope = TeacherScope.resolve(
+                      liveEcs,
+                      role: role,
+                      user: user,
+                    );
+                    switch (action) {
+                      case 'take_register':
+                        PortalNavigator.go(context, '/register');
+                        break;
+                      case 'log_absence':
+                        runDeferredAction(
                           context,
-                          moduleKey: 'user_guide_dialog',
-                          loadLibrary: user_guide_dialog.loadLibrary,
-                          loadingMessage: 'Opening User Guide...',
-                          action: (ctx) =>
-                              user_guide_dialog.showScholaUserGuideDialog(ctx),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
+                          moduleKey: 'home_dashboard_dialogs',
+                          loadLibrary: home_dialogs.loadLibrary,
+                          loadingMessage: 'Opening absence logger...',
+                          action: (ctx) => home_dialogs.showQuickLogAbsenceDialog(
+                            ctx,
+                            ref,
+                            liveEcs,
+                            liveScope,
+                            role,
+                            user,
                           ),
-                        ),
-                        icon: Icon(
-                          Icons.menu_book_outlined,
-                          size: 16,
-                          color: p.primary,
-                        ),
-                        label: Text(
-                          'Guide',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                      )
-                    : IconButton(
-                        tooltip: 'Curriculum & User Guide (Web & PDF)',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => runDeferredAction(
-                          context,
-                          moduleKey: 'user_guide_dialog',
-                          loadLibrary: user_guide_dialog.loadLibrary,
-                          loadingMessage: 'Opening User Guide...',
-                          action: (ctx) =>
-                              user_guide_dialog.showScholaUserGuideDialog(ctx),
-                        ),
-                        icon: Icon(
-                          Icons.menu_book_outlined,
-                          size: 19,
-                          color: p.primary,
+                        );
+                        break;
+                      case 'enroll_learner':
+                        ref
+                            .read(schoolSetupRequestedTabProvider.notifier)
+                            .state = 4;
+                        PortalNavigator.go(context, '/setup');
+                        break;
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'take_register',
+                      child: Row(
+                        children: [
+                          Icon(Icons.fact_check_outlined, size: 17),
+                          SizedBox(width: 8),
+                          Text('Take Register'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'log_absence',
+                      child: Row(
+                        children: [
+                          Icon(Icons.person_off_outlined, size: 17),
+                          SizedBox(width: 8),
+                          Text('Log Absence'),
+                        ],
+                      ),
+                    ),
+                    if (role == PortalRole.admin)
+                      const PopupMenuItem(
+                        value: 'enroll_learner',
+                        child: Row(
+                          children: [
+                            Icon(Icons.person_add_outlined, size: 17),
+                            SizedBox(width: 8),
+                            Text('Add Learner'),
+                          ],
                         ),
                       ),
-              ),
+                  ],
+                  child: Container(
+                    height: 38,
+                    padding: EdgeInsets.symmetric(horizontal: isSm ? 12 : 10),
+                    decoration: BoxDecoration(
+                      color: p.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.bolt_outlined, size: 16, color: p.primary),
+                        if (isSm) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            'Quick Actions',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.arrow_drop_down,
+                            size: 18,
+                            color: p.textSecondary,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
 
               PopupMenuButton<PortalMenuItem>(
                 tooltip: 'Settings and Account',
@@ -589,6 +654,54 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         ],
                       ),
                     ),
+                    if (role == PortalRole.admin ||
+                        role == PortalRole.teacher) ...[
+                      PopupMenuDivider(),
+                      PopupMenuItem<PortalMenuItem>(
+                        value: PortalMenuItem(
+                          'Data Templates',
+                          () {
+                            final liveEcs = ref.read(schoolEcsProvider);
+                            final liveScope = TeacherScope.resolve(
+                              liveEcs,
+                              role: role,
+                              user: user,
+                            );
+                            runDeferredAction(
+                              context,
+                              moduleKey: 'data_entry_templates',
+                              loadLibrary: data_entry_templates.loadLibrary,
+                              loadingMessage: 'Opening data templates...',
+                              action: (ctx) => data_entry_templates
+                                  .showDataEntryTemplatesDialog(
+                                context: ctx,
+                                ecs: liveEcs,
+                                teacherScope: liveScope,
+                              ),
+                            );
+                          },
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.max,
+                          spacing: 8,
+                          children: [
+                            Icon(
+                              Icons.download_outlined,
+                              size: 16,
+                              color: p.textSecondary,
+                            ),
+                            Text(
+                              'Data Templates',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     PopupMenuDivider(),
                     PopupMenuItem(
                       value: PortalMenuItem(
@@ -1402,36 +1515,16 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 ),
                 if (inDrawer) ...[
                   SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            ref.read(themeModeProvider.notifier).state = isDark
-                                ? ThemeMode.light
-                                : ThemeMode.dark;
-                          },
-                          icon: Icon(
-                            isDark
-                                ? Icons.light_mode_outlined
-                                : Icons.dark_mode_outlined,
-                            size: 15,
-                          ),
-                          label: Text(isDark ? 'Light' : 'Dark'),
-                        ),
-                      ),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.pop(context);
-                            _handleSignOut(context, user, firebaseReady);
-                          },
-                          icon: Icon(Icons.logout, size: 15),
-                          label: Text(_tr('Sign Out')),
-                        ),
-                      ),
-                    ],
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _handleSignOut(context, user, firebaseReady);
+                      },
+                      icon: Icon(Icons.logout, size: 15),
+                      label: Text(_tr('Sign Out')),
+                    ),
                   ),
                 ],
               ],
