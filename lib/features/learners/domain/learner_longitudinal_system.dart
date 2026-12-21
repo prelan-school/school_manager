@@ -406,7 +406,12 @@ class LearnerReportFormatter {
       ..writeln()
       ..writeln('**Learner:** ${report.learner.name} (${report.learner.admissionNo})')
       ..writeln('**Classroom:** ${classroom?.name ?? report.learner.classroomId}')
-      ..writeln('**Guardian:** ${report.learner.parentName} (${report.learner.guardianPhone})')
+      ..writeln('**Guardian:** ${report.learner.parentName} (${[
+        if (report.learner.parentEmail.trim().isNotEmpty)
+          report.learner.parentEmail.trim(),
+        if (report.learner.guardianPhone.trim().isNotEmpty)
+          report.learner.guardianPhone.trim(),
+      ].join(' · ')})')
       ..writeln('**Period:** ${report.fromDate} to ${report.toDate}')
       ..writeln()
       ..writeln('## Summary Metrics')

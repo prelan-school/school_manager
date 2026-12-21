@@ -5694,11 +5694,14 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   Future<void> deleteLocation(String locationId) =>
       archiveLocation(locationId, reason: 'Archived by administrator');
 
-  Future<void> updateLearnerProfile({
+  Future<UniqueConflict?> updateLearnerProfile({
     required String learnerId,
     required String name,
+    String? admissionNo,
+    String? classroomId,
     required String enrollmentStatus,
     required String parentName,
+    String? parentEmail,
     required String guardianPhone,
     required String internalHealthNote,
     required Map<String, dynamic> customFields,
@@ -5713,14 +5716,38 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         .firstOrNull;
     final exitedExisting = state.findExitedLearnerById(learnerId);
     final baseLearner = activeExisting ?? exitedExisting?.learner;
-    if (baseLearner == null) return;
+    if (baseLearner == null) return null;
+
+    final cleanAdm = (admissionNo != null && admissionNo.trim().isNotEmpty)
+        ? admissionNo.trim()
+        : baseLearner.admissionNo;
+    if (cleanAdm.isNotEmpty) {
+      final localConflict = UniquenessRegistry.checkLearnerAdm(
+        state,
+        cleanAdm,
+        ignoreLearnerId: learnerId,
+      );
+      if (localConflict != null) {
+        return localConflict;
+      }
+    }
+
+    final cleanClassId = (classroomId != null && classroomId.trim().isNotEmpty)
+        ? classroomId.trim()
+        : baseLearner.classroomId;
+    final cleanEmail = parentEmail != null
+        ? parentEmail.trim()
+        : baseLearner.parentEmail;
 
     final updatedFields = baseLearner.copyWith(
       name: name.trim(),
+      admissionNo: cleanAdm,
+      classroomId: cleanClassId,
       locationId: locationId,
       clearLocation: clearLocation,
       enrollmentStatus: enrollmentStatus,
       parentName: parentName.trim(),
+      parentEmail: cleanEmail,
       guardianPhone: guardianPhone.trim(),
       internalHealthNote: internalHealthNote.trim(),
       customFields: Map<String, dynamic>.from(customFields),
@@ -5739,7 +5766,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           reason: exitReason,
           updatedFields: updatedFields.copyWith(enrollmentStatus: 'Graduated'),
         );
-        return;
+        return null;
       }
       if (exitedExisting != null && exitedExisting.isGraduated) {
         final nextRecord = exitedExisting.copyWith(
@@ -5770,7 +5797,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           classroomId: updatedFields.classroomId,
           learnerId: learnerId,
         );
-        return;
+        return null;
       }
     }
 
@@ -5785,7 +5812,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             enrollmentStatus: 'Transferred',
           ),
         );
-        return;
+        return null;
       }
       if (exitedExisting != null && exitedExisting.isTransferred) {
         final nextRecord = exitedExisting.copyWith(
@@ -5818,7 +5845,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           classroomId: updatedFields.classroomId,
           learnerId: learnerId,
         );
-        return;
+        return null;
       }
     }
 
@@ -5838,8 +5865,11 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
     final payload = <String, dynamic>{
       'name': name.trim(),
+      'admissionNo': cleanAdm,
+      'classroomId': cleanClassId,
       'enrollmentStatus': enrollmentStatus,
       'parentName': parentName.trim(),
+      'parentEmail': cleanEmail,
       'guardianPhone': guardianPhone.trim(),
       'internalHealthNote': internalHealthNote.trim(),
       'customFields': customFields,
@@ -5852,19 +5882,17 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     await _writeFirestore(
       (db) => db.collection('learners').doc(learnerId).update(payload),
     );
-    final targetLearner = state.learners
-        .where((l) => l.id == learnerId)
-        .firstOrNull;
     await _recordAudit(
       action: 'updated',
       entityType: 'learner',
       entityId: learnerId,
       targetLabel: name.trim(),
       detail:
-          'Updated enrollment ($enrollmentStatus) & guardian contact ($parentName)',
-      classroomId: targetLearner?.classroomId,
+          'Updated details ($enrollmentStatus) · Adm: $cleanAdm · Class: $cleanClassId · Parent: $parentName${cleanEmail.isNotEmpty ? ' ($cleanEmail)' : ''}',
+      classroomId: cleanClassId,
       learnerId: learnerId,
     );
+    return null;
   }
 
   Future<void> togglePageWidgetEnabled(PageWidgetId widgetId) async {

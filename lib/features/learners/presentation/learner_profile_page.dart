@@ -9,6 +9,7 @@ import '../../../core/i18n/i18n.dart';
 import '../../../core/platform/web_io.dart';
 import '../../../core/utils/print_report.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/archive_confirm_dialog.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../assessment_books/domain/cbe_assessment_book_system.dart';
 import '../../auth/data/firebase_auth_repository.dart';
@@ -480,16 +481,59 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                             learnerFields.where((f) => !f.archived).toList(),
                             role,
                             ecs.locations,
+                            classrooms: ecs.classrooms,
                             exitedRecord: exitedRecord,
                             defaultExitYear: ecs.activeAcademicYear,
                           ),
                           icon: const Icon(Icons.edit_outlined, size: 16),
-                          label: const Text('Edit Learner Fields'),
+                          label: const Text('Edit Details'),
                         ),
+                        if (exitedRecord == null)
+                          OutlinedButton.icon(
+                            onPressed: isBusy
+                                ? null
+                                : () => runLockedAction(() async {
+                                    final reason =
+                                        await showProtectedArchiveDialog(
+                                      context: context,
+                                      entityLabel: 'Learner',
+                                      recordName:
+                                          '${report.learner.name} (${report.learner.admissionNo})',
+                                      confirmationToken:
+                                          report.learner.admissionNo,
+                                      archiveCollection: 'archived_learners',
+                                      impactSummary:
+                                          'Moves this learner to the Archive while keeping past scores, diary notes, and attendance safe.',
+                                    );
+                                    if (reason == null || !context.mounted) {
+                                      return;
+                                    }
+                                    await ref
+                                        .read(schoolEcsProvider.notifier)
+                                        .archiveLearner(
+                                          report.learner.id,
+                                          reason: reason,
+                                        );
+                                    if (!context.mounted) return;
+                                    showActionSnackBar(
+                                      context,
+                                      kind: ActionFeedbackKind.info,
+                                      message:
+                                          'Learner "${report.learner.name}" moved to Archive.',
+                                    );
+                                    PortalNavigator.go(context, '/learners');
+                                  }),
+                            icon: Icon(
+                              Icons.archive_outlined,
+                              size: 16,
+                              color: p.warning,
+                            ),
+                            label: const Text('Archive'),
+                          ),
                         OutlinedButton.icon(
                           onPressed: () => showLearnerConfigureWidgetsDialog(context),
                           icon: const Icon(Icons.tune, size: 16),
-                          label: const Text('Configure Page Widgets'),
+                          label: const Text('Page Sections'),
                         ),
                       ],
                     ],
@@ -638,6 +682,19 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
                     isBusy: isBusy,
                     onRunLocked: runLockedAction,
                     tr: tr,
+                    onEditLearner: role == PortalRole.admin
+                        ? () => showLearnerEditDialog(
+                              context,
+                              ref,
+                              report.learner,
+                              learnerFields.where((f) => !f.archived).toList(),
+                              role,
+                              ecs.locations,
+                              classrooms: ecs.classrooms,
+                              exitedRecord: exitedRecord,
+                              defaultExitYear: ecs.activeAcademicYear,
+                            )
+                        : null,
                   ),
                 ),
             ],

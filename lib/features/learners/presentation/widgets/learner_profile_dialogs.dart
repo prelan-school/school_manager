@@ -6,10 +6,13 @@ import '../../../../core/ecs/academic_year.dart';
 import '../../../../core/ecs/dynamic_field_factory.dart';
 import '../../../../core/ecs/ecs_providers.dart';
 import '../../../../core/ecs/school_entity.dart';
+import '../../../../core/ecs/uniqueness_engine.dart';
 import '../../../../core/platform/web_io.dart';
 import '../../../../core/utils/print_report.dart';
 import '../../../../core/widgets/action_feedback.dart';
+import '../../../../core/widgets/unique_conflict_banner.dart';
 import '../../../assessment_books/domain/cbe_assessment_book_system.dart';
+import '../../../auth/data/firebase_auth_repository.dart';
 import '../../domain/learner.dart';
 import '../../domain/learner_longitudinal_system.dart';
 
@@ -111,10 +114,13 @@ Future<void> showLearnerEditDialog(
   List<DynamicFieldDefinition> learnerFields,
   PortalRole role,
   List<LocationEntity> locations, {
+  List<ClassroomEntity> classrooms = const [],
   ExitedLearnerRecord? exitedRecord,
   required String defaultExitYear,
 }) async {
   final nameCtrl = TextEditingController(text: learner.name);
+  final admCtrl = TextEditingController(text: learner.admissionNo);
+  var selectedClassroomId = learner.classroomId;
   var status = learner.enrollmentStatus;
   final statusOptions = <String>[
     'Active',
@@ -136,11 +142,18 @@ Future<void> showLearnerEditDialog(
       ? learner.locationId
       : null;
   final parentCtrl = TextEditingController(text: learner.parentName);
+  final parentEmailCtrl = TextEditingController(text: learner.parentEmail);
   final phoneCtrl = TextEditingController(text: learner.guardianPhone);
   final healthCtrl = TextEditingController(text: learner.internalHealthNote);
   final customValues = Map<String, dynamic>.from(learner.customFields);
   String? error;
+  UniqueConflict? serverConflict;
   var isSubmitting = false;
+  var sendSetupEmailOnChange = true;
+
+  final previousParentEmail = learner.parentEmail.trim().toLowerCase();
+  final firebaseReady = ref.read(firebaseReadyProvider);
+  final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
   await showDialog<void>(
     context: context,
@@ -149,8 +162,20 @@ Future<void> showLearnerEditDialog(
         final p = ctx.schola;
         final isExitedStatus = LearnerEntity.isTerminalStatus(status);
         final isTransferStatus = LearnerEntity.isTransferredStatus(status);
+        final typedEmailLower = parentEmailCtrl.text.trim().toLowerCase();
+        final emailChanged = typedEmailLower.isNotEmpty &&
+            typedEmailLower != previousParentEmail;
+        final typedAdm = admCtrl.text.trim();
+        final liveConflict = typedAdm.isEmpty
+            ? null
+            : UniquenessRegistry.checkLearnerAdm(
+                ref.read(schoolEcsProvider),
+                typedAdm,
+                ignoreLearnerId: learner.id,
+              );
+        final activeConflict = serverConflict ?? liveConflict;
         return AlertDialog(
-          title: const Text('Edit Learner Profile & Fields'),
+          title: const Text('Edit Learner & Parent Details'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 500),
             child: SingleChildScrollView(
@@ -161,9 +186,52 @@ Future<void> showLearnerEditDialog(
                   TextField(
                     controller: nameCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Learner Name *',
+                      labelText: 'Full Name *',
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: admCtrl,
+                    onChanged: (_) => setModalState(() {
+                      serverConflict = null;
+                      error = null;
+                    }),
+                    decoration: InputDecoration(
+                      labelText: 'Admission Number',
+                      helperText: learner.admissionNo.isNotEmpty
+                          ? 'Leave empty to keep ${learner.admissionNo}'
+                          : 'Enter an admission number',
+                    ),
+                  ),
+                  if (classrooms.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_learner_cls', selectedClassroomId)),
+                      initialValue: classrooms.any(
+                              (c) => c.id == selectedClassroomId)
+                          ? selectedClassroomId
+                          : classrooms.first.id,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Class / Stream',
+                      ),
+                      items: classrooms
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c.id,
+                              child: Text(c.name, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isSubmitting
+                          ? null
+                          : (v) {
+                              if (v != null) {
+                                setModalState(() => selectedClassroomId = v);
+                              }
+                            },
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     key: ValueKey(('dd_23', status)),
@@ -172,7 +240,7 @@ Future<void> showLearnerEditDialog(
                         : 'Active',
                     isExpanded: true,
                     decoration: const InputDecoration(
-                      labelText: 'Enrollment Status',
+                      labelText: 'Status',
                     ),
                     items: statusOptions
                         .map(
@@ -251,7 +319,7 @@ Future<void> showLearnerEditDialog(
                       initialValue: selectedLocationId,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Catchment / Bus Zone',
+                        labelText: 'Home Area / Bus Route',
                       ),
                       items: [
                         const DropdownMenuItem<String?>(
@@ -276,18 +344,60 @@ Future<void> showLearnerEditDialog(
                           : (v) => setModalState(() => selectedLocationId = v),
                     ),
                   ],
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Parent / Guardian Details',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   TextField(
                     controller: parentCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Guardian Name',
+                      labelText: 'Parent / Guardian Name',
                     ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
-                    controller: phoneCtrl,
+                    controller: parentEmailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    onChanged: (_) => setModalState(() => error = null),
                     decoration: const InputDecoration(
-                      labelText: 'Guardian Phone',
+                      labelText: 'Parent / Guardian Email',
+                      hintText: 'e.g. parent@example.com',
+                    ),
+                  ),
+                  if (firebaseReady && emailChanged) ...[
+                    const SizedBox(height: 6),
+                    CheckboxListTile(
+                      value: sendSetupEmailOnChange,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      onChanged: isSubmitting
+                          ? null
+                          : (v) => setModalState(
+                                () => sendSetupEmailOnChange = v ?? true,
+                              ),
+                      title: Text(
+                        'Send password setup email to new address',
+                        style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                      ),
+                      subtitle: Text(
+                        'Also links this learner to the new email and unlinks the old one.',
+                        style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Parent / Guardian Phone',
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -295,7 +405,7 @@ Future<void> showLearnerEditDialog(
                     controller: healthCtrl,
                     maxLines: 2,
                     decoration: const InputDecoration(
-                      labelText: 'Internal Staff Health Note',
+                      labelText: 'Staff Health Note',
                     ),
                   ),
                   if (learnerFields.isNotEmpty) ...[
@@ -305,6 +415,13 @@ Future<void> showLearnerEditDialog(
                       values: customValues,
                       role: role,
                       onChanged: (k, v) => customValues[k] = v,
+                    ),
+                  ],
+                  if (activeConflict != null) ...[
+                    const SizedBox(height: 10),
+                    UniqueConflictBanner(
+                      conflict: activeConflict,
+                      busy: isSubmitting,
                     ),
                   ],
                   if (error != null) ...[
@@ -342,12 +459,21 @@ Future<void> showLearnerEditDialog(
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: isSubmitting
+              onPressed: isSubmitting || liveConflict != null
                   ? null
                   : () async {
                       if (nameCtrl.text.trim().isEmpty) {
                         setModalState(
                           () => error = 'Learner name is required.',
+                        );
+                        return;
+                      }
+                      final cleanEmail = parentEmailCtrl.text.trim();
+                      if (cleanEmail.isNotEmpty &&
+                          !emailRegex.hasMatch(cleanEmail)) {
+                        setModalState(
+                          () => error =
+                              'Enter a valid parent email address, or leave it blank.',
                         );
                         return;
                       }
@@ -368,16 +494,20 @@ Future<void> showLearnerEditDialog(
                       }
                       setModalState(() {
                         error = null;
+                        serverConflict = null;
                         isSubmitting = true;
                       });
                       try {
-                        await ref
+                        final conflict = await ref
                             .read(schoolEcsProvider.notifier)
                             .updateLearnerProfile(
                               learnerId: learner.id,
                               name: nameCtrl.text,
+                              admissionNo: admCtrl.text,
+                              classroomId: selectedClassroomId,
                               enrollmentStatus: status,
                               parentName: parentCtrl.text,
+                              parentEmail: cleanEmail,
                               guardianPhone: phoneCtrl.text,
                               internalHealthNote: healthCtrl.text,
                               customFields: customValues,
@@ -393,22 +523,72 @@ Future<void> showLearnerEditDialog(
                                   ? destSchoolCtrl.text.trim()
                                   : null,
                             );
+                        if (conflict != null) {
+                          if (dialogCtx.mounted) {
+                            setModalState(() {
+                              isSubmitting = false;
+                              serverConflict = conflict;
+                            });
+                          }
+                          return;
+                        }
+                        var feedbackKind = ActionFeedbackKind.success;
+                        var feedbackMsg = 'Saved learner and parent details.';
+                        if (firebaseReady &&
+                            cleanEmail.isNotEmpty &&
+                            cleanEmail.toLowerCase() != previousParentEmail) {
+                          try {
+                            final currentUser =
+                                ref.read(currentUserProvider).value;
+                            final authRepo = FirebaseAuthRepository(
+                              ref.read(activeFirebaseAuthProvider),
+                              ref.read(activeFirestoreProvider),
+                            );
+                            final relinkRes =
+                                await authRepo.relinkParentForLearner(
+                              learnerId: learner.id,
+                              previousEmail: previousParentEmail,
+                              newEmail: cleanEmail,
+                              displayName: parentCtrl.text.trim(),
+                              invitedBy: currentUser?.displayName ??
+                                  currentUser?.email,
+                              sendResetLink: sendSetupEmailOnChange,
+                            );
+                            if (sendSetupEmailOnChange) {
+                              if (relinkRes.linkSent) {
+                                feedbackMsg =
+                                    'Saved details, linked $cleanEmail, and sent a password setup email.';
+                              } else if (relinkRes.linkError != null) {
+                                feedbackKind = ActionFeedbackKind.warning;
+                                feedbackMsg =
+                                    'Saved details and linked $cleanEmail, but the setup email failed (${relinkRes.linkError}).';
+                              }
+                            } else {
+                              feedbackMsg =
+                                  'Saved details and linked $cleanEmail.';
+                            }
+                          } catch (authErr) {
+                            feedbackKind = ActionFeedbackKind.warning;
+                            feedbackMsg =
+                                'Saved details, but could not update parent login for $cleanEmail: $authErr';
+                          }
+                        }
                         if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
                         if (context.mounted) {
                           showActionSnackBar(
                             context,
-                            kind: ActionFeedbackKind.success,
-                            message: 'Learner profile updated successfully.',
+                            kind: feedbackKind,
+                            message: feedbackMsg,
                           );
                         }
                       } catch (e) {
                         setModalState(() {
                           isSubmitting = false;
-                          error = 'Failed to update learner: $e';
+                          error = 'Could not save changes: $e';
                         });
                       }
                     },
-              child: Text(isSubmitting ? 'Saving...' : 'Save Learner Fields'),
+              child: Text(isSubmitting ? 'Saving...' : 'Save Changes'),
             ),
           ],
         );

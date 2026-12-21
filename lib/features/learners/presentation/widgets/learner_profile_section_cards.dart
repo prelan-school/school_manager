@@ -31,6 +31,7 @@ Widget buildLearnerProfileSectionWidget(
   required bool isBusy,
   required Future<void> Function(Future<void> Function() task) onRunLocked,
   required String Function(String en) tr,
+  VoidCallback? onEditLearner,
 }) {
   final canLog = role == PortalRole.admin ||
       (role == PortalRole.teacher && scope.hasTeacherProfile);
@@ -1052,22 +1053,55 @@ Widget buildLearnerProfileSectionWidget(
       PageWidgetId.learnerEnrollment => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    'Learner & Parent Details',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                ),
+                if (role == PortalRole.admin && onEditLearner != null)
+                  OutlinedButton.icon(
+                    onPressed: isBusy ? null : onEditLearner,
+                    icon: const Icon(Icons.edit_outlined, size: 15),
+                    label: const Text('Edit Details'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
             Text(
-              'Registration & Confidential Staff Health Note',
+              'Status: ${report.learner.enrollmentStatus} · Adm No: ${report.learner.admissionNo}',
               style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
                 color: p.textPrimary,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
-              'Guardian: ${report.learner.parentName} · ${report.learner.guardianPhone} (${report.learner.enrollmentStatus})',
+              'Parent / Guardian: ${report.learner.parentName.trim().isEmpty ? 'Not set' : report.learner.parentName}',
               style: TextStyle(fontSize: 13, color: p.textPrimary),
             ),
             const SizedBox(height: 4),
+            SelectableText(
+              'Parent Email: ${report.learner.parentEmail.trim().isEmpty ? 'Not set' : report.learner.parentEmail}',
+              style: TextStyle(fontSize: 13, color: p.textPrimary),
+            ),
+            const SizedBox(height: 4),
+            SelectableText(
+              'Parent Phone: ${report.learner.guardianPhone.trim().isEmpty ? 'Not set' : report.learner.guardianPhone}',
+              style: TextStyle(fontSize: 13, color: p.textPrimary),
+            ),
+            const SizedBox(height: 8),
             Text(
-              'Staff Note: ${report.learner.internalHealthNote}',
+              'Staff Health Note: ${report.learner.internalHealthNote.trim().isEmpty ? 'None' : report.learner.internalHealthNote}',
               style: TextStyle(fontSize: 12.5, color: p.textSecondary),
             ),
             DynamicFieldReadout(

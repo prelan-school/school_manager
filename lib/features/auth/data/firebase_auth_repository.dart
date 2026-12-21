@@ -1,3 +1,4 @@
+import 'dart:math';
 import '../../../core/utils/auth_errors.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -875,6 +876,134 @@ class FirebaseAuthRepository implements AuthRepository {
         'updatedAt': FieldValue.serverTimestamp(),
       },
       SetOptions(merge: true),
+    );
+  }
+
+  /// Unlinks [learnerId] from [previousEmail] (if different), links it to
+  /// [newEmail] (creating a parent login if needed), and optionally sends a
+  /// password setup/reset email to [newEmail].
+  Future<({bool linkSent, bool alreadyExistsInAuth, String? linkError})>
+      relinkParentForLearner({
+    required String learnerId,
+    required String previousEmail,
+    required String newEmail,
+    required String displayName,
+    String? invitedBy,
+    bool sendResetLink = true,
+  }) async {
+    final oldEmail = previousEmail.trim().toLowerCase();
+    final nextEmail = newEmail.trim().toLowerCase();
+    final cleanName = displayName.trim();
+
+    if (oldEmail.isNotEmpty && oldEmail != nextEmail) {
+      try {
+        final oldUsers = await _db
+            .collection('users')
+            .where('email', isEqualTo: oldEmail)
+            .get();
+        for (final doc in oldUsers.docs) {
+          final data = doc.data();
+          if (data['role'] == PortalRole.parent.key) {
+            final current = List<String>.from(
+              data['linkedLearnerIds'] as List<dynamic>? ?? const [],
+            );
+            if (current.contains(learnerId)) {
+              current.removeWhere((id) => id == learnerId);
+              await doc.reference.update({
+                'linkedLearnerIds': current,
+                'updatedAt': FieldValue.serverTimestamp(),
+              });
+            }
+          }
+        }
+      } catch (_) {}
+      try {
+        final oldInviteRef = _db
+            .collection('user_invites')
+            .doc(emailToInviteDocId(oldEmail));
+        final oldInvite = await oldInviteRef.get();
+        if (oldInvite.exists) {
+          final data = oldInvite.data() ?? const <String, dynamic>{};
+          if (data['role'] == PortalRole.parent.key) {
+            final current = List<String>.from(
+              data['linkedLearnerIds'] as List<dynamic>? ?? const [],
+            );
+            if (current.contains(learnerId)) {
+              current.removeWhere((id) => id == learnerId);
+              if (current.isEmpty) {
+                await oldInviteRef.delete();
+              } else {
+                await oldInviteRef.update({
+                  'linkedLearnerIds': current,
+                  'updatedAt': FieldValue.serverTimestamp(),
+                });
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    final existingUsers = await _db
+        .collection('users')
+        .where('email', isEqualTo: nextEmail)
+        .get();
+    if (existingUsers.docs.isNotEmpty) {
+      final doc = existingUsers.docs.first;
+      final data = doc.data();
+      if (data['role'] == PortalRole.parent.key) {
+        final current = List<String>.from(
+          data['linkedLearnerIds'] as List<dynamic>? ?? const [],
+        );
+        if (!current.contains(learnerId)) {
+          current.add(learnerId);
+        }
+        final existingName = (data['displayName'] as String? ?? '').trim();
+        await doc.reference.update({
+          'linkedLearnerIds': current.toSet().toList(),
+          if (existingName.isEmpty && cleanName.isNotEmpty)
+            'displayName': cleanName,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+      var linkSent = false;
+      String? linkError;
+      if (sendResetLink) {
+        try {
+          await sendPasswordResetEmail(nextEmail);
+          linkSent = true;
+        } catch (mailErr) {
+          linkError = describeAuthEmailError(mailErr);
+        }
+      }
+      return (
+        linkSent: linkSent,
+        alreadyExistsInAuth: true,
+        linkError: linkError,
+      );
+    }
+
+    final rng = Random.secure();
+    const alphabet =
+        'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    final oneTimePass = List.generate(
+      20,
+      (_) => alphabet[rng.nextInt(alphabet.length)],
+    ).join();
+
+    final res = await registerInvitedUserByAdmin(
+      email: nextEmail,
+      displayName: cleanName.isEmpty ? nextEmail.split('@').first : cleanName,
+      role: PortalRole.parent,
+      linkedLearnerIds: [learnerId],
+      invitedBy: invitedBy,
+      starterPassword: oneTimePass,
+      sendResetLink: sendResetLink,
+    );
+    return (
+      linkSent: res.linkSent,
+      alreadyExistsInAuth: res.alreadyExistsInAuth,
+      linkError: res.linkError,
     );
   }
 
