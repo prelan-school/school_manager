@@ -1,9 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:schola_ecs/features/learners/domain/learner.dart';
 import '../core/ecs/ecs_providers.dart';
 import '../core/ecs/school_entity.dart';
 import '../core/ecs/teacher_scope.dart';
@@ -14,7 +12,10 @@ import 'app_theme.dart';
 import 'portal_nav_models.dart';
 import 'router.dart';
 
-Future<void> showPortalChangePasswordDialog(BuildContext context, WidgetRef ref) async {
+Future<void> showPortalChangePasswordDialog(
+  BuildContext context,
+  WidgetRef ref,
+) async {
   final newPassCtrl = TextEditingController();
   final confirmCtrl = TextEditingController();
   var obscure = true;
@@ -52,8 +53,7 @@ Future<void> showPortalChangePasswordDialog(BuildContext context, WidgetRef ref)
                             : Icons.visibility_off_outlined,
                         size: 18,
                       ),
-                      onPressed: () =>
-                          setModalState(() => obscure = !obscure),
+                      onPressed: () => setModalState(() => obscure = !obscure),
                     ),
                   ),
                 ),
@@ -67,10 +67,7 @@ Future<void> showPortalChangePasswordDialog(BuildContext context, WidgetRef ref)
                 ),
                 if (error != null) ...[
                   SizedBox(height: 8),
-                  Text(
-                    error!,
-                    style: TextStyle(fontSize: 12, color: p.danger),
-                  ),
+                  Text(error!, style: TextStyle(fontSize: 12, color: p.danger)),
                 ],
               ],
             ),
@@ -87,15 +84,13 @@ Future<void> showPortalChangePasswordDialog(BuildContext context, WidgetRef ref)
                       final nextPass = newPassCtrl.text.trim();
                       if (nextPass.length < 6) {
                         setModalState(
-                          () => error =
-                              'Password must be at least 6 characters.',
+                          () =>
+                              error = 'Password must be at least 6 characters.',
                         );
                         return;
                       }
                       if (newPassCtrl.text != confirmCtrl.text) {
-                        setModalState(
-                          () => error = 'Passwords do not match.',
-                        );
+                        setModalState(() => error = 'Passwords do not match.');
                         return;
                       }
                       setModalState(() {
@@ -190,11 +185,7 @@ void showPortalGroupedMenuSheet(
                       ],
                     ),
                     IconButton(
-                      icon: Icon(
-                        Icons.close,
-                        size: 20,
-                        color: p.textSecondary,
-                      ),
+                      icon: Icon(Icons.close, size: 20, color: p.textSecondary),
                       onPressed: () => Navigator.pop(sheetCtx),
                     ),
                   ],
@@ -262,11 +253,10 @@ void showPortalGroupedMenuSheet(
                                             color: itemSelected
                                                 ? p.surface
                                                 : p.surfaceMuted,
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                            border: Border.all(
-                                              color: p.border,
+                                            borderRadius: BorderRadius.circular(
+                                              8,
                                             ),
+                                            border: Border.all(color: p.border),
                                           ),
                                           child: Icon(
                                             item.icon,
@@ -285,8 +275,7 @@ void showPortalGroupedMenuSheet(
                                               Text(
                                                 tr(item.labelFor(role)),
                                                 maxLines: 1,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
+                                                overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
                                                   fontSize: 12.5,
                                                   fontWeight: FontWeight.w700,
@@ -371,7 +360,11 @@ void showPortalQuickJumpDialog(
                 .take(6)
                 .toList();
 
-            final scope = TeacherScope.resolve(ecsState, role: role, user: user);
+            final scope = TeacherScope.resolve(
+              ecsState,
+              role: role,
+              user: user,
+            );
             final searchableLearners = [
               ...ecsState.activeLearners,
               ...ecsState.graduatedLearners.map((g) => g.learner),
@@ -389,8 +382,8 @@ void showPortalQuickJumpDialog(
                 })
                 .where((l) {
                   if (query.isEmpty) return true;
-                  final streamName =
-                      (classNameById[l.classroomId] ?? '').toLowerCase();
+                  final streamName = (classNameById[l.classroomId] ?? '')
+                      .toLowerCase();
                   return l.name.toLowerCase().contains(query) ||
                       l.admissionNo.toLowerCase().contains(query) ||
                       streamName.contains(query);
@@ -411,77 +404,89 @@ void showPortalQuickJumpDialog(
                 : <ClassroomEntity>[];
 
             final quickActions =
-                <({
-                  String title,
-                  String subtitle,
-                  IconData icon,
-                  VoidCallback onTap,
-                })>[
-                  if (role == PortalRole.admin || role == PortalRole.teacher) ...[
-                    (
-                      title: 'Take Attendance Register',
-                      subtitle: 'Open today\'s register sheet',
-                      icon: Icons.fact_check_outlined,
-                      onTap: () => PortalNavigator.go(context, '/register'),
-                    ),
-                    (
-                      title: 'Open Weekly Timetable',
-                      subtitle: 'View schedule grids & period slots',
-                      icon: Icons.calendar_view_week_outlined,
-                      onTap: () => PortalNavigator.go(context, '/timetable'),
-                    ),
-                  ],
-                  if (role == PortalRole.admin) ...[
-                    (
-                      title: 'Enroll / Manage Learners',
-                      subtitle: 'Jump to Setup · Learners tab',
-                      icon: Icons.person_add_outlined,
-                      onTap: () {
-                        ref
-                                .read(schoolSetupRequestedTabProvider.notifier)
-                                .state =
-                            4;
-                        PortalNavigator.go(context, '/setup');
-                      },
-                    ),
-                    (
-                      title: 'Manage Teachers',
-                      subtitle: 'Jump to Setup · Teachers tab',
-                      icon: Icons.badge_outlined,
-                      onTap: () {
-                        ref
-                                .read(schoolSetupRequestedTabProvider.notifier)
-                                .state =
-                            3;
-                        PortalNavigator.go(context, '/setup');
-                      },
-                    ),
-                    (
-                      title: 'Manage Classrooms',
-                      subtitle: 'Jump to Setup · Classrooms tab',
-                      icon: Icons.meeting_room_outlined,
-                      onTap: () {
-                        ref
-                                .read(schoolSetupRequestedTabProvider.notifier)
-                                .state =
-                            2;
-                        PortalNavigator.go(context, '/setup');
-                      },
-                    ),
-                    (
-                      title: 'School Years & Rollover',
-                      subtitle: 'Jump to Setup · School Years tab',
-                      icon: Icons.upgrade_outlined,
-                      onTap: () {
-                        ref
-                                .read(schoolSetupRequestedTabProvider.notifier)
-                                .state =
-                            6;
-                        PortalNavigator.go(context, '/setup');
-                      },
-                    ),
-                  ],
-                ]
+                <
+                      ({
+                        String title,
+                        String subtitle,
+                        IconData icon,
+                        VoidCallback onTap,
+                      })
+                    >[
+                      if (role == PortalRole.admin ||
+                          role == PortalRole.teacher) ...[
+                        (
+                          title: 'Take Attendance Register',
+                          subtitle: 'Open today\'s register sheet',
+                          icon: Icons.fact_check_outlined,
+                          onTap: () => PortalNavigator.go(context, '/register'),
+                        ),
+                        (
+                          title: 'Open Weekly Timetable',
+                          subtitle: 'View schedule grids & period slots',
+                          icon: Icons.calendar_view_week_outlined,
+                          onTap: () =>
+                              PortalNavigator.go(context, '/timetable'),
+                        ),
+                      ],
+                      if (role == PortalRole.admin) ...[
+                        (
+                          title: 'Enroll / Manage Learners',
+                          subtitle: 'Jump to Setup · Learners tab',
+                          icon: Icons.person_add_outlined,
+                          onTap: () {
+                            ref
+                                    .read(
+                                      schoolSetupRequestedTabProvider.notifier,
+                                    )
+                                    .state =
+                                4;
+                            PortalNavigator.go(context, '/setup');
+                          },
+                        ),
+                        (
+                          title: 'Manage Teachers',
+                          subtitle: 'Jump to Setup · Teachers tab',
+                          icon: Icons.badge_outlined,
+                          onTap: () {
+                            ref
+                                    .read(
+                                      schoolSetupRequestedTabProvider.notifier,
+                                    )
+                                    .state =
+                                3;
+                            PortalNavigator.go(context, '/setup');
+                          },
+                        ),
+                        (
+                          title: 'Manage Classrooms',
+                          subtitle: 'Jump to Setup · Classrooms tab',
+                          icon: Icons.meeting_room_outlined,
+                          onTap: () {
+                            ref
+                                    .read(
+                                      schoolSetupRequestedTabProvider.notifier,
+                                    )
+                                    .state =
+                                2;
+                            PortalNavigator.go(context, '/setup');
+                          },
+                        ),
+                        (
+                          title: 'School Years & Rollover',
+                          subtitle: 'Jump to Setup · School Years tab',
+                          icon: Icons.upgrade_outlined,
+                          onTap: () {
+                            ref
+                                    .read(
+                                      schoolSetupRequestedTabProvider.notifier,
+                                    )
+                                    .state =
+                                6;
+                            PortalNavigator.go(context, '/setup');
+                          },
+                        ),
+                      ],
+                    ]
                     .where(
                       (a) =>
                           query.isEmpty ||
@@ -509,7 +514,8 @@ void showPortalQuickJumpDialog(
                       controller: searchCtrl,
                       autofocus: true,
                       decoration: InputDecoration(
-                        hintText: 'Search actions, pages, learner, or stream...',
+                        hintText:
+                            'Search actions, pages, learner, or stream...',
                         prefixIcon: Icon(Icons.search, size: 18),
                         suffixIcon: searchCtrl.text.isNotEmpty
                             ? IconButton(
@@ -530,13 +536,10 @@ void showPortalQuickJumpDialog(
                           setDialogState(() => query = '');
                           return;
                         }
-                        debounce = Timer(
-                          const Duration(milliseconds: 280),
-                          () {
-                            if (!dialogOpen) return;
-                            setDialogState(() => query = trimmed);
-                          },
-                        );
+                        debounce = Timer(const Duration(milliseconds: 280), () {
+                          if (!dialogOpen) return;
+                          setDialogState(() => query = trimmed);
+                        });
                       },
                     ),
                     SizedBox(height: 12),
