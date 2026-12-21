@@ -5250,6 +5250,94 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
   }
 
+  /// Sets the exact list of active classrooms for a schedule day in one write.
+  Future<void> setDayClassroomMappings(
+    String dayId,
+    List<String> classroomIds,
+  ) async {
+    final cleanIds = classroomIds.toSet().toList();
+    ScheduleDayEntity? updatedDay;
+    state = state.copyWith(
+      scheduleDays: state.scheduleDays.map((d) {
+        if (d.id != dayId) return d;
+        updatedDay = d.copyWith(classroomIds: cleanIds);
+        return updatedDay!;
+      }).toList(),
+    );
+    if (updatedDay != null) {
+      final savedDay = updatedDay!;
+      await _writeFirestore(
+        (db) => db.collection('schedule_days').doc(dayId).set(savedDay.toMap()),
+      );
+    }
+  }
+
+  /// Ensures standard Mon-Fri school days exist and maps either a single
+  /// classroom or all classrooms to them without removing custom days.
+  Future<({int createdDays, int updatedDays})> applyStandardMonFriPreset({
+    String? onlyClassroomId,
+    bool mapAllClassrooms = false,
+  }) async {
+    const presets = [
+      (code: 'Mon', label: 'Monday', order: 1, defaultTime: '08:00 - 08:45'),
+      (code: 'Tue', label: 'Tuesday', order: 2, defaultTime: '08:00 - 08:45'),
+      (code: 'Wed', label: 'Wednesday', order: 3, defaultTime: '08:00 - 08:45'),
+      (code: 'Thu', label: 'Thursday', order: 4, defaultTime: '08:00 - 08:45'),
+      (code: 'Fri', label: 'Friday', order: 5, defaultTime: '08:00 - 08:45'),
+    ];
+    final targetIds = mapAllClassrooms
+        ? state.classrooms.map((c) => c.id).toSet()
+        : (onlyClassroomId != null && onlyClassroomId.trim().isNotEmpty)
+            ? {onlyClassroomId.trim()}
+            : <String>{};
+
+    final nextDays = [...state.scheduleDays];
+    final dirtyDays = <ScheduleDayEntity>[];
+    var created = 0;
+    var updated = 0;
+
+    for (final preset in presets) {
+      final idx = nextDays.indexWhere(
+        (d) => d.code.trim().toLowerCase() == preset.code.toLowerCase(),
+      );
+      if (idx == -1) {
+        final newDay = ScheduleDayEntity(
+          id: 'day_${preset.code.toLowerCase()}',
+          code: preset.code,
+          label: preset.label,
+          order: preset.order,
+          classroomIds: targetIds.toList(),
+          defaultTimeRange: preset.defaultTime,
+        );
+        nextDays.add(newDay);
+        dirtyDays.add(newDay);
+        created++;
+      } else {
+        final existing = nextDays[idx];
+        final mergedIds = {...existing.classroomIds, ...targetIds}.toList();
+        if (mergedIds.length != existing.classroomIds.length) {
+          final patched = existing.copyWith(classroomIds: mergedIds);
+          nextDays[idx] = patched;
+          dirtyDays.add(patched);
+          updated++;
+        }
+      }
+    }
+
+    nextDays.sort((a, b) => a.order.compareTo(b.order));
+    if (dirtyDays.isNotEmpty) {
+      state = state.copyWith(scheduleDays: nextDays);
+      await _writeFirestore((db) {
+        final batch = db.batch();
+        for (final d in dirtyDays) {
+          batch.set(db.collection('schedule_days').doc(d.id), d.toMap());
+        }
+        return batch.commit();
+      });
+    }
+    return (createdDays: created, updatedDays: updated);
+  }
+
   Future<void> deleteScheduleDay(String dayId) async {
     final target = state.scheduleDays.where((d) => d.id == dayId).firstOrNull;
     if (target == null) {
@@ -5446,19 +5534,23 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     String? ignoreSlotId,
     bool resolveConflicts = false,
   }) async {
-    if (slot.day.trim().isEmpty ||
-        slot.room.trim().isEmpty ||
-        slot.timeRange.trim().isEmpty) {
-      return 'Day, time range, and room code are required.';
+    if (slot.day.trim().isEmpty || slot.timeRange.trim().isEmpty) {
+      return 'Day and time range are required.';
+    }
+    if (slot.isTeachingBlock && slot.room.trim().isEmpty) {
+      return 'Room code is required for teaching lessons.';
     }
     final targetYear = _resolveYear(explicitYear: slot.academicYear);
     final clearSub =
+        !slot.isTeachingBlock ||
         slot.substituteTeacherId == null ||
         slot.substituteTeacherId!.trim().isEmpty ||
         slot.substituteTeacherId!.trim() == slot.teacherId;
     final enriched = slot.copyWith(
       clearLessonPlan: true,
       clearSubstitute: clearSub,
+      subjectId: slot.isTeachingBlock ? slot.subjectId : '',
+      teacherId: slot.isTeachingBlock ? slot.teacherId : '',
       academicYear: targetYear,
       gradeLevel: slot.gradeLevel ?? _gradeForClassroom(slot.classroomId),
     );
@@ -5520,6 +5612,193 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       );
     }
     return null;
+  }
+
+  /// Applies a non-teaching block (Assembly, Break, Lunch, Games, Activity)
+  /// across multiple classrooms in a single atomic batch.
+  Future<({int added, int skipped})> upsertTimetableBlockAcrossClasses(
+    TimetableSlotEntity template,
+    List<String> classroomIds, {
+    bool skipConflicts = true,
+  }) async {
+    final targetYear = _resolveYear(explicitYear: template.academicYear);
+    final uniqueClasses = classroomIds
+        .where((id) => id.trim().isNotEmpty)
+        .toSet()
+        .toList();
+    if (uniqueClasses.isEmpty) {
+      return (added: 0, skipped: 0);
+    }
+    final workingSlots = state.timetableSlots
+        .where((s) => s.effectiveAcademicYear == targetYear)
+        .toList();
+    final toCreate = <TimetableSlotEntity>[];
+    var skipped = 0;
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+
+    for (var i = 0; i < uniqueClasses.length; i++) {
+      final cid = uniqueClasses[i];
+      final candidate = template.copyWith(
+        classroomId: cid,
+        subjectId: '',
+        teacherId: '',
+        clearSubstitute: true,
+        clearLessonPlan: true,
+        academicYear: targetYear,
+        gradeLevel: _gradeForClassroom(cid),
+      );
+      final stamped = TimetableSlotEntity(
+        id: 'tt_blk_${stamp}_$i',
+        classroomId: candidate.classroomId,
+        subjectId: '',
+        teacherId: '',
+        day: candidate.day,
+        period: candidate.period,
+        timeRange: candidate.timeRange,
+        room: candidate.room.trim(),
+        academicYear: targetYear,
+        gradeLevel: candidate.gradeLevel,
+        blockType: candidate.normalizedBlockType,
+        title: candidate.title,
+      );
+      final conflicts = TimetableConflictValidator.detectConflicts(
+        existingSlots: workingSlots,
+        candidate: stamped,
+        classrooms: state.classrooms,
+        teachers: state.teachers,
+        subjects: state.subjects,
+      );
+      if (conflicts.isNotEmpty && skipConflicts) {
+        skipped++;
+        continue;
+      }
+      workingSlots.add(stamped);
+      toCreate.add(stamped);
+    }
+
+    if (toCreate.isNotEmpty) {
+      state = state.copyWith(timetableSlots: [...state.timetableSlots, ...toCreate]);
+      await _writeFirestore((db) {
+        final batch = db.batch();
+        for (final s in toCreate) {
+          batch.set(db.collection('timetable_slots').doc(s.id), s.toMap());
+        }
+        return batch.commit();
+      });
+    }
+    return (added: toCreate.length, skipped: skipped);
+  }
+
+  /// Copies timetable slots (and optionally missing active days) from one
+  /// classroom to another for the active academic year.
+  Future<({int copied, int skipped, int daysMapped})> copyTimetableFromClassroom({
+    required String sourceClassroomId,
+    required String targetClassroomId,
+    bool copyMappedDays = true,
+    bool skipConflicts = true,
+  }) async {
+    if (sourceClassroomId == targetClassroomId) {
+      return (copied: 0, skipped: 0, daysMapped: 0);
+    }
+    final targetYear = _resolveYear();
+    final targetRoom = state.classrooms
+            .where((c) => c.id == targetClassroomId)
+            .firstOrNull
+            ?.roomCode ??
+        '';
+    final targetGrade = _gradeForClassroom(targetClassroomId);
+
+    final updatedDays = <ScheduleDayEntity>[];
+    final nextDays = state.scheduleDays.map((d) {
+      if (copyMappedDays &&
+          d.classroomIds.contains(sourceClassroomId) &&
+          !d.classroomIds.contains(targetClassroomId)) {
+        final next = d.copyWith(
+          classroomIds: [...d.classroomIds, targetClassroomId],
+        );
+        updatedDays.add(next);
+        return next;
+      }
+      return d;
+    }).toList();
+
+    final sourceSlots = state.timetableSlots
+        .where(
+          (s) =>
+              s.effectiveAcademicYear == targetYear &&
+              s.classroomId == sourceClassroomId,
+        )
+        .toList();
+    final workingSlots = state.timetableSlots
+        .where((s) => s.effectiveAcademicYear == targetYear)
+        .toList();
+
+    final toCreate = <TimetableSlotEntity>[];
+    var skipped = 0;
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final sourceRoom = state.classrooms
+            .where((c) => c.id == sourceClassroomId)
+            .firstOrNull
+            ?.roomCode ??
+        '';
+
+    for (var i = 0; i < sourceSlots.length; i++) {
+      final src = sourceSlots[i];
+      final resolvedRoom = src.isTeachingBlock &&
+              (src.room.trim().isEmpty || src.room.trim() == sourceRoom.trim()) &&
+              targetRoom.trim().isNotEmpty
+          ? targetRoom.trim()
+          : src.room.trim();
+      final candidate = TimetableSlotEntity(
+        id: 'tt_cp_${stamp}_$i',
+        classroomId: targetClassroomId,
+        subjectId: src.isTeachingBlock ? src.subjectId : '',
+        teacherId: src.isTeachingBlock ? src.teacherId : '',
+        day: src.day,
+        period: src.period,
+        timeRange: src.timeRange,
+        room: resolvedRoom,
+        academicYear: targetYear,
+        gradeLevel: targetGrade,
+        blockType: src.normalizedBlockType,
+        title: src.title,
+      );
+      final conflicts = TimetableConflictValidator.detectConflicts(
+        existingSlots: workingSlots,
+        candidate: candidate,
+        classrooms: state.classrooms,
+        teachers: state.teachers,
+        subjects: state.subjects,
+      );
+      if (conflicts.isNotEmpty && skipConflicts) {
+        skipped++;
+        continue;
+      }
+      workingSlots.add(candidate);
+      toCreate.add(candidate);
+    }
+
+    if (toCreate.isNotEmpty || updatedDays.isNotEmpty) {
+      state = state.copyWith(
+        scheduleDays: nextDays,
+        timetableSlots: [...state.timetableSlots, ...toCreate],
+      );
+      await _writeFirestore((db) {
+        final batch = db.batch();
+        for (final d in updatedDays) {
+          batch.set(db.collection('schedule_days').doc(d.id), d.toMap());
+        }
+        for (final s in toCreate) {
+          batch.set(db.collection('timetable_slots').doc(s.id), s.toMap());
+        }
+        return batch.commit();
+      });
+    }
+    return (
+      copied: toCreate.length,
+      skipped: skipped,
+      daysMapped: updatedDays.length,
+    );
   }
 
   Future<void> deleteTimetableSlot(String slotId) async {

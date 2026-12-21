@@ -402,7 +402,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
 
                 Icon(Icons.chevron_right, size: 16, color: p.textMuted),
 
-                Flexible(
+                Expanded(
                   child: Text(
                     _tr(activeItem.labelFor(role)),
                     overflow: TextOverflow.ellipsis,
@@ -414,7 +414,6 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   ),
                 ),
               ],
-              Spacer(),
               _buildYearSwitcherMenu(
                 context: context,
                 p: p,

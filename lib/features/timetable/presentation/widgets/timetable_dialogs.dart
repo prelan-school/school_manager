@@ -43,7 +43,9 @@ Future<void> showTimetableSlotDialog(
 
         return AlertDialog(
           title: Text(
-            '${liveSlot.day} Period ${liveSlot.period} · ${subj?.name ?? ''}',
+            liveSlot.isTeachingBlock
+                ? '${liveSlot.day} Period ${liveSlot.period} · ${subj?.name ?? ''}'
+                : '${liveSlot.day} Period ${liveSlot.period} · ${liveSlot.displayTitle}',
           ),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
@@ -53,7 +55,7 @@ Future<void> showTimetableSlotDialog(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${classroom?.name ?? liveSlot.classroomId} · ${liveSlot.timeRange} · Room ${liveSlot.room}',
+                    '${classroom?.name ?? liveSlot.classroomId} · ${liveSlot.timeRange}${liveSlot.room.trim().isNotEmpty ? ' · ${liveSlot.isTeachingBlock ? 'Room ' : ''}${liveSlot.room.trim()}' : ''}',
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w700,
@@ -61,15 +63,29 @@ Future<void> showTimetableSlotDialog(
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    'Learning Area: ${subj != null ? '${subj.code} — ${subj.name}' : liveSlot.subjectId}',
-                    style: TextStyle(fontSize: 12.5, color: dp.textSecondary),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Assigned Teacher: ${teacher?.name ?? liveSlot.teacherId}',
-                    style: TextStyle(fontSize: 12.5, color: dp.textSecondary),
-                  ),
+                  if (!liveSlot.isTeachingBlock) ...[
+                    ScholaBadge(
+                      label: liveSlot.blockTypeLabel,
+                      foreground: dp.warning,
+                      background: dp.warningSoftBg,
+                      borderColor: dp.warningBorder,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Shared non-teaching block (${liveSlot.displayTitle}).',
+                      style: TextStyle(fontSize: 12.5, color: dp.textSecondary),
+                    ),
+                  ] else ...[
+                    Text(
+                      'Learning Area: ${subj != null ? '${subj.code} — ${subj.name}' : liveSlot.subjectId}',
+                      style: TextStyle(fontSize: 12.5, color: dp.textSecondary),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Assigned Teacher: ${teacher?.name ?? liveSlot.teacherId}',
+                      style: TextStyle(fontSize: 12.5, color: dp.textSecondary),
+                    ),
+                  ],
                   if (liveSlot.hasSubstituteCover) ...[
                     const SizedBox(height: 8),
                     Container(
@@ -192,7 +208,7 @@ Future<void> showTimetableSlotEditorDialog(
 }) async {
   final ecs = ref.read(schoolEcsProvider);
   final notifier = ref.read(schoolEcsProvider.notifier);
-  if (ecs.subjects.isEmpty || ecs.teachers.isEmpty || ecs.classrooms.isEmpty) {
+  if (ecs.classrooms.isEmpty) {
     return;
   }
 
@@ -201,18 +217,31 @@ Future<void> showTimetableSlotEditorDialog(
     classroomId = ecs.classrooms.first.id;
   }
 
+  var blockType = existing?.normalizedBlockType ??
+      ((ecs.subjects.isEmpty || ecs.teachers.isEmpty)
+          ? TimetableBlockTypes.breakTime
+          : TimetableBlockTypes.teaching);
+  final blockTitleCtrl = TextEditingController(
+    text: existing != null && !existing.isTeachingBlock
+        ? existing.displayTitle
+        : TimetableBlockTypes.defaultTitle(blockType),
+  );
+  final selectedBlockClasses = <String>{classroomId};
+
   final mappedDays = notifier.scheduleDaysForClassroom(classroomId);
   final allDays = mappedDays.isNotEmpty ? mappedDays : ecs.scheduleDays;
   var day = existing?.day ??
       presetDay ??
       (allDays.isNotEmpty ? allDays.first.code : 'Mon');
 
-  var subjectId = existing?.subjectId ?? ecs.subjects.first.id;
-  if (!ecs.subjects.any((s) => s.id == subjectId)) {
+  var subjectId = existing?.subjectId ??
+      (ecs.subjects.isNotEmpty ? ecs.subjects.first.id : '');
+  if (ecs.subjects.isNotEmpty && !ecs.subjects.any((s) => s.id == subjectId)) {
     subjectId = ecs.subjects.first.id;
   }
-  var teacherId = existing?.teacherId ?? ecs.teachers.first.id;
-  if (!ecs.teachers.any((t) => t.id == teacherId)) {
+  var teacherId = existing?.teacherId ??
+      (ecs.teachers.isNotEmpty ? ecs.teachers.first.id : '');
+  if (ecs.teachers.isNotEmpty && !ecs.teachers.any((t) => t.id == teacherId)) {
     teacherId = ecs.teachers.first.id;
   }
   var period = existing?.period ?? 1;
@@ -228,7 +257,10 @@ Future<void> showTimetableSlotEditorDialog(
         '08:00 - 08:45',
   );
   final roomCtrl = TextEditingController(
-    text: existing?.room ?? classRoomObj?.roomCode ?? 'B2-04',
+    text: existing?.room ??
+        (blockType == TimetableBlockTypes.teaching
+            ? (classRoomObj?.roomCode ?? 'B2-04')
+            : ''),
   );
   var substituteTeacherId =
       (existing != null && existing.hasSubstituteCover &&
@@ -247,6 +279,7 @@ Future<void> showTimetableSlotEditorDialog(
       builder: (ctx, setModalState) {
         final dp = ctx.schola;
         final liveEcs = ref.read(schoolEcsProvider);
+        final isTeaching = blockType == TimetableBlockTypes.teaching;
         final currentMapped = notifier.scheduleDaysForClassroom(classroomId);
         final selectableDays =
             currentMapped.isNotEmpty ? currentMapped : liveEcs.scheduleDays;
@@ -258,39 +291,105 @@ Future<void> showTimetableSlotEditorDialog(
         final candidateSlot = TimetableSlotEntity(
           id: existing?.id ?? 'probe_slot',
           classroomId: classroomId,
-          subjectId: subjectId,
-          teacherId: teacherId,
+          subjectId: isTeaching ? subjectId : '',
+          teacherId: isTeaching ? teacherId : '',
           day: dayValue,
           period: period,
           timeRange: timeCtrl.text.trim(),
           room: roomCtrl.text.trim(),
           academicYear: targetYear,
-          substituteTeacherId:
-              substituteTeacherId.isNotEmpty && substituteTeacherId != teacherId
-                  ? substituteTeacherId
-                  : null,
-          substituteNote: subNoteCtrl.text.trim(),
+          blockType: blockType,
+          title: isTeaching ? null : blockTitleCtrl.text.trim(),
+          substituteTeacherId: isTeaching &&
+                  substituteTeacherId.isNotEmpty &&
+                  substituteTeacherId != teacherId
+              ? substituteTeacherId
+              : null,
+          substituteNote: isTeaching ? subNoteCtrl.text.trim() : null,
         );
-        final liveConflicts = TimetableConflictValidator.detectConflicts(
-          existingSlots: liveEcs.timetableSlotsForYear(targetYear),
-          candidate: candidateSlot,
-          ignoreSlotId: existing?.id,
-          classrooms: liveEcs.classrooms,
-          teachers: liveEcs.teachers,
-          subjects: liveEcs.subjects,
-        );
+        final liveConflicts = (!isTeaching && existing == null && selectedBlockClasses.length > 1)
+            ? const <TimetableConflictDetail>[]
+            : TimetableConflictValidator.detectConflicts(
+                existingSlots: liveEcs.timetableSlotsForYear(targetYear),
+                candidate: candidateSlot,
+                ignoreSlotId: existing?.id,
+                classrooms: liveEcs.classrooms,
+                teachers: liveEcs.teachers,
+                subjects: liveEcs.subjects,
+              );
 
         return AlertDialog(
           title: Text(
-            existing == null ? 'Add Timetable Slot' : 'Edit Timetable Slot',
+            existing == null
+                ? (isTeaching ? 'Add Timetable Slot' : 'Add Break / Activity Block')
+                : (isTeaching ? 'Edit Timetable Slot' : 'Edit Break / Activity Block'),
           ),
           content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 500),
+            constraints: const BoxConstraints(maxWidth: 520),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Text(
+                    'Slot Type',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: dp.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: TimetableBlockTypes.all.map((t) {
+                      final disabledTeaching =
+                          t == TimetableBlockTypes.teaching &&
+                          (ecs.subjects.isEmpty || ecs.teachers.isEmpty);
+                      return ChoiceChip(
+                        label: Text(
+                          TimetableBlockTypes.label(t),
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        selected: blockType == t,
+                        onSelected: disabledTeaching
+                            ? null
+                            : (selected) {
+                                if (!selected) return;
+                                setModalState(() {
+                                  final wasTeaching =
+                                      blockType == TimetableBlockTypes.teaching;
+                                  blockType = t;
+                                  error = null;
+                                  if (t != TimetableBlockTypes.teaching) {
+                                    if (wasTeaching ||
+                                        blockTitleCtrl.text.trim().isEmpty ||
+                                        TimetableBlockTypes.all.any(
+                                          (b) =>
+                                              b != TimetableBlockTypes.teaching &&
+                                              TimetableBlockTypes.defaultTitle(b) ==
+                                                  blockTitleCtrl.text.trim(),
+                                        )) {
+                                      blockTitleCtrl.text =
+                                          TimetableBlockTypes.defaultTitle(t);
+                                    }
+                                    if (existing == null && wasTeaching) {
+                                      roomCtrl.clear();
+                                    }
+                                  } else if (existing == null &&
+                                      roomCtrl.text.trim().isEmpty) {
+                                    final cObj = ecs.classrooms
+                                        .where((c) => c.id == classroomId)
+                                        .firstOrNull;
+                                    roomCtrl.text = cObj?.roomCode ?? '';
+                                  }
+                                });
+                              },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     key: ValueKey(('dd_57', classroomId)),
                     initialValue: classroomId,
@@ -398,77 +497,107 @@ Future<void> showTimetableSlotEditorDialog(
                     ],
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(('dd_61', subjectId)),
-                    initialValue: subjectId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Subject'),
-                    items: ecs.subjects
-                        .map(
-                          (s) => DropdownMenuItem(
-                            value: s.id,
-                            child: Text(
-                              s.name,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setModalState(() {
-                          subjectId = v;
-                        });
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(('dd_62', teacherId)),
-                    initialValue: teacherId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Assigned Teacher'),
-                    items: ecs.teachers
-                        .map(
-                          (t) => DropdownMenuItem(
-                            value: t.id,
-                            child: Text(
-                              t.name,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setModalState(() {
-                          teacherId = v;
-                          if (substituteTeacherId == v) {
-                            substituteTeacherId = '';
-                          }
-                        });
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(('dd_sub', substituteTeacherId, teacherId)),
-                    initialValue: ecs.teachers.any(
-                      (t) => t.id == substituteTeacherId && t.id != teacherId,
-                    )
-                        ? substituteTeacherId
-                        : '',
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Cover / Substitute Teacher (Optional)',
-                    ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: '',
-                        child: Text('None (Regular Assigned Teacher)'),
+                  if (!isTeaching) ...[
+                    TextField(
+                      controller: blockTitleCtrl,
+                      onChanged: (_) => setModalState(() => error = null),
+                      decoration: InputDecoration(
+                        labelText: 'Block Title *',
+                        hintText: TimetableBlockTypes.defaultTitle(blockType),
                       ),
-                      ...ecs.teachers
-                          .where((t) => t.id != teacherId)
+                    ),
+                    if (existing == null && ecs.classrooms.length > 1) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Apply to classes (${selectedBlockClasses.length} selected)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: dp.textPrimary,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              setModalState(() {
+                                if (selectedBlockClasses.length ==
+                                    ecs.classrooms.length) {
+                                  selectedBlockClasses
+                                    ..clear()
+                                    ..add(classroomId);
+                                } else {
+                                  selectedBlockClasses
+                                    ..clear()
+                                    ..addAll(ecs.classrooms.map((c) => c.id));
+                                }
+                              });
+                            },
+                            child: Text(
+                              selectedBlockClasses.length == ecs.classrooms.length
+                                  ? 'Only This Class'
+                                  : 'Select All',
+                            ),
+                          ),
+                        ],
+                      ),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: ecs.classrooms.map((cls) {
+                          final active = selectedBlockClasses.contains(cls.id);
+                          return FilterChip(
+                            label: Text(
+                              cls.name,
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            selected: active,
+                            onSelected: (checked) {
+                              setModalState(() {
+                                if (checked) {
+                                  selectedBlockClasses.add(cls.id);
+                                } else if (selectedBlockClasses.length > 1) {
+                                  selectedBlockClasses.remove(cls.id);
+                                }
+                              });
+                            },
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ] else ...[
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_61', subjectId)),
+                      initialValue: subjectId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Subject'),
+                      items: ecs.subjects
+                          .map(
+                            (s) => DropdownMenuItem(
+                              value: s.id,
+                              child: Text(
+                                s.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setModalState(() {
+                            subjectId = v;
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_62', teacherId)),
+                      initialValue: teacherId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Assigned Teacher'),
+                      items: ecs.teachers
                           .map(
                             (t) => DropdownMenuItem(
                               value: t.id,
@@ -477,27 +606,68 @@ Future<void> showTimetableSlotEditorDialog(
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                          ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        setModalState(() {
-                          substituteTeacherId = v;
-                          error = null;
-                        });
-                      }
-                    },
-                  ),
-                  if (substituteTeacherId.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: subNoteCtrl,
-                      onChanged: (_) => setModalState(() => error = null),
-                      decoration: const InputDecoration(
-                        labelText: 'Cover Note / Reason (Optional)',
-                        hintText: 'e.g. Covering staff absence on duty',
-                      ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setModalState(() {
+                            teacherId = v;
+                            if (substituteTeacherId == v) {
+                              substituteTeacherId = '';
+                            }
+                          });
+                        }
+                      },
                     ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(('dd_sub', substituteTeacherId, teacherId)),
+                      initialValue: ecs.teachers.any(
+                        (t) => t.id == substituteTeacherId && t.id != teacherId,
+                      )
+                          ? substituteTeacherId
+                          : '',
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Cover / Substitute Teacher (Optional)',
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('None (Regular Assigned Teacher)'),
+                        ),
+                        ...ecs.teachers
+                            .where((t) => t.id != teacherId)
+                            .map(
+                              (t) => DropdownMenuItem(
+                                value: t.id,
+                                child: Text(
+                                  t.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setModalState(() {
+                            substituteTeacherId = v;
+                            error = null;
+                          });
+                        }
+                      },
+                    ),
+                    if (substituteTeacherId.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: subNoteCtrl,
+                        onChanged: (_) => setModalState(() => error = null),
+                        decoration: const InputDecoration(
+                          labelText: 'Cover Note / Reason (Optional)',
+                          hintText: 'e.g. Covering staff absence on duty',
+                        ),
+                      ),
+                    ],
                   ],
                   const SizedBox(height: 12),
                   Row(
@@ -518,7 +688,10 @@ Future<void> showTimetableSlotEditorDialog(
                         child: TextField(
                           controller: roomCtrl,
                           onChanged: (_) => setModalState(() => error = null),
-                          decoration: const InputDecoration(labelText: 'Room *'),
+                          decoration: InputDecoration(
+                            labelText: isTeaching ? 'Room *' : 'Place (Optional)',
+                            hintText: isTeaching ? null : 'e.g. Hall',
+                          ),
                         ),
                       ),
                     ],
@@ -620,30 +793,72 @@ Future<void> showTimetableSlotEditorDialog(
                   : () async {
                       final timeRange = timeCtrl.text.trim();
                       final room = roomCtrl.text.trim();
-                      if (timeRange.isEmpty || room.isEmpty) {
+                      if (timeRange.isEmpty) {
+                        setModalState(() {
+                          error = 'Enter a time range.';
+                        });
+                        return;
+                      }
+                      if (isTeaching && room.isEmpty) {
                         setModalState(() {
                           error = 'Enter both a time range and room code.';
                         });
                         return;
                       }
+                      final blockTitle = blockTitleCtrl.text.trim().isEmpty
+                          ? TimetableBlockTypes.defaultTitle(blockType)
+                          : blockTitleCtrl.text.trim();
                       final currentEcs = ref.read(schoolEcsProvider);
                       final slot = TimetableSlotEntity(
                         id: existing?.id ?? 'tt_${DateTime.now().millisecondsSinceEpoch}',
                         classroomId: classroomId,
-                        subjectId: subjectId,
-                        teacherId: teacherId,
+                        subjectId: isTeaching ? subjectId : '',
+                        teacherId: isTeaching ? teacherId : '',
                         day: dayValue,
                         period: period,
                         timeRange: timeRange,
                         room: room,
                         academicYear:
                             existing?.effectiveAcademicYear ?? currentEcs.activeAcademicYear,
-                        substituteTeacherId: substituteTeacherId.isNotEmpty &&
+                        blockType: blockType,
+                        title: isTeaching ? null : blockTitle,
+                        substituteTeacherId: isTeaching &&
+                                substituteTeacherId.isNotEmpty &&
                                 substituteTeacherId != teacherId
                             ? substituteTeacherId
                             : null,
-                        substituteNote: subNoteCtrl.text.trim(),
+                        substituteNote: isTeaching ? subNoteCtrl.text.trim() : null,
                       );
+
+                      if (!isTeaching && existing == null && selectedBlockClasses.length > 1) {
+                        setModalState(() {
+                          isSubmitting = true;
+                          error = null;
+                        });
+                        final result = await notifier.upsertTimetableBlockAcrossClasses(
+                          slot,
+                          selectedBlockClasses.toList(),
+                          skipConflicts: true,
+                        );
+                        if (dialogCtx.mounted) {
+                          Navigator.of(dialogCtx).pop();
+                        }
+                        if (context.mounted) {
+                          final skipText = result.skipped > 0
+                              ? ' (${result.skipped} skipped — period already occupied)'
+                              : '';
+                          showActionSnackBar(
+                            context,
+                            kind: result.added > 0
+                                ? ActionFeedbackKind.success
+                                : ActionFeedbackKind.info,
+                            message:
+                                'Added "$blockTitle" to ${result.added} class(es)$skipText.',
+                          );
+                        }
+                        return;
+                      }
+
                       final conflicts = TimetableConflictValidator.detectConflicts(
                         existingSlots: currentEcs.timetableSlotsForYear(
                           slot.effectiveAcademicYear,
@@ -699,17 +914,19 @@ Future<void> showTimetableSlotEditorDialog(
                           context,
                           kind: ActionFeedbackKind.success,
                           message: existing == null
-                              ? 'Added ${slot.day} Period ${slot.period} slot.'
-                              : 'Updated ${slot.day} Period ${slot.period} slot.',
+                              ? 'Added ${slot.day} Period ${slot.period} ${isTeaching ? 'slot' : 'block'}.'
+                              : 'Updated ${slot.day} Period ${slot.period} ${isTeaching ? 'slot' : 'block'}.',
                         );
                       }
                     },
               child: Text(
                 isSubmitting
                     ? 'Saving...'
-                    : (liveConflicts.isNotEmpty
-                        ? 'Confirm Reassign...'
-                        : (existing == null ? 'Save Slot' : 'Update Slot')),
+                    : (!isTeaching && existing == null && selectedBlockClasses.length > 1
+                        ? 'Add to ${selectedBlockClasses.length} Classes'
+                        : (liveConflicts.isNotEmpty
+                            ? 'Confirm Reassign...'
+                            : (existing == null ? 'Save Slot' : 'Update Slot'))),
               ),
             ),
           ],
@@ -757,6 +974,54 @@ Future<void> showTimetableManageDaysDialog(BuildContext context, WidgetRef ref) 
                     Text(
                       'Configure school days (e.g. Mon–Fri, Sat Clinic, Block Day) and toggle which class streams attend on each day.',
                       style: TextStyle(fontSize: 12, color: dp.textSecondary),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: dp.primarySoftBg,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: dp.primarySoftBorder),
+                      ),
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [
+                          Text(
+                            'Quick setup: add Mon–Fri and turn them on for every class stream.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: dp.primary,
+                            ),
+                          ),
+                          FilledButton.icon(
+                            onPressed: () async {
+                              final res =
+                                  await notifier.applyStandardMonFriPreset(
+                                mapAllClassrooms: true,
+                              );
+                              if (context.mounted) {
+                                showActionSnackBar(
+                                  context,
+                                  kind: ActionFeedbackKind.success,
+                                  message:
+                                      res.createdDays == 0 && res.updatedDays == 0
+                                          ? 'Mon–Fri is already active for all class streams.'
+                                          : 'Applied Mon–Fri (${res.createdDays} day(s) added, ${res.updatedDays} updated).',
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.flash_on_outlined, size: 15),
+                            label: const Text('Apply Mon–Fri to All'),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 12),
                     ...sortedDays.map((day) {
@@ -852,7 +1117,40 @@ Future<void> showTimetableManageDaysDialog(BuildContext context, WidgetRef ref) 
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 8),
+                            if (ecs.classrooms.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  TextButton(
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    onPressed: mappedCount == ecs.classrooms.length
+                                        ? null
+                                        : () => notifier.setDayClassroomMappings(
+                                              day.id,
+                                              ecs.classrooms
+                                                  .map((c) => c.id)
+                                                  .toList(),
+                                            ),
+                                    child: const Text('All'),
+                                  ),
+                                  TextButton(
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    onPressed: mappedCount == 0
+                                        ? null
+                                        : () => notifier.setDayClassroomMappings(
+                                              day.id,
+                                              const [],
+                                            ),
+                                    child: const Text('None'),
+                                  ),
+                                ],
+                              ),
+                            ],
                             Wrap(
                               spacing: 6,
                               runSpacing: 6,
@@ -1115,6 +1413,18 @@ Future<void> showTimetableManageDaysDialog(BuildContext context, WidgetRef ref) 
               ),
             ),
             actions: [
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.of(dialogCtx).pop();
+                  showTimetableCreateClassDialog(
+                    context,
+                    ref,
+                    onClassroomSelected: (_) {},
+                  );
+                },
+                icon: const Icon(Icons.meeting_room_outlined, size: 16),
+                label: const Text('New Class Stream'),
+              ),
               FilledButton(
                 onPressed: () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Done'),
@@ -1398,6 +1708,211 @@ Future<void> showTimetableCreateClassDialog(
                       }
                     },
               child: const Text('Create Stream'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+Future<void> showCopyTimetableDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  required String targetClassroomId,
+}) async {
+  final initialEcs = ref.read(schoolEcsProvider);
+  final notifier = ref.read(schoolEcsProvider.notifier);
+  final candidates = initialEcs.classrooms
+      .where((c) => c.id != targetClassroomId)
+      .toList();
+  if (candidates.isEmpty) {
+    showActionSnackBar(
+      context,
+      kind: ActionFeedbackKind.info,
+      message: 'Add another class stream first before copying a timetable.',
+    );
+    return;
+  }
+
+  final targetClass = initialEcs.classrooms
+      .where((c) => c.id == targetClassroomId)
+      .firstOrNull;
+  String sourceClassroomId = candidates.first.id;
+  var copyMappedDays = true;
+  var skipConflicts = true;
+  var isLoadingSource = false;
+  var isCopying = false;
+  var initialLoadStarted = false;
+
+  await showDialog<void>(
+    context: context,
+    builder: (dialogCtx) => StatefulBuilder(
+      builder: (ctx, setModalState) {
+        final dp = ctx.schola;
+        final liveEcs = ref.read(schoolEcsProvider);
+        if (!initialLoadStarted) {
+          initialLoadStarted = true;
+          Future.microtask(() async {
+            if (!dialogCtx.mounted) return;
+            setModalState(() => isLoadingSource = true);
+            await notifier.ensureTimetableLoaded(classroomId: sourceClassroomId);
+            if (dialogCtx.mounted) {
+              setModalState(() => isLoadingSource = false);
+            }
+          });
+        }
+
+        final sourceSlots = liveEcs.activeYearTimetableSlots
+            .where((s) => s.classroomId == sourceClassroomId)
+            .toList();
+        final teachingCount = sourceSlots.where((s) => s.isTeachingBlock).length;
+        final blockCount = sourceSlots.length - teachingCount;
+        final sourceClass = liveEcs.classrooms
+            .where((c) => c.id == sourceClassroomId)
+            .firstOrNull;
+
+        return AlertDialog(
+          title: Text('Copy Timetable to ${targetClass?.name ?? 'Class'}'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Pick a class stream to copy its periods and break blocks into ${targetClass?.name ?? 'this class'}.',
+                    style: TextStyle(fontSize: 12.5, color: dp.textSecondary),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(('dd_copy_src', sourceClassroomId)),
+                    initialValue: sourceClassroomId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Copy From Class Stream',
+                    ),
+                    items: candidates
+                        .map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Text(
+                              '${c.name} (${c.gradeLevel})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: isCopying
+                        ? null
+                        : (v) async {
+                            if (v == null) return;
+                            setModalState(() {
+                              sourceClassroomId = v;
+                              isLoadingSource = true;
+                            });
+                            await notifier.ensureTimetableLoaded(classroomId: v);
+                            if (dialogCtx.mounted) {
+                              setModalState(() => isLoadingSource = false);
+                            }
+                          },
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: dp.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: dp.border),
+                    ),
+                    child: isLoadingSource
+                        ? Text(
+                            'Loading ${sourceClass?.name ?? 'class'} schedule...',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: dp.textMuted,
+                            ),
+                          )
+                        : Text(
+                            sourceSlots.isEmpty
+                                ? '${sourceClass?.name ?? 'Selected class'} has no periods yet.'
+                                : 'Found ${sourceSlots.length} slot(s): $teachingCount lesson(s) and $blockCount break/activity block(s).',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: dp.textPrimary,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    value: copyMappedDays,
+                    onChanged: isCopying
+                        ? null
+                        : (v) => setModalState(() => copyMappedDays = v ?? true),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text(
+                      'Also copy active school days if missing',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  CheckboxListTile(
+                    value: skipConflicts,
+                    onChanged: isCopying
+                        ? null
+                        : (v) => setModalState(() => skipConflicts = v ?? true),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text(
+                      'Skip periods that clash with existing slots or teachers',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isCopying ? null : () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: (isCopying || isLoadingSource || sourceSlots.isEmpty)
+                  ? null
+                  : () async {
+                      setModalState(() => isCopying = true);
+                      await notifier.ensureTimetableLoaded();
+                      final res = await notifier.copyTimetableFromClassroom(
+                        sourceClassroomId: sourceClassroomId,
+                        targetClassroomId: targetClassroomId,
+                        copyMappedDays: copyMappedDays,
+                        skipConflicts: skipConflicts,
+                      );
+                      if (dialogCtx.mounted) {
+                        Navigator.of(dialogCtx).pop();
+                      }
+                      if (context.mounted) {
+                        final skipNote = res.skipped > 0
+                            ? ', skipped ${res.skipped} due to clashes'
+                            : '';
+                        final dayNote = res.daysMapped > 0
+                            ? ' and mapped ${res.daysMapped} day(s)'
+                            : '';
+                        showActionSnackBar(
+                          context,
+                          kind: res.copied > 0 || res.daysMapped > 0
+                              ? ActionFeedbackKind.success
+                              : ActionFeedbackKind.info,
+                          message:
+                              'Copied ${res.copied} slot(s)$dayNote$skipNote.',
+                        );
+                      }
+                    },
+              icon: const Icon(Icons.copy_all_outlined, size: 16),
+              label: Text(isCopying ? 'Copying...' : 'Copy Timetable'),
             ),
           ],
         );

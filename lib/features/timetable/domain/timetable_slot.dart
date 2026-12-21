@@ -1,6 +1,67 @@
 import '../../../core/ecs/academic_year.dart';
 import '../../../core/ecs/school_entity.dart';
 
+class TimetableBlockTypes {
+  const TimetableBlockTypes._();
+
+  static const String teaching = 'teaching';
+  static const String assembly = 'assembly';
+  static const String breakTime = 'break';
+  static const String lunch = 'lunch';
+  static const String games = 'games';
+  static const String other = 'other';
+
+  static const List<String> all = [
+    teaching,
+    assembly,
+    breakTime,
+    lunch,
+    games,
+    other,
+  ];
+
+  static String normalize(String? raw) {
+    final clean = (raw ?? '').trim().toLowerCase();
+    return all.contains(clean) ? clean : teaching;
+  }
+
+  static String label(String? raw) {
+    switch (normalize(raw)) {
+      case assembly:
+        return 'Assembly';
+      case breakTime:
+        return 'Break';
+      case lunch:
+        return 'Lunch';
+      case games:
+        return 'Games';
+      case other:
+        return 'Activity';
+      case teaching:
+      default:
+        return 'Lesson';
+    }
+  }
+
+  static String defaultTitle(String? raw) {
+    switch (normalize(raw)) {
+      case assembly:
+        return 'Morning Assembly';
+      case breakTime:
+        return 'Tea Break';
+      case lunch:
+        return 'Lunch Break';
+      case games:
+        return 'Games & Sports';
+      case other:
+        return 'School Activity';
+      case teaching:
+      default:
+        return '';
+    }
+  }
+}
+
 class TimetableSlotEntity {
   const TimetableSlotEntity({
     required this.id,
@@ -16,6 +77,8 @@ class TimetableSlotEntity {
     this.gradeLevel,
     this.substituteTeacherId,
     this.substituteNote,
+    this.blockType = TimetableBlockTypes.teaching,
+    this.title,
   });
 
   final String id;
@@ -31,8 +94,28 @@ class TimetableSlotEntity {
   final String? gradeLevel;
   final String? substituteTeacherId;
   final String? substituteNote;
+  final String blockType;
+  final String? title;
+
+  String get normalizedBlockType => TimetableBlockTypes.normalize(blockType);
+
+  bool get isTeachingBlock =>
+      normalizedBlockType == TimetableBlockTypes.teaching;
+
+  String get blockTypeLabel => TimetableBlockTypes.label(normalizedBlockType);
+
+  String get displayTitle {
+    final clean = (title ?? '').trim();
+    if (clean.isNotEmpty) {
+      return clean;
+    }
+    return isTeachingBlock
+        ? subjectId
+        : TimetableBlockTypes.defaultTitle(normalizedBlockType);
+  }
 
   bool get hasSubstituteCover =>
+      isTeachingBlock &&
       substituteTeacherId != null &&
       substituteTeacherId!.trim().isNotEmpty &&
       substituteTeacherId!.trim() != teacherId;
@@ -41,8 +124,10 @@ class TimetableSlotEntity {
       hasSubstituteCover ? substituteTeacherId!.trim() : teacherId;
 
   bool involvesTeacher(String tid) =>
-      teacherId == tid ||
-      (substituteTeacherId != null && substituteTeacherId!.trim() == tid);
+      isTeachingBlock &&
+      tid.trim().isNotEmpty &&
+      (teacherId == tid ||
+          (substituteTeacherId != null && substituteTeacherId!.trim() == tid));
 
   String get effectiveAcademicYear =>
       (academicYear != null && isValidAcademicYearId(academicYear!))
@@ -64,6 +149,9 @@ class TimetableSlotEntity {
     String? substituteTeacherId,
     String? substituteNote,
     bool clearSubstitute = false,
+    String? blockType,
+    String? title,
+    bool clearTitle = false,
   }) {
     return TimetableSlotEntity(
       id: id,
@@ -82,6 +170,8 @@ class TimetableSlotEntity {
           : (substituteTeacherId ?? this.substituteTeacherId),
       substituteNote:
           clearSubstitute ? null : (substituteNote ?? this.substituteNote),
+      blockType: blockType ?? this.blockType,
+      title: clearTitle ? null : (title ?? this.title),
     );
   }
 
@@ -89,6 +179,7 @@ class TimetableSlotEntity {
     final rawYear = map['academicYear'] as String?;
     final rawSubId = (map['substituteTeacherId'] as String?)?.trim();
     final rawSubNote = (map['substituteNote'] as String?)?.trim();
+    final rawTitle = (map['title'] as String?)?.trim();
     return TimetableSlotEntity(
       id: id,
       classroomId: map['classroomId'] as String? ?? '',
@@ -107,6 +198,8 @@ class TimetableSlotEntity {
           (rawSubId != null && rawSubId.isNotEmpty) ? rawSubId : null,
       substituteNote:
           (rawSubNote != null && rawSubNote.isNotEmpty) ? rawSubNote : null,
+      blockType: TimetableBlockTypes.normalize(map['blockType'] as String?),
+      title: (rawTitle != null && rawTitle.isNotEmpty) ? rawTitle : null,
     );
   }
 
@@ -118,6 +211,8 @@ class TimetableSlotEntity {
         'period': period,
         'timeRange': timeRange,
         'room': room,
+        if (!isTeachingBlock) 'blockType': normalizedBlockType,
+        if ((title ?? '').trim().isNotEmpty) 'title': title!.trim(),
         if (academicYear != null) 'academicYear': academicYear,
         if (gradeLevel != null) 'gradeLevel': gradeLevel,
         if (hasSubstituteCover) 'substituteTeacherId': substituteTeacherId!.trim(),
@@ -204,19 +299,29 @@ class TimetableConflictValidator {
       final clsLabel = classById[slot.classroomId] ?? slot.classroomId;
       final activeTeacherId = slot.effectiveTeacherId;
       final teacherLabel = teacherById[activeTeacherId] ?? activeTeacherId;
-      final subjectLabel = subjectById[slot.subjectId] ?? slot.subjectId;
+      final subjectLabel = slot.isTeachingBlock
+          ? (subjectById[slot.subjectId] ?? slot.subjectId)
+          : slot.displayTitle;
       final slotWhen = '${slot.day} Period ${slot.period} (${slot.timeRange})';
 
       if (slot.classroomId == candidate.classroomId) {
+        final roomPart =
+            slot.room.trim().isNotEmpty ? ' in Room ${slot.room.trim()}' : '';
+        final whoPart = slot.isTeachingBlock && teacherLabel.trim().isNotEmpty
+            ? ' with $teacherLabel'
+            : '';
         conflicts.add(
           TimetableConflictDetail(
             type: TimetableConflictType.classroom,
             conflictingSlot: slot,
             message:
-                'Class collision: $clsLabel already has $subjectLabel with $teacherLabel on $slotWhen in Room ${slot.room}.',
+                'Class collision: $clsLabel already has $subjectLabel$whoPart on $slotWhen$roomPart.',
           ),
         );
-      } else if (activeTeacherId == candidate.effectiveTeacherId) {
+      } else if (slot.isTeachingBlock &&
+          candidate.isTeachingBlock &&
+          activeTeacherId.trim().isNotEmpty &&
+          activeTeacherId == candidate.effectiveTeacherId) {
         final coverTag = slot.hasSubstituteCover || candidate.hasSubstituteCover
             ? ' (cover assignment)'
             : '';
@@ -228,7 +333,9 @@ class TimetableConflictValidator {
                 'Teacher collision$coverTag: $teacherLabel is already scheduled in $clsLabel ($subjectLabel) on $slotWhen in Room ${slot.room}.',
           ),
         );
-      } else if (normalizedRoom.isNotEmpty &&
+      } else if (slot.isTeachingBlock &&
+          candidate.isTeachingBlock &&
+          normalizedRoom.isNotEmpty &&
           slot.room.trim().toLowerCase() == normalizedRoom) {
         conflicts.add(
           TimetableConflictDetail(

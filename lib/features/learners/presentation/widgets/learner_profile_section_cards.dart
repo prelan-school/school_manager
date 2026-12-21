@@ -1037,12 +1037,23 @@ Widget buildLearnerProfileSectionWidget(
                       final subj = ecs.subjects
                           .where((s) => s.id == slot.subjectId)
                           .firstOrNull;
+                      final labelText = slot.isTeachingBlock
+                          ? (subj?.name ?? slot.subjectId)
+                          : slot.displayTitle;
+                      final roomSuffix = slot.room.trim().isNotEmpty
+                          ? ' · ${slot.room.trim()}'
+                          : '';
                       return ScholaBadge(
                         label:
-                            '${slot.day} P${slot.period} (${slot.timeRange}): ${subj?.name ?? ''} · ${slot.room}',
-                        foreground: p.textPrimary,
-                        background: p.surfaceSubtle,
-                        borderColor: p.border,
+                            '${slot.day} P${slot.period} (${slot.timeRange}): $labelText$roomSuffix',
+                        foreground:
+                            slot.isTeachingBlock ? p.textPrimary : p.warning,
+                        background: slot.isTeachingBlock
+                            ? p.surfaceSubtle
+                            : p.warningSoftBg,
+                        borderColor: slot.isTeachingBlock
+                            ? p.border
+                            : p.warningBorder,
                       );
                     }).toList(),
                   ),
