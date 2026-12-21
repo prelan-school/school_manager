@@ -1959,26 +1959,72 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
-  /// Lazily loads all year-independent Schemes of Work strands (each carrying
-  /// its embedded substrands) from top-level `schemes_of_work`.
+  /// Lazily loads Schemes of Work strands (each carrying its embedded
+  /// substrands) from top-level `schemes_of_work`. When [subjectId] or
+  /// [gradeLevel] is provided, queries only that slice using a single-field
+  /// index and merges by ID without overwriting the full reference cache.
   Future<void> ensureSchemesLoaded({
     String? classroomId,
+    String? gradeLevel,
+    String? subjectId,
     bool forceRefresh = false,
   }) {
+    final cleanSubject =
+        (subjectId != null && subjectId.trim().isNotEmpty && subjectId != 'ALL')
+        ? subjectId.trim()
+        : null;
+    final cleanGrade =
+        (gradeLevel != null &&
+            gradeLevel.trim().isNotEmpty &&
+            gradeLevel != 'ALL')
+        ? normalizeGradeLevel(gradeLevel.trim())
+        : null;
     final allScope = _scopeKey('schemes');
+    final scope = cleanSubject == null && cleanGrade == null
+        ? allScope
+        : 'schemes:${cleanGrade ?? 'ALL'}:${cleanSubject ?? 'ALL'}';
     return _loadScope(
-      scope: allScope,
+      scope: scope,
       allScope: allScope,
       forceRefresh: forceRefresh,
       loader: (db) async {
-        final snap = await db.collection('schemes_of_work').get();
+        if (cleanSubject == null && cleanGrade == null) {
+          final snap = await db.collection('schemes_of_work').get();
+          if (!mounted) return;
+          final strands = snap.docs
+              .map((d) => SchemeStrandEntity.fromMap(d.id, d.data()))
+              .toList();
+          final substrands = [for (final st in strands) ...st.substrands];
+          state = state.copyWith(strands: strands, substrands: substrands);
+          _refCache.saveFromState(state);
+          return;
+        }
+        Query<Map<String, dynamic>> query = db.collection('schemes_of_work');
+        if (cleanSubject != null) {
+          query = query.where('subjectId', isEqualTo: cleanSubject);
+        } else if (cleanGrade != null) {
+          query = query.where('gradeLevel', isEqualTo: cleanGrade);
+        }
+        final snap = await query.get();
         if (!mounted) return;
-        final strands = snap.docs
+        final fetched = snap.docs
             .map((d) => SchemeStrandEntity.fromMap(d.id, d.data()))
+            .where(
+              (st) =>
+                  cleanGrade == null ||
+                  st.appliesToGrade(cleanGrade, classrooms: state.classrooms),
+            )
             .toList();
-        final substrands = [for (final st in strands) ...st.substrands];
-        state = state.copyWith(strands: strands, substrands: substrands);
-        _refCache.saveFromState(state);
+        final fetchedIds = fetched.map((s) => s.id).toSet();
+        final remaining = state.strands
+            .where((s) => !fetchedIds.contains(s.id))
+            .toList();
+        final nextStrands = _mergeById(remaining, fetched, (s) => s.id);
+        final nextSubstrands = [for (final st in nextStrands) ...st.substrands];
+        state = state.copyWith(
+          strands: nextStrands,
+          substrands: nextSubstrands,
+        );
       },
     );
   }
@@ -2121,6 +2167,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
   Future<void> ensureAssessmentsLoaded({
     String? classroomId,
+    String? substrandId,
     List<String>? learnerIds,
     String? academicYear,
     bool forceRefresh = false,
@@ -2135,6 +2182,65 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         ?.where((id) => id.trim().isNotEmpty)
         .toSet()
         .toList();
+    final cleanSubstrand =
+        (substrandId != null &&
+            substrandId.trim().isNotEmpty &&
+            substrandId != 'ALL')
+        ? substrandId.trim()
+        : null;
+    final cleanClass =
+        (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
+        ? classroomId
+        : null;
+
+    if (cleanSubstrand != null && (explicitIds == null || explicitIds.isEmpty)) {
+      final scope = cleanClass == null
+          ? 'assessments:sub:$cleanSubstrand'
+          : '${_scopeKey('assessments', cleanClass, targetYear)}:sub:$cleanSubstrand';
+      return _loadScope(
+        scope: scope,
+        allScope: 'assessments:ALL',
+        forceRefresh: forceRefresh,
+        loader: (db) async {
+          Set<String>? classLearnerIdSet;
+          if (cleanClass != null) {
+            await ensureLearnersLoaded(classroomId: cleanClass);
+            classLearnerIdSet = state.learners
+                .where((l) => l.classroomId == cleanClass)
+                .map((l) => l.id)
+                .toSet();
+          }
+          final snap = await db
+              .collection('assessment_entries')
+              .where('substrandId', isEqualTo: cleanSubstrand)
+              .get();
+          if (!mounted) return;
+          final fetched = snap.docs
+              .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
+              .where(
+                (a) =>
+                    classLearnerIdSet == null ||
+                    classLearnerIdSet.contains(a.learnerId),
+              )
+              .toList();
+          final remaining = state.assessments.where((a) {
+            if (a.substrandId != cleanSubstrand) return true;
+            if (classLearnerIdSet != null) {
+              return !classLearnerIdSet.contains(a.learnerId);
+            }
+            return false;
+          }).toList();
+          final nextAssessments = _mergeById(
+            remaining,
+            fetched,
+            (a) => a.id,
+            prependFresh: true,
+          )..sort((a, b) => b.date.compareTo(a.date));
+          state = state.copyWith(assessments: nextAssessments);
+        },
+      );
+    }
+
     if (explicitIds != null && explicitIds.isNotEmpty) {
       final scope = explicitIds.length == 1
           ? 'assessments:learner:${explicitIds.first}'
@@ -2157,11 +2263,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           final fetched = snaps
               .expand((s) => s.docs)
               .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
+              .where(
+                (a) => cleanSubstrand == null || a.substrandId == cleanSubstrand,
+              )
               .toList();
           final idSet = explicitIds.toSet();
-          final remaining = state.assessments
-              .where((a) => !idSet.contains(a.learnerId))
-              .toList();
+          final remaining = state.assessments.where((a) {
+            if (!idSet.contains(a.learnerId)) return true;
+            if (cleanSubstrand != null && a.substrandId != cleanSubstrand) {
+              return true;
+            }
+            return false;
+          }).toList();
           final nextAssessments = _mergeById(
             remaining,
             fetched,
@@ -2173,10 +2286,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       );
     }
 
-    final cleanClass =
-        (classroomId != null && classroomId.isNotEmpty && classroomId != 'ALL')
-        ? classroomId
-        : null;
     final scope = cleanClass == null
         ? 'assessments:ALL'
         : _scopeKey('assessments', cleanClass, targetYear);
@@ -2206,49 +2315,31 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           return;
         }
 
-        if (classLearnerIds.length <= 30) {
-          final chunks = _chunksOf10(classLearnerIds);
-          final snaps = await Future.wait(
-            chunks.map(
-              (chunk) => db
-                  .collection('assessment_entries')
-                  .where('learnerId', whereIn: chunk)
-                  .get(),
-            ),
-          );
-          if (!mounted) return;
-          final idSet = classLearnerIds.toSet();
-          final fetched = snaps
-              .expand((s) => s.docs)
-              .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
-              .toList();
-          final remaining = state.assessments
-              .where((a) => !idSet.contains(a.learnerId))
-              .toList();
-          final nextAssessments = _mergeById(
-            remaining,
-            fetched,
-            (a) => a.id,
-            prependFresh: true,
-          )..sort((a, b) => b.date.compareTo(a.date));
-          state = state.copyWith(assessments: nextAssessments);
-        } else {
-          final snap = await db.collection('assessment_entries').get();
-          if (!mounted) return;
-          final all =
-              snap.docs
-                  .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
-                  .toList()
-                ..sort((a, b) => b.date.compareTo(a.date));
-          state = state.copyWith(
-            assessments: all,
-            loadedScopes: {...state.loadedScopes, 'assessments:ALL'},
-            lastSyncByScope: {
-              ...state.lastSyncByScope,
-              'assessments:ALL': DateTime.now(),
-            },
-          );
-        }
+        final chunks = _chunksOf10(classLearnerIds);
+        final snaps = await Future.wait(
+          chunks.map(
+            (chunk) => db
+                .collection('assessment_entries')
+                .where('learnerId', whereIn: chunk)
+                .get(),
+          ),
+        );
+        if (!mounted) return;
+        final idSet = classLearnerIds.toSet();
+        final fetched = snaps
+            .expand((s) => s.docs)
+            .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
+            .toList();
+        final remaining = state.assessments
+            .where((a) => !idSet.contains(a.learnerId))
+            .toList();
+        final nextAssessments = _mergeById(
+          remaining,
+          fetched,
+          (a) => a.id,
+          prependFresh: true,
+        )..sort((a, b) => b.date.compareTo(a.date));
+        state = state.copyWith(assessments: nextAssessments);
       },
     );
   }

@@ -44,24 +44,41 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
   String _logClassFilter = 'all';
   String _logSubjectFilter = 'all';
   String _logMasteryFilter = 'all';
-  bool _initialLoading = true;
+  bool _initialLoading = false;
   bool _pageDataLoading = false;
+  bool _hasLoadedMatrix = false;
+  String? _loadedMatrixClassId;
+  String? _loadedMatrixSubjectId;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadAssessmentBooksData();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final ecs = ref.read(schoolEcsProvider);
+      if (ecs.isLiveSynced) {
+        try {
+          await ref.read(schoolEcsProvider.notifier).ensureCatalogLoaded();
+        } catch (_) {}
+      } else if (mounted) {
+        setState(() {
+          _hasLoadedMatrix = true;
+          _loadedMatrixClassId = _selectedClassroomId;
+          _loadedMatrixSubjectId = _selectedSubjectId;
+        });
+      }
     });
   }
 
   Future<void> _loadAssessmentBooksData({
     String? classroomId,
+    String? subjectId,
+    String? substrandId,
+    String? learnerId,
     bool allClassrooms = false,
     bool forceRefresh = false,
     bool isTabFetch = false,
   }) async {
-    if (!isTabFetch && !_initialLoading && mounted) {
+    if (!isTabFetch && mounted) {
       setState(() => _pageDataLoading = true);
     }
     try {
@@ -71,15 +88,11 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
       final user = ref.read(currentUserProvider).value;
       final role = user?.role ?? PortalRole.admin;
       final isParent = role == PortalRole.parent;
+      if (isParent) {
+        return;
+      }
       final scope = TeacherScope.resolve(ecs, role: role, user: user);
       final visibleClassrooms = scope.visibleTeachingClassrooms(ecs);
-      final parentLearner = isParent
-          ? [
-              for (final id in user?.linkedLearnerIds ?? const <String>[])
-                if (ecs.findAnyLearnerById(id) != null)
-                  ecs.findAnyLearnerById(id)!,
-            ].firstOrNull
-          : null;
       final fallbackClassId = visibleClassrooms
               .where((c) => c.id == _selectedClassroomId)
               .firstOrNull
@@ -89,27 +102,54 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
           ? (scope.isTeacher && visibleClassrooms.length == 1
               ? visibleClassrooms.first.id
               : null)
-          : (classroomId ??
-              (isParent ? parentLearner?.classroomId : fallbackClassId));
+          : (classroomId ?? fallbackClassId);
+      final effectiveSubjId = (subjectId ?? _selectedSubjectId).trim();
+      final effectiveSubId = (substrandId ?? '').trim();
+      final effectiveLearnerId = (learnerId ?? '').trim();
+
+      if (effectiveLearnerId.isNotEmpty) {
+        final learner = ecs.findAnyLearnerById(effectiveLearnerId);
+        final learnerGrade = learner == null
+            ? null
+            : ecs.classrooms
+                .where((c) => c.id == learner.classroomId)
+                .firstOrNull
+                ?.gradeLevel;
+        await Future.wait([
+          notifier.ensureSchemesLoaded(
+            gradeLevel: learnerGrade,
+            forceRefresh: forceRefresh,
+          ),
+          notifier.ensureAssessmentsLoaded(
+            learnerIds: [effectiveLearnerId],
+            forceRefresh: forceRefresh,
+          ),
+        ]);
+        return;
+      }
+
       await Future.wait([
         notifier.ensureLearnersLoaded(
           classroomId: effectiveClassId,
           forceRefresh: forceRefresh,
         ),
-        notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
         notifier.ensureSchemesLoaded(
-          classroomId: effectiveClassId,
+          subjectId: effectiveSubjId.isEmpty ? null : effectiveSubjId,
           forceRefresh: forceRefresh,
         ),
         notifier.ensureAssessmentsLoaded(
           classroomId: effectiveClassId,
-          forceRefresh: forceRefresh,
-        ),
-        notifier.ensureLessonPlansLoaded(
-          classroomId: effectiveClassId,
+          substrandId: effectiveSubId.isEmpty ? null : effectiveSubId,
           forceRefresh: forceRefresh,
         ),
       ]);
+      if (mounted && effectiveClassId != null) {
+        setState(() {
+          _hasLoadedMatrix = true;
+          _loadedMatrixClassId = effectiveClassId;
+          _loadedMatrixSubjectId = effectiveSubjId;
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -274,17 +314,36 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
           subtitle:
               'Competency-based evaluations inheriting rubrics, indicators, and outcomes from Scheme Strands & Substrands.',
           actions: [
-            OutlinedButton.icon(
-              onPressed: (isBusy || ecs.hasAnyLoadingScope)
-                  ? null
-                  : () => _loadAssessmentBooksData(
-                        allClassrooms:
-                            _activeTab == 3 && !isParent && _logClassFilter == 'all',
-                        forceRefresh: true,
-                      ),
-              icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('Sync'),
-            ),
+            if (!isParent)
+              OutlinedButton.icon(
+                onPressed: (isBusy || ecs.hasAnyLoadingScope || _pageDataLoading)
+                    ? null
+                    : () => _loadAssessmentBooksData(
+                          classroomId: _activeTab == 3
+                              ? (_logClassFilter == 'all'
+                                  ? null
+                                  : _logClassFilter)
+                              : _selectedClassroomId,
+                          subjectId: _activeTab == 1
+                              ? null
+                              : _activeTab == 3
+                                  ? (_logSubjectFilter == 'all'
+                                      ? null
+                                      : _logSubjectFilter)
+                                  : _selectedSubjectId,
+                          substrandId: _activeTab == 0 && _selectedSubstrandId.isNotEmpty
+                              ? _selectedSubstrandId
+                              : null,
+                          learnerId: _activeTab == 1 && _selectedStudentId.isNotEmpty
+                              ? _selectedStudentId
+                              : null,
+                          allClassrooms: _activeTab == 3 &&
+                              _logClassFilter == 'all',
+                          forceRefresh: true,
+                        ),
+                icon: const Icon(Icons.refresh, size: 16),
+                label: Text(_pageDataLoading ? 'Loading...' : 'Load Selected'),
+              ),
             if (!isParent)
               OutlinedButton.icon(
                 onPressed: isBusy
@@ -421,13 +480,6 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
               selected: _activeTab,
               onChanged: (idx) {
                 setState(() => _activeTab = idx);
-                if (!isParent &&
-                    (idx == 1 || (idx == 3 && _logClassFilter == 'all'))) {
-                  _loadAssessmentBooksData(
-                    allClassrooms: true,
-                    isTabFetch: true,
-                  );
-                }
               },
             ),
           ),
@@ -675,8 +727,14 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                             if (v != null) {
                               setState(() {
                                 _selectedClassroomId = v;
+                                _selectedStrandId = '';
+                                _selectedSubstrandId = '';
+                                _hasLoadedMatrix =
+                                    !ecs.isLiveSynced ||
+                                    (_loadedMatrixClassId == v &&
+                                        _loadedMatrixSubjectId ==
+                                            _selectedSubjectId);
                               });
-                              _loadAssessmentBooksData(classroomId: v);
                             }
                           },
                   ),
@@ -721,6 +779,13 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                             if (v != null) {
                               setState(() {
                                 _selectedSubjectId = v;
+                                _selectedStrandId = '';
+                                _selectedSubstrandId = '';
+                                _hasLoadedMatrix =
+                                    !ecs.isLiveSynced ||
+                                    (_loadedMatrixClassId ==
+                                            _selectedClassroomId &&
+                                        _loadedMatrixSubjectId == v);
                               });
                             }
                           },
@@ -758,6 +823,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       if (v != null) {
                         setState(() {
                           _selectedStrandId = v;
+                          _selectedSubstrandId = '';
                         });
                       }
                     },
@@ -792,7 +858,7 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                           ),
                         )
                         .toList(),
-                    onChanged: (v) {
+                      onChanged: (v) {
                       if (v != null) {
                         setState(() {
                           _selectedSubstrandId = v;
@@ -802,11 +868,69 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                   ),
                 ),
               ),
+              FilledButton.icon(
+                onPressed: (_pageDataLoading ||
+                        _selectedClassroomId.isEmpty ||
+                        _selectedSubjectId.isEmpty)
+                    ? null
+                    : () => _loadAssessmentBooksData(
+                          classroomId: _selectedClassroomId,
+                          subjectId: _selectedSubjectId,
+                          substrandId: _selectedSubstrandId.isEmpty
+                              ? null
+                              : _selectedSubstrandId,
+                          forceRefresh: true,
+                        ),
+                icon: Icon(
+                  (_hasLoadedMatrix &&
+                          _loadedMatrixClassId == _selectedClassroomId &&
+                          _loadedMatrixSubjectId == _selectedSubjectId)
+                      ? Icons.refresh
+                      : Icons.download_outlined,
+                  size: 16,
+                ),
+                label: Text(
+                  _pageDataLoading
+                      ? 'Loading...'
+                      : ((_hasLoadedMatrix &&
+                              _loadedMatrixClassId == _selectedClassroomId &&
+                              _loadedMatrixSubjectId == _selectedSubjectId)
+                          ? 'Refresh Scores'
+                          : 'Load Scores'),
+                ),
+              ),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        if (activeSubstrand != null) ...[
+        if (ecs.isLiveSynced &&
+            !(_hasLoadedMatrix &&
+                _loadedMatrixClassId == _selectedClassroomId &&
+                _loadedMatrixSubjectId == _selectedSubjectId))
+          ScholaEmptyState(
+            icon: Icons.cloud_download_outlined,
+            title: 'Ready to load class scores',
+            message: (_selectedClassroomId.isEmpty || _selectedSubjectId.isEmpty)
+                ? 'Choose a class and subject above to load scores.'
+                : 'Click Load Scores to get learners, topics, and scores for the selected class and subject.',
+            action: (_selectedClassroomId.isEmpty || _selectedSubjectId.isEmpty)
+                ? null
+                : FilledButton.icon(
+                    onPressed: _pageDataLoading
+                        ? null
+                        : () => _loadAssessmentBooksData(
+                              classroomId: _selectedClassroomId,
+                              subjectId: _selectedSubjectId,
+                              substrandId: _selectedSubstrandId.isEmpty
+                                  ? null
+                                  : _selectedSubstrandId,
+                              forceRefresh: true,
+                            ),
+                    icon: const Icon(Icons.download_outlined, size: 16),
+                    label: const Text('Load Scores'),
+                  ),
+          )
+        else if (activeSubstrand != null) ...[
           ScholaCard(
             padding: const EdgeInsets.all(16),
             child: Column(

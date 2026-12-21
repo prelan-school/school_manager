@@ -24,29 +24,50 @@ class SchemesPage extends ConsumerStatefulWidget {
 class _SchemesPageState extends ConsumerState<SchemesPage> {
   String _selectedGradeLevel = 'ALL';
   String _selectedSubjectId = 'ALL';
-  bool _initialLoading = true;
+  bool _initialLoading = false;
   bool _pageDataLoading = false;
+  bool _hasLoadedSelection = false;
+  String? _loadedGradeLevel;
+  String? _loadedSubjectId;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadSchemesData();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final ecs = ref.read(schoolEcsProvider);
+      if (ecs.isLiveSynced) {
+        try {
+          await ref.read(schoolEcsProvider.notifier).ensureCatalogLoaded();
+        } catch (_) {}
+      } else if (mounted) {
+        setState(() {
+          _hasLoadedSelection = true;
+          _loadedGradeLevel = _selectedGradeLevel;
+          _loadedSubjectId = _selectedSubjectId;
+        });
+      }
     });
   }
 
   Future<void> _loadSchemesData({bool forceRefresh = false}) async {
-    if (!_initialLoading && mounted) {
+    if (mounted) {
       setState(() => _pageDataLoading = true);
     }
     try {
       final notifier = ref.read(schoolEcsProvider.notifier);
-      await Future.wait([
-        notifier.ensureCatalogLoaded(forceRefresh: forceRefresh),
-        notifier.ensureSchemesLoaded(forceRefresh: forceRefresh),
-        notifier.ensureLessonPlansLoaded(forceRefresh: forceRefresh),
-        notifier.ensureAssessmentsLoaded(forceRefresh: forceRefresh),
-      ]);
+      await notifier.ensureCatalogLoaded(forceRefresh: forceRefresh);
+      await notifier.ensureSchemesLoaded(
+        gradeLevel: _selectedGradeLevel == 'ALL' ? null : _selectedGradeLevel,
+        subjectId: _selectedSubjectId == 'ALL' ? null : _selectedSubjectId,
+        forceRefresh: forceRefresh,
+      );
+      if (mounted) {
+        setState(() {
+          _hasLoadedSelection = true;
+          _loadedGradeLevel = _selectedGradeLevel;
+          _loadedSubjectId = _selectedSubjectId;
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -424,9 +445,16 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               : 'Organize strands and substrands by grade so every stream shares the same scheme; lesson plans and assessment books inherit directly from these schemes.',
           actions: [
             OutlinedButton.icon(
-              onPressed: () => _loadSchemesData(forceRefresh: true),
-              icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('Refresh'),
+              onPressed: _pageDataLoading
+                  ? null
+                  : () => _loadSchemesData(forceRefresh: true),
+              icon: Icon(
+                _hasLoadedSelection ? Icons.refresh : Icons.download_outlined,
+                size: 16,
+              ),
+              label: Text(
+                _hasLoadedSelection ? 'Refresh' : 'Load Schemes',
+              ),
             ),
             if (canEdit) ...[
               OutlinedButton.icon(
@@ -498,7 +526,13 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
               ScholaSegmentedSwitch<String>(
                 selected: effectiveGradeFilter,
                 onChanged: (v) {
-                  setState(() => _selectedGradeLevel = v);
+                  setState(() {
+                    _selectedGradeLevel = v;
+                    _hasLoadedSelection =
+                        !ecs.isLiveSynced ||
+                        (_loadedGradeLevel == v &&
+                            _loadedSubjectId == _selectedSubjectId);
+                  });
                 },
                 options: [
                   ScholaSegmentOption(
@@ -555,10 +589,36 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                       if (v != null) {
                         setState(() {
                           _selectedSubjectId = v;
+                          _hasLoadedSelection =
+                              !ecs.isLiveSynced ||
+                              (_loadedGradeLevel == _selectedGradeLevel &&
+                                  _loadedSubjectId == v);
                         });
                       }
                     },
                   ),
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: _pageDataLoading
+                    ? null
+                    : () => _loadSchemesData(forceRefresh: true),
+                icon: Icon(
+                  (_hasLoadedSelection &&
+                          _loadedGradeLevel == _selectedGradeLevel &&
+                          _loadedSubjectId == _selectedSubjectId)
+                      ? Icons.refresh
+                      : Icons.download_outlined,
+                  size: 16,
+                ),
+                label: Text(
+                  _pageDataLoading
+                      ? 'Loading...'
+                      : ((_hasLoadedSelection &&
+                              _loadedGradeLevel == _selectedGradeLevel &&
+                              _loadedSubjectId == _selectedSubjectId)
+                          ? 'Refresh Schemes'
+                          : 'Load Schemes'),
                 ),
               ),
             ],
@@ -574,7 +634,24 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (role == PortalRole.teacher &&
+              if (ecs.isLiveSynced &&
+                  !(_hasLoadedSelection &&
+                      _loadedGradeLevel == _selectedGradeLevel &&
+                      _loadedSubjectId == _selectedSubjectId))
+                ScholaEmptyState(
+                  icon: Icons.cloud_download_outlined,
+                  title: 'Ready to load schemes of work',
+                  message:
+                      'Pick a grade and subject above, then click Load Schemes.',
+                  action: FilledButton.icon(
+                    onPressed: _pageDataLoading
+                        ? null
+                        : () => _loadSchemesData(forceRefresh: true),
+                    icon: const Icon(Icons.download_outlined, size: 16),
+                    label: const Text('Load Schemes'),
+                  ),
+                )
+              else if (role == PortalRole.teacher &&
             (!scope.hasTeacherProfile || scope.assignedSubjects.isEmpty))
           const ScholaEmptyState(
             icon: Icons.menu_book_outlined,
