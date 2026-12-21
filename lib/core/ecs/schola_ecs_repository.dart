@@ -2108,6 +2108,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           final rec = ExitedLearnerRecord.fromMap(
             exitedDoc.id,
             exitedDoc.data()!,
+            defaultExitType: 'graduated',
             defaultYear: state.activeAcademicYear,
           );
           if (rec.isTransferred) {
