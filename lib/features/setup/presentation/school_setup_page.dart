@@ -208,7 +208,15 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               ScholaSectionHeader(
           title: 'School Setup',
           subtitle:
-              'Set up subjects, classrooms, teachers, learners, home areas, and school years.',
+              '${ecsState.displaySchoolName} — Set up subjects, classrooms, teachers, learners, home areas, and school years.',
+          actions: [
+            OutlinedButton.icon(
+              onPressed: () =>
+                  _showEditSchoolNameDialog(context, ecsState, notifier),
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: const Text('Edit School Name'),
+            ),
+          ],
         ),
         const SizedBox(height: 16),
         ScholaCard(
@@ -2027,6 +2035,100 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
         ],
       ),
     );
+  }
+
+  Future<void> _showEditSchoolNameDialog(
+    BuildContext context,
+    SchoolEcsState ecsState,
+    SchoolEcsNotifier notifier,
+  ) async {
+    final nameCtrl = TextEditingController(text: ecsState.displaySchoolName);
+    var saving = false;
+    String? error;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: const Text('Edit School Name'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Shown in portal headers, sidebars, and printed reports, rosters, registers, and timetables.',
+                  style: TextStyle(fontSize: 12, color: ctx.schola.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameCtrl,
+                  enabled: !saving,
+                  autofocus: true,
+                  maxLength: 120,
+                  decoration: const InputDecoration(
+                    labelText: 'School Name *',
+                    hintText: 'e.g. Greenfield Primary School',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    error!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: ctx.schola.danger,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setModalState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      final err = await notifier.updateSchoolName(nameCtrl.text);
+                      if (err != null) {
+                        if (ctx.mounted) {
+                          setModalState(() {
+                            saving = false;
+                            error = err;
+                          });
+                        }
+                        return;
+                      }
+                      if (dialogCtx.mounted) {
+                        Navigator.of(dialogCtx).pop();
+                      }
+                      if (context.mounted) {
+                        showActionSnackBar(
+                          context,
+                          kind: ActionFeedbackKind.success,
+                          message:
+                              'Saved school name "${nameCtrl.text.trim()}".',
+                        );
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save Name'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
   }
 
 }

@@ -344,13 +344,18 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         ),
                       ),
                       SizedBox(width: 8),
-                      Text(
-                        'Schola',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.2,
-                          color: p.textPrimary,
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 160),
+                        child: Text(
+                          ecsState.displaySchoolName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.2,
+                            color: p.textPrimary,
+                          ),
                         ),
                       ),
                     ],
@@ -454,7 +459,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(Icons.search, size: 16, color: p.textMuted),
-                        if (isSm) ...[
+                        if (isSm && showPersistentSidebar) ...[
                           const SizedBox(width: 8),
                           Text(
                             'Quick Jump',
@@ -1089,90 +1094,129 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 ? MainAxisAlignment.center
                 : MainAxisAlignment.start,
             children: [
-              InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () {
-                  if (inDrawer) Navigator.pop(context);
-                  PortalNavigator.go(context, '/');
-                },
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: isDark ? Colors.white : const Color(0xFF09090B),
-                        borderRadius: BorderRadius.circular(11),
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                (isDark
-                                        ? Colors.white
-                                        : const Color(0xFF09090B))
-                                    .withValues(alpha: 0.15),
-                            blurRadius: 10,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: Icon(
-                        Icons.school_outlined,
-                        color: isDark ? const Color(0xFF09090B) : Colors.white,
-                        size: 20,
-                      ),
+              if (collapsed)
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () {
+                    if (inDrawer) Navigator.pop(context);
+                    PortalNavigator.go(context, '/');
+                  },
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: isDark ? Colors.white : const Color(0xFF09090B),
+                      borderRadius: BorderRadius.circular(11),
+                      boxShadow: [
+                        BoxShadow(
+                          color:
+                              (isDark
+                                      ? Colors.white
+                                      : const Color(0xFF09090B))
+                                  .withValues(alpha: 0.15),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
                     ),
-                    if (!collapsed) ...[
-                      const SizedBox(width: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            'Schola',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.4,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 1),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? const Color(0xFF1E1E22)
-                                  : const Color(0xFFF1F3F5),
-                              borderRadius: BorderRadius.circular(5),
-                              border: Border.all(
-                                color: isDark
-                                    ? const Color(0xFF2E2E34)
-                                    : const Color(0xFFE5E7EB),
+                    child: Icon(
+                      Icons.school_outlined,
+                      color: isDark ? const Color(0xFF09090B) : Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                )
+              else
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      if (inDrawer) Navigator.pop(context);
+                      PortalNavigator.go(context, '/');
+                    },
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF09090B),
+                            borderRadius: BorderRadius.circular(11),
+                            boxShadow: [
+                              BoxShadow(
+                                color:
+                                    (isDark
+                                            ? Colors.white
+                                            : const Color(0xFF09090B))
+                                        .withValues(alpha: 0.15),
+                                blurRadius: 10,
+                                offset: const Offset(0, 3),
                               ),
-                            ),
-                            child: Text(
-                              _roleTitle(role).toUpperCase(),
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.5,
-                                color: isDark
-                                    ? const Color(0xFFFAFAFA)
-                                    : const Color(0xFF0F172A),
-                              ),
-                            ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ],
-                  ],
+                          child: Icon(
+                            Icons.school_outlined,
+                            color: isDark
+                                ? const Color(0xFF09090B)
+                                : Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                ref.watch(schoolEcsProvider).displaySchoolName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 16.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? const Color(0xFF1E1E22)
+                                      : const Color(0xFFF1F3F5),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: isDark
+                                        ? const Color(0xFF2E2E34)
+                                        : const Color(0xFFE5E7EB),
+                                  ),
+                                ),
+                                child: Text(
+                                  _roleTitle(role).toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.5,
+                                    color: isDark
+                                        ? const Color(0xFFFAFAFA)
+                                        : const Color(0xFF0F172A),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-              if (!collapsed) const Spacer(),
               if (inDrawer)
                 IconButton(
                   tooltip: 'Close Menu',

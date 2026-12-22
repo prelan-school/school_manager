@@ -53,6 +53,7 @@ class SchoolEcsState {
     this.loadingScopes = const {},
     this.lastSyncByScope = const {},
     this.cachedActiveLearnersCount,
+    this.schoolName = 'Schola School',
   });
 
   final List<SubjectEntity> subjects;
@@ -94,6 +95,11 @@ class SchoolEcsState {
   final Set<String> loadingScopes;
   final Map<String, DateTime> lastSyncByScope;
   final int? cachedActiveLearnersCount;
+  final String schoolName;
+
+  /// School display name used across portal headers and printed documents.
+  String get displaySchoolName =>
+      schoolName.trim().isNotEmpty ? schoolName.trim() : 'Schola School';
 
   /// Currently school-enrolled learners across all years (independent of activeAcademicYear).
   List<LearnerEntity> get activeLearners =>
@@ -558,6 +564,7 @@ class SchoolEcsState {
     Set<String>? loadingScopes,
     Map<String, DateTime>? lastSyncByScope,
     int? cachedActiveLearnersCount,
+    String? schoolName,
   }) {
     return SchoolEcsState(
       subjects: subjects ?? this.subjects,
@@ -600,6 +607,7 @@ class SchoolEcsState {
       lastSyncByScope: lastSyncByScope ?? this.lastSyncByScope,
       cachedActiveLearnersCount:
           cachedActiveLearnersCount ?? this.cachedActiveLearnersCount,
+      schoolName: schoolName ?? this.schoolName,
     );
   }
 }

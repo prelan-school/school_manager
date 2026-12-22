@@ -19,6 +19,7 @@ class ReferenceCacheSnapshot {
     required this.schoolEvents,
     this.strands = const [],
     this.cachedActiveLearnersCount,
+    this.schoolName = 'Schola School',
     this.cachedAtIso,
   });
 
@@ -32,6 +33,7 @@ class ReferenceCacheSnapshot {
   final List<SchoolEventEntity> schoolEvents;
   final List<SchemeStrandEntity> strands;
   final int? cachedActiveLearnersCount;
+  final String schoolName;
   final String? cachedAtIso;
 
   List<SchemeSubstrandEntity> get substrands => [
@@ -105,6 +107,9 @@ class ReferenceCatalogCacheStore {
         schoolEvents: rawEvents,
         strands: strands,
         cachedActiveLearnersCount: cachedLearnersCount,
+        schoolName: (map['schoolName'] as String?)?.trim().isNotEmpty == true
+            ? (map['schoolName'] as String).trim()
+            : 'Schola School',
         cachedAtIso: map['cachedAtIso'] as String?,
       );
     } catch (_) {
@@ -120,7 +125,7 @@ class ReferenceCatalogCacheStore {
           };
 
       final resolvedLearnersCount = overrideLearnersCount ??
-          (state.isScopeLoaded('learners:ALL') || state.learners.isNotEmpty
+          (state.isScopeLoaded('learners:ALL')
               ? state.activeLearners.length
               : state.cachedActiveLearnersCount);
 
@@ -165,6 +170,7 @@ class ReferenceCatalogCacheStore {
         ],
         if (resolvedLearnersCount != null)
           'cachedActiveLearnersCount': resolvedLearnersCount,
+        'schoolName': state.displaySchoolName,
         'cachedAtIso': DateTime.now().toIso8601String().substring(0, 19),
       };
       writeLocal(_storageKey, jsonEncode(payload));

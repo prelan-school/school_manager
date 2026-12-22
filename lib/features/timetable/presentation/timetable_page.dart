@@ -351,12 +351,23 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                       background: p.primarySoftBg,
                       borderColor: p.primarySoftBorder,
                     ),
-                    ScholaBadge(
-                      label: '${slots.length} Periods',
-                      foreground: p.success,
-                      background: p.successSoftBg,
-                      borderColor: p.successBorder,
-                    ),
+                    if (effectiveViewMode == _TimetableViewMode.classView)
+                      ScholaBadge(
+                        label:
+                            '${slots.length} ${slots.length == 1 ? 'Period' : 'Periods'}',
+                        foreground: p.success,
+                        background: p.successSoftBg,
+                        borderColor: p.successBorder,
+                      )
+                    else if (effectiveViewMode ==
+                        _TimetableViewMode.allClassesMatrix)
+                      ScholaBadge(
+                        label:
+                            '${ecs.activeYearTimetableSlots.length} Total ${ecs.activeYearTimetableSlots.length == 1 ? 'Slot' : 'Slots'}',
+                        foreground: p.success,
+                        background: p.successSoftBg,
+                        borderColor: p.successBorder,
+                      ),
                   ],
                 ),
               ],
@@ -447,7 +458,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
               final daySlots = slots
                   .where((s) => s.day.toLowerCase() == day.code.toLowerCase())
                   .toList()
-                ..sort((a, b) => a.period.compareTo(b.period));
+                ..sort(TimetableSlotEntity.compareByTimeThenPeriod);
 
               return ScholaCard(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -566,7 +577,9 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                         MainAxisAlignment.spaceBetween,
                                     children: [
                                       Text(
-                                        'P${slot.period} · ${slot.timeRange}',
+                                        slot.isTeachingBlock
+                                            ? 'P${slot.period} · ${slot.timeRange}'
+                                            : slot.timeRange,
                                         style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w600,

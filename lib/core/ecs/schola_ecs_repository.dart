@@ -88,6 +88,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           cachedActiveLearnersCount: isParent
               ? null
               : cached.cachedActiveLearnersCount,
+          schoolName: cached.schoolName,
         );
       }
     }
@@ -133,6 +134,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             resolved.strands.length != prev.strands.length ||
             resolved.substrands.length != prev.substrands.length ||
             resolved.activeAcademicYear != prev.activeAcademicYear ||
+            resolved.schoolName != prev.schoolName ||
             resolved.cachedActiveLearnersCount !=
                 prev.cachedActiveLearnersCount)) {
       _refCache.saveFromState(resolved);
@@ -1836,6 +1838,17 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           ),
         ]);
         final snaps = await coreFuture;
+        String? fetchedSchoolName;
+        try {
+          final profileDoc =
+              await db.collection('school_settings').doc('profile').get();
+          final rawName = (profileDoc.data()?['schoolName'] as String?)?.trim();
+          if (rawName != null && rawName.isNotEmpty) {
+            fetchedSchoolName = rawName;
+          }
+        } catch (_) {
+          // Keep current/cached schoolName if school_settings/profile is absent.
+        }
         if (!mounted) return;
 
         final subjects = snaps[0].docs
@@ -1924,6 +1937,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
               : methods,
           curriculumTags: mergeCurriculumTagsWithDefaults(storedTags),
           rubricDescriptors: mergeRubricDescriptorsWithDefaults(storedRubrics),
+          schoolName: fetchedSchoolName ?? state.schoolName,
         );
         _refCache.saveFromState(state);
         if (deniedOptional.isNotEmpty) {
@@ -1937,6 +1951,40 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         }
       },
     );
+  }
+
+  /// Updates the school display name in `school_settings/profile` and caches it locally.
+  Future<String?> updateSchoolName(String rawName) async {
+    if (_currentUser?.role != PortalRole.admin) {
+      return 'Only administrators can update the school name.';
+    }
+    final clean = rawName.trim();
+    if (clean.isEmpty) {
+      return 'Enter a school name before saving.';
+    }
+    if (clean.length > 120) {
+      return 'School name must be 120 characters or fewer.';
+    }
+    state = state.copyWith(schoolName: clean);
+    _refCache.saveFromState(state);
+    await _writeFirestore(
+      (db) => db.collection('school_settings').doc('profile').set(
+        {
+          'schoolName': clean,
+          'updatedAt': _nowIso(),
+          'updatedBy': _actorName,
+        },
+        SetOptions(merge: true),
+      ),
+    );
+    await _recordAudit(
+      action: 'updated',
+      entityType: 'school_settings',
+      entityId: 'profile',
+      targetLabel: 'School Name',
+      detail: 'Updated school display name to "$clean"',
+    );
+    return null;
   }
 
   Future<void> ensureEventsForYearLoaded({
