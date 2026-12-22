@@ -6,9 +6,7 @@ import '../../../app/app_theme.dart';
 import '../../../app/router.dart';
 import '../../../core/i18n/i18n.dart';
 import '../../../core/widgets/blocking_lottie_overlay.dart';
-import '../../../core/widgets/deferred_route_view.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
-import '../../../core/widgets/user_guide_dialog.dart' deferred as user_guide_dialog;
 import '../data/firebase_auth_repository.dart';
 import '../domain/auth_user.dart';
 
@@ -256,7 +254,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         ref.read(activeFirestoreProvider),
       ).reloadCurrentUser();
       if (!mounted) return;
-      if (refreshed != null && (refreshed.emailVerified || refreshed.isDemoMode)) {
+      if (refreshed != null &&
+          (refreshed.emailVerified || refreshed.isDemoMode)) {
         ref.read(firebaseAuthSyncWarningProvider.notifier).state = null;
         ref.invalidate(currentUserProvider);
         PortalNavigator.go(context, '/');
@@ -302,11 +301,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     ref.watch(langProvider); // rebuild when the language changes
     final p = context.schola;
     final authWarning = ref.watch(firebaseAuthSyncWarningProvider);
-    final isDark = ref.watch(themeModeProvider) == ThemeMode.dark;
+    // final isDark = ref.watch(themeModeProvider) == ThemeMode.dark;
     final userAsync = ref.watch(currentUserProvider);
     final activeUser = userAsync.value;
 
-    if (activeUser != null && (activeUser.emailVerified || activeUser.isDemoMode)) {
+    if (activeUser != null &&
+        (activeUser.emailVerified || activeUser.isDemoMode)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           PortalNavigator.go(context, '/');
@@ -322,9 +322,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
 
     final unverifiedSignedInUser =
-        (activeUser != null && !activeUser.emailVerified && !activeUser.isDemoMode)
-            ? activeUser
-            : null;
+        (activeUser != null &&
+            !activeUser.emailVerified &&
+            !activeUser.isDemoMode)
+        ? activeUser
+        : null;
 
     final width = MediaQuery.sizeOf(context).width;
     final isTwoCol = width >= 900;
@@ -343,129 +345,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Tooltip(
-                          message: 'Open User Guide (Web & PDF)',
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () => runDeferredAction(
-                              context,
-                              moduleKey: 'user_guide_dialog',
-                              loadLibrary: user_guide_dialog.loadLibrary,
-                              loadingMessage: 'Opening User Guide...',
-                              action: (ctx) => user_guide_dialog
-                                  .showScholaUserGuideDialog(ctx),
-                            ),
-                            child: Container(
-                              height: 36,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                              ),
-                              decoration: BoxDecoration(
-                                color: p.surface,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: p.inputBorder),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.menu_book_outlined,
-                                    size: 16,
-                                    color: p.primary,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'User Guide',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        Tooltip(
-                          message: tr('Switch language'),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () =>
-                                ref.read(langProvider.notifier).toggle(),
-                            child: Container(
-                              height: 36,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                              ),
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: p.surface,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: p.inputBorder),
-                              ),
-                              child: Text(
-                                ref.read(langProvider) == Lang.en
-                                    ? 'Kiswahili'
-                                    : 'English',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.textSecondary,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Tooltip(
-                          message: isDark
-                              ? 'Switch to Light Mode'
-                              : 'Switch to Dark Mode',
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () {
-                              ref.read(themeModeProvider.notifier).state =
-                                  isDark ? ThemeMode.light : ThemeMode.dark;
-                            },
-                            child: Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: p.surface,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: p.inputBorder),
-                              ),
-                              child: Icon(
-                                isDark
-                                    ? Icons.light_mode_outlined
-                                    : Icons.dark_mode_outlined,
-                                size: 17,
-                                color: isDark
-                                    ? const Color(0xFFF59E0B)
-                                    : p.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                   const SizedBox(height: 12),
                   if (isTwoCol)
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          flex: 5,
-                          child: _buildLeftColumn(context),
-                        ),
+                        Expanded(flex: 5, child: _buildLeftColumn(context)),
                         const SizedBox(width: 32),
                         Expanded(
                           flex: 7,
@@ -540,89 +425,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         ),
         const SizedBox(height: 8),
         Text(
-          'Sign in with your school-registered email and password (or Google) to access daily classes, schemes of work, assessments, and family updates.',
-          style: TextStyle(
-            fontSize: 13.5,
-            height: 1.5,
-            color: p.textSecondary,
-          ),
+          'Sign in with your school-registered email and password (or Google)',
+          style: TextStyle(fontSize: 13.5, height: 1.5, color: p.textSecondary),
         ),
         const SizedBox(height: 20),
-
-        ScholaCard(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'SCHOOL ACCESS OVERVIEW',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.7,
-                  color: p.textMuted,
-                ),
-              ),
-              const SizedBox(height: 12),
-              _roleDesc(
-                context,
-                title: 'Administrator',
-                desc:
-                    'Registers staff and parent emails, manages calendar events, class teachers, class-scoped schemes, coverage matrix, and archive recovery.',
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Divider(height: 1, color: p.divider),
-              ),
-              _roleDesc(
-                context,
-                title: 'Teacher',
-                desc:
-                    'Class schemes and substrands, class calendar events, lesson delivery tracking, class register, homework diary, and learner assessments.',
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Divider(height: 1, color: p.divider),
-              ),
-              _roleDesc(
-                context,
-                title: 'Parent / Guardian',
-                desc:
-                    'Access to linked children across classes: event dates, homework diary sign-off, mastery progress charts, timetable, and attendance log.',
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _roleDesc(
-    BuildContext context, {
-    required String title,
-    required String desc,
-  }) {
-    final p = context.schola;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w700,
-            color: p.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          desc,
-          style: TextStyle(
-            fontSize: 12,
-            height: 1.4,
-            color: p.textSecondary,
-          ),
-        ),
       ],
     );
   }
@@ -671,10 +477,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     const SizedBox(height: 2),
                     Text(
                       'Signed in as ${user.email}',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: p.textMuted,
-                      ),
+                      style: TextStyle(fontSize: 12.5, color: p.textMuted),
                     ),
                   ],
                 ),
@@ -775,9 +578,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 onPressed: _loading ? null : _checkVerificationAndContinue,
                 icon: const Icon(Icons.verified_outlined, size: 16),
                 label: Text(
-                  _loading
-                      ? tr('Checking...')
-                      : tr("I've Verified — Continue"),
+                  _loading ? tr('Checking...') : tr("I've Verified — Continue"),
                 ),
               ),
             ],
@@ -881,12 +682,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   const SizedBox(height: 2),
                   Text(
                     _isResetMode
-                        ? tr('Request a Firebase password reset link for your registered email.')
-                        : tr('For registered administrators, teachers, and parents.'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: p.textMuted,
-                    ),
+                        ? tr(
+                            'Request a Firebase password reset link for your registered email.',
+                          )
+                        : tr(
+                            'For registered administrators, teachers, and parents.',
+                          ),
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
                   ),
                 ],
               ),
@@ -933,8 +735,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           TextField(
             controller: _emailCtrl,
             keyboardType: TextInputType.emailAddress,
-            textInputAction:
-                _isResetMode ? TextInputAction.done : TextInputAction.next,
+            textInputAction: _isResetMode
+                ? TextInputAction.done
+                : TextInputAction.next,
             onSubmitted: (_) {
               if (_isResetMode && !_loading) {
                 _submitForm();
@@ -962,8 +765,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 hintText: tr('Enter password'),
                 prefixIcon: const Icon(Icons.lock_outline, size: 18),
                 suffixIcon: IconButton(
-                  tooltip:
-                      _obscurePassword ? tr('Show password') : tr('Hide password'),
+                  tooltip: _obscurePassword
+                      ? tr('Show password')
+                      : tr('Hide password'),
                   icon: Icon(
                     _obscurePassword
                         ? Icons.visibility_outlined

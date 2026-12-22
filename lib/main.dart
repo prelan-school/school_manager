@@ -141,10 +141,12 @@ Future<void> main() async {
         AdminAiService.setAppCheckActivated(true);
         // Trigger initial token fetch so localhost debug token UUID logs in DevTools immediately.
         unawaited(
-          FirebaseAppCheck.instance.getToken(false).then<String?>(
-            (v) => v,
-            onError: (Object error, StackTrace stackTrace) => null,
-          ),
+          FirebaseAppCheck.instance
+              .getToken(false)
+              .then<String?>(
+                (v) => v,
+                onError: (Object error, StackTrace stackTrace) => null,
+              ),
         );
       } catch (_) {
         // Keep app startup resilient if App Check cannot activate in restricted browsers.
