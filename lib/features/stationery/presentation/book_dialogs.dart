@@ -563,49 +563,88 @@ class _AssignBookToLearnerDialogState
                 )
               else
                 Container(
-                  constraints: const BoxConstraints(maxHeight: 150),
+                  constraints: const BoxConstraints(maxHeight: 160),
                   decoration: BoxDecoration(
                     color: p.surfaceSubtle,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: p.border),
                   ),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: matchedTitles.length,
-                    separatorBuilder: (_, __) =>
-                        Divider(height: 1, color: p.border),
-                    itemBuilder: (_, idx) {
-                      final t = matchedTitles[idx];
-                      final isSelected = _selectedTitle?.id == t.id;
-                      return ListTile(
-                        dense: true,
-                        selected: isSelected,
-                        selectedTileColor: p.primarySoftBg,
-                        title: Text(
-                          t.title,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: isSelected
-                                ? FontWeight.w700
-                                : FontWeight.w600,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                        subtitle: Text(
-                          '${t.gradeLevel} · ${t.learningArea}',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: p.textSecondary,
-                          ),
-                        ),
-                        trailing: isSelected
-                            ? Icon(Icons.check_circle, size: 18, color: p.primary)
-                            : null,
-                        onTap: _saving
-                            ? null
-                            : () => setState(() => _selectedTitle = t),
-                      );
-                    },
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(9),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var idx = 0; idx < matchedTitles.length; idx++) ...[
+                            if (idx > 0) Divider(height: 1, color: p.border),
+                            Builder(
+                              builder: (_) {
+                                final t = matchedTitles[idx];
+                                final isSelected = _selectedTitle?.id == t.id;
+                                return Material(
+                                  color: isSelected
+                                      ? p.primarySoftBg
+                                      : Colors.transparent,
+                                  child: InkWell(
+                                    onTap: _saving
+                                        ? null
+                                        : () => setState(
+                                            () => _selectedTitle = t,
+                                          ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 9,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  t.title,
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight: isSelected
+                                                        ? FontWeight.w700
+                                                        : FontWeight.w600,
+                                                    color: p.textPrimary,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  '${t.gradeLevel} · ${t.learningArea}',
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    color: p.textSecondary,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          if (isSelected) ...[
+                                            const SizedBox(width: 8),
+                                            Icon(
+                                              Icons.check_circle,
+                                              size: 18,
+                                              color: p.primary,
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               const SizedBox(height: 14),
