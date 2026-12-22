@@ -32,6 +32,8 @@ import '../features/school_diary/presentation/school_diary_page.dart'
     deferred as school_diary_page;
 import '../features/setup/presentation/school_setup_page.dart'
     deferred as school_setup_page;
+import '../features/stationery/presentation/stationery_page.dart'
+    deferred as stationery_page;
 import '../features/timetable/presentation/timetable_page.dart'
     deferred as timetable_page;
 import 'portal_shell.dart';
@@ -230,6 +232,14 @@ class PortalRouterDelegate extends RouterDelegate<String>
         loadingLabel: 'Loading CBE Assessment Book...',
         loadLibrary: assessment_books_page.loadLibrary,
         builder: (_) => assessment_books_page.AssessmentBooksPage(),
+      );
+    }
+    if (path == '/stationery') {
+      return DeferredRouteView(
+        moduleKey: 'stationery',
+        loadingLabel: 'Loading Stationery...',
+        loadLibrary: stationery_page.loadLibrary,
+        builder: (_) => stationery_page.StationeryPage(),
       );
     }
     if (path == '/lessons') {

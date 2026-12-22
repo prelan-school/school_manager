@@ -98,6 +98,15 @@ const kPortalNavItems = [
     group: PortalNavGroup.learners,
     roles: [PortalRole.admin, PortalRole.teacher],
   ),
+  PortalNavItem(
+    path: '/stationery',
+    label: 'Stationery',
+    subtitle: 'Books issued, returned, and lost',
+    parentLabel: 'Stationery & Books',
+    icon: Icons.menu_book_outlined,
+    group: PortalNavGroup.learners,
+    roles: [PortalRole.admin, PortalRole.teacher, PortalRole.parent],
+  ),
   // ── CURRICULUM & LESSONS ───────────────────────────────
   PortalNavItem(
     path: '/schemes',
