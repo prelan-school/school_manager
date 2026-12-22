@@ -123,8 +123,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
 
     final width = MediaQuery.sizeOf(context).width;
     final showPersistentSidebar = width >= 1024;
-    final isMobile = width < 768;
-    final isSm = width >= 640;
+    final isMobile = width < 920;
+    final isSm = width >= 800;
 
     final pendingStarterPasswordUser =
         (firebaseReady && user != null && user.inviteStatus == 'pending')
@@ -524,20 +524,22 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           moduleKey: 'home_dashboard_dialogs',
                           loadLibrary: home_dialogs.loadLibrary,
                           loadingMessage: 'Opening absence logger...',
-                          action: (ctx) => home_dialogs.showQuickLogAbsenceDialog(
-                            ctx,
-                            ref,
-                            liveEcs,
-                            liveScope,
-                            role,
-                            user,
-                          ),
+                          action: (ctx) =>
+                              home_dialogs.showQuickLogAbsenceDialog(
+                                ctx,
+                                ref,
+                                liveEcs,
+                                liveScope,
+                                role,
+                                user,
+                              ),
                         );
                         break;
                       case 'enroll_learner':
                         ref
-                            .read(schoolSetupRequestedTabProvider.notifier)
-                            .state = 4;
+                                .read(schoolSetupRequestedTabProvider.notifier)
+                                .state =
+                            4;
                         PortalNavigator.go(context, '/setup');
                         break;
                     }
@@ -663,29 +665,26 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         role == PortalRole.teacher) ...[
                       PopupMenuDivider(),
                       PopupMenuItem<PortalMenuItem>(
-                        value: PortalMenuItem(
-                          'Data Templates',
-                          () {
-                            final liveEcs = ref.read(schoolEcsProvider);
-                            final liveScope = TeacherScope.resolve(
-                              liveEcs,
-                              role: role,
-                              user: user,
-                            );
-                            runDeferredAction(
-                              context,
-                              moduleKey: 'data_entry_templates',
-                              loadLibrary: data_entry_templates.loadLibrary,
-                              loadingMessage: 'Opening data templates...',
-                              action: (ctx) => data_entry_templates
-                                  .showDataEntryTemplatesDialog(
-                                context: ctx,
-                                ecs: liveEcs,
-                                teacherScope: liveScope,
-                              ),
-                            );
-                          },
-                        ),
+                        value: PortalMenuItem('Data Templates', () {
+                          final liveEcs = ref.read(schoolEcsProvider);
+                          final liveScope = TeacherScope.resolve(
+                            liveEcs,
+                            role: role,
+                            user: user,
+                          );
+                          runDeferredAction(
+                            context,
+                            moduleKey: 'data_entry_templates',
+                            loadLibrary: data_entry_templates.loadLibrary,
+                            loadingMessage: 'Opening data templates...',
+                            action: (ctx) => data_entry_templates
+                                .showDataEntryTemplatesDialog(
+                                  context: ctx,
+                                  ecs: liveEcs,
+                                  teacherScope: liveScope,
+                                ),
+                          );
+                        }),
                         child: Row(
                           mainAxisSize: MainAxisSize.max,
                           spacing: 8,
@@ -1110,9 +1109,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       boxShadow: [
                         BoxShadow(
                           color:
-                              (isDark
-                                      ? Colors.white
-                                      : const Color(0xFF09090B))
+                              (isDark ? Colors.white : const Color(0xFF09090B))
                                   .withValues(alpha: 0.15),
                           blurRadius: 10,
                           offset: const Offset(0, 3),
@@ -1689,11 +1686,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         moduleKey: 'portal_shell_dialogs',
                         loadLibrary: shell_dialogs.loadLibrary,
                         loadingMessage: 'Opening password setup...',
-                        action: (ctx) =>
-                            shell_dialogs.showPortalChangePasswordDialog(
-                              ctx,
-                              ref,
-                            ),
+                        action: (ctx) => shell_dialogs
+                            .showPortalChangePasswordDialog(ctx, ref),
                       ),
                       child: Text(
                         'Set Own Password',
@@ -1958,5 +1952,4 @@ class _PortalShellState extends ConsumerState<PortalShell> {
       ),
     );
   }
-
 }
