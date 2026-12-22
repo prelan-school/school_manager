@@ -402,7 +402,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             Icon(Icons.school_outlined, color: p.primary, size: 26),
             const SizedBox(width: 8),
             Text(
-              'Schola',
+              'School Portal',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w700,

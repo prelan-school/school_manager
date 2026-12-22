@@ -172,7 +172,7 @@ class ScholaEcsApp extends ConsumerWidget {
     final routerDelegate = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
     return MaterialApp.router(
-      title: 'Schola — School Platform',
+      title: 'School Portal',
       debugShowCheckedModeBanner: false,
       theme: ScholaTheme.light(),
       darkTheme: ScholaTheme.dark(),

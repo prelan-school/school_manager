@@ -217,7 +217,7 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Schola User Guide',
+                            'User Guide',
                             style: TextStyle(
                               fontSize: 16.5,
                               fontWeight: FontWeight.w800,
@@ -245,7 +245,7 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
                         onPressed: () {
                           final html = buildScholaUserGuideHtml();
                           downloadTextFile(
-                            'schola-user-guide.html',
+                            'school-user-guide.html',
                             html,
                             mime: 'text/html;charset=utf-8',
                           );
@@ -253,7 +253,7 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
                             context,
                             kind: ActionFeedbackKind.info,
                             message:
-                                'Downloaded schola-user-guide.html with linked Table of Contents.',
+                                'Downloaded school-user-guide.html with linked Table of Contents.',
                           );
                         },
                         icon: const Icon(Icons.download_outlined, size: 15),
@@ -603,7 +603,7 @@ class _ScholaUserGuideDialogState extends State<_ScholaUserGuideDialog> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Step-by-Step Guide to the Updated Schola Workspace',
+                    'Step-by-Step Guide to Your School Workspace',
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w800,

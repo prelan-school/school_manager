@@ -53,7 +53,7 @@ class SchoolEcsState {
     this.loadingScopes = const {},
     this.lastSyncByScope = const {},
     this.cachedActiveLearnersCount,
-    this.schoolName = 'Schola School',
+    this.schoolName = 'School Portal',
   });
 
   final List<SubjectEntity> subjects;
@@ -99,7 +99,7 @@ class SchoolEcsState {
 
   /// School display name used across portal headers and printed documents.
   String get displaySchoolName =>
-      schoolName.trim().isNotEmpty ? schoolName.trim() : 'Schola School';
+      schoolName.trim().isNotEmpty ? schoolName.trim() : 'School Portal';
 
   /// Currently school-enrolled learners across all years (independent of activeAcademicYear).
   List<LearnerEntity> get activeLearners =>

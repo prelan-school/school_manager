@@ -83,9 +83,9 @@ const List<GuideSection> scholaUserGuideSections = [
         summary:
             'Your school administrator creates your account email before your first visit. Use email/password or Google to sign in.',
         steps: [
-          'Open the Schola portal in your browser and enter your registered school email and password, or click Continue with Google.',
+          'Open the school portal in your browser and enter your registered school email and password, or click Continue with Google.',
           'For first-time email sign-ins, open the verification email sent to your inbox, then click "I\'ve Verified — Continue" to open your dashboard.',
-          'After verification, Schola keeps your session active so future visits open straight to your home workspace.',
+          'After verification, the portal keeps your session active so future visits open straight to your home workspace.',
           'If you forget your password before signing in, click "Forgot / reset password?" on the sign-in screen. Once signed in, change it anytime from Settings > Update Password.',
         ],
       ),
@@ -197,7 +197,7 @@ const List<GuideSection> scholaUserGuideSections = [
     audience: 'All Users',
     pathHint: 'Learners · Diary · Assessments · Schemes · Lessons · Families · Setup',
     summary:
-        'Schola does not dump your entire school database onto the screen when you open a page. Pick the exact class, date, subject, or year you want, then click Load.',
+        'The portal does not dump your entire school database onto the screen when you open a page. Pick the exact class, date, subject, or year you want, then click Load.',
     subsections: [
       GuideSubsection(
         id: 'sec-03-why',
@@ -213,7 +213,7 @@ const List<GuideSection> scholaUserGuideSections = [
       ),
     ],
     table: GuideTableData(
-      caption: 'On-Demand Loading Map Across Schola',
+      caption: 'On-Demand Loading Map Across the Portal',
       headers: ['Page', 'Pick First', 'Button to Click'],
       rows: [
         [
@@ -256,7 +256,7 @@ const List<GuideSection> scholaUserGuideSections = [
     callout: GuideCallout(
       title: 'Empty Count Before Loading Is Normal',
       body:
-          'Before you click Load on a scoped screen, Schola shows a "Ready to load" prompt and hides misleading (0) counts on cohort tabs until records are fetched.',
+          'Before you click Load on a scoped screen, the portal shows a "Ready to load" prompt and hides misleading (0) counts on cohort tabs until records are fetched.',
       tone: GuideCalloutTone.note,
     ),
   ),
@@ -332,7 +332,7 @@ const List<GuideSection> scholaUserGuideSections = [
         summary:
             'Keep real school routines accurate without triggering false clash warnings.',
         bullets: [
-          'Teaching Lessons: Assign a subject/learning area, teacher, time range, and room. Schola checks for teacher and room collisions automatically.',
+          'Teaching Lessons: Assign a subject/learning area, teacher, time range, and room. The portal checks for teacher and room collisions automatically.',
           'Shared Non-Teaching Blocks: Add Assembly, Tea Break, Lunch, or Games across selected classes. Non-teaching blocks skip teacher and room clash warnings.',
           'Cover / Substitute Teachers: When a teacher is away, assign a substitute teacher on the slot so the matrix clearly marks coverage.',
         ],
@@ -543,7 +543,7 @@ const List<GuideSection> scholaUserGuideSections = [
         id: 'sec-11-access',
         title: 'Staff & Guardian Access and Custom Fields',
         summary:
-            'Manage who can enter Schola and tailor profiles to match your school records.',
+            'Manage who can enter the portal and tailor profiles to match your school records.',
         steps: [
           'Open Staff & Guardian Access to add administrator, teacher, or parent email accounts and link parents to their enrolled children.',
           'Open Custom Fields & Layout to add extra fields (such as medical notes, house/team, or transport card ID) to Learner, Teacher, or Classroom profiles.',
@@ -627,7 +627,7 @@ const List<GuideSection> scholaUserGuideSections = [
         ],
         [
           'Why is a page showing "Ready to load" instead of records right away?',
-          'Schola loads large collections on demand. Choose the class stream, date, grade/subject, or exit year you want, then click Load.',
+          'The portal loads large collections on demand. Choose the class stream, date, grade/subject, or exit year you want, then click Load.',
         ],
         [
           'How do I save this guide, a timetable, or a learner report as PDF?',
@@ -639,7 +639,7 @@ const List<GuideSection> scholaUserGuideSections = [
         ],
         [
           'I clicked my verification email link, why am I still on the sign-in screen?',
-          'Click "I\'ve Verified — Continue" on the verification card so Schola refreshes your verification state and opens your dashboard.',
+          'Click "I\'ve Verified — Continue" on the verification card so the portal refreshes your verification state and opens your dashboard.',
         ],
         [
           'How do parents switch between two enrolled children?',
@@ -688,7 +688,7 @@ String buildScholaUserGuideHtml() {
   buf.writeln(
     '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
   );
-  buf.writeln('<title>Schola User Guide</title>');
+  buf.writeln('<title>School Portal User Guide</title>');
   buf.writeln('''<style>
   :root {
     --ink: #0F172A;
@@ -1240,7 +1240,7 @@ String buildScholaUserGuideHtml() {
     size: A4;
     margin: 14mm 14mm 16mm 14mm;
     @bottom-left {
-      content: "Schola User Guide";
+      content: "School Portal User Guide";
       font-size: 9px;
       color: #64748B;
     }
@@ -1284,7 +1284,7 @@ String buildScholaUserGuideHtml() {
   buf.writeln('<a class="brand" href="#top">');
   buf.writeln('<span class="brand-mark">S</span>');
   buf.writeln(
-    '<span><div class="brand-title">Schola User Guide</div><div class="brand-sub">${_esc(scholaUserGuideEdition)}</div></span>',
+    '<span><div class="brand-title">User Guide</div><div class="brand-sub">${_esc(scholaUserGuideEdition)}</div></span>',
   );
   buf.writeln('</a>');
   buf.writeln('<div class="topbar-actions">');
@@ -1344,9 +1344,9 @@ String buildScholaUserGuideHtml() {
   // Cover Sheet
   buf.writeln('<section id="cover" class="sheet cover">');
   buf.writeln(
-    '<div class="eyebrow">Schola School Portal · Official Handbook</div>',
+    '<div class="eyebrow">School Portal · Official Handbook</div>',
   );
-  buf.writeln('<h1>Schola User Guide</h1>');
+  buf.writeln('<h1>User Guide</h1>');
   buf.writeln(
     '<p class="cover-lead">A step-by-step handbook aligned with the latest streamlined top bar, Settings menu, on-demand loading, and timetable tools. Jump straight to any section below or save a clickable PDF copy.</p>',
   );
@@ -1545,7 +1545,7 @@ String buildScholaUserGuideHtml() {
   }
 
   buf.writeln(
-    '<footer class="manual-footer">Schola School Portal · User Guide · Use Save / Print as PDF to export with clickable links.</footer>',
+    '<footer class="manual-footer">School Portal · User Guide · Use Save / Print as PDF to export with clickable links.</footer>',
   );
   buf.writeln('</main>');
   buf.writeln('</div>');

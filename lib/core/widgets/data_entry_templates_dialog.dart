@@ -605,7 +605,7 @@ class _DataEntryTemplatesDialogState
                               subjectId: guideSubjectId,
                             );
                             _triggerDownload(
-                              'schola-upload-guide-${ecs.activeAcademicYear}-$guideScopeSlug.html',
+                              'school-upload-guide-${ecs.activeAcademicYear}-$guideScopeSlug.html',
                               html,
                               mime: 'text/html;charset=utf-8',
                               addBom: false,
@@ -622,7 +622,7 @@ class _DataEntryTemplatesDialogState
                               subjectId: guideSubjectId,
                             );
                             _triggerDownload(
-                              'schola-reference-codes-${ecs.activeAcademicYear}-$guideScopeSlug.csv',
+                              'school-reference-codes-${ecs.activeAcademicYear}-$guideScopeSlug.csv',
                               refCsv,
                             );
                           },
@@ -637,7 +637,7 @@ class _DataEntryTemplatesDialogState
                               subjectId: guideSubjectId,
                             );
                             _triggerDownload(
-                              'schola-reference-codes-${ecs.activeAcademicYear}-$guideScopeSlug.tsv',
+                              'school-reference-codes-${ecs.activeAcademicYear}-$guideScopeSlug.tsv',
                               convertCsvToTsv(refCsv),
                               mime: 'text/tab-separated-values;charset=utf-8',
                             );

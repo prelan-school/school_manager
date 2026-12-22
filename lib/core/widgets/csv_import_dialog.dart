@@ -142,7 +142,7 @@ Future<void> showCsvImportDialog({
                               ? null
                               : () {
                                   final file =
-                                      'schola-upload-guide-${referenceState.activeAcademicYear}.html';
+                                      'school-upload-guide-${referenceState.activeAcademicYear}.html';
                                   downloadTextFile(
                                     file,
                                     buildUploadSupportGuideHtml(
@@ -166,7 +166,7 @@ Future<void> showCsvImportDialog({
                               ? null
                               : () {
                                   final file =
-                                      'schola-reference-codes-${referenceState.activeAcademicYear}.csv';
+                                      'school-reference-codes-${referenceState.activeAcademicYear}.csv';
                                   downloadTextFile(
                                     file,
                                     withUtf8Bom(
@@ -449,7 +449,7 @@ Future<void> showSpreadsheetImportDialog({
                               ? null
                               : () {
                                   final file =
-                                      'schola-upload-guide-${referenceState.activeAcademicYear}.html';
+                                      'school-upload-guide-${referenceState.activeAcademicYear}.html';
                                   downloadTextFile(
                                     file,
                                     buildUploadSupportGuideHtml(
@@ -473,7 +473,7 @@ Future<void> showSpreadsheetImportDialog({
                               ? null
                               : () {
                                   final file =
-                                      'schola-reference-codes-${referenceState.activeAcademicYear}.csv';
+                                      'school-reference-codes-${referenceState.activeAcademicYear}.csv';
                                   downloadTextFile(
                                     file,
                                     withUtf8Bom(

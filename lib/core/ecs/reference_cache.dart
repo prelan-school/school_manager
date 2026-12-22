@@ -19,7 +19,7 @@ class ReferenceCacheSnapshot {
     required this.schoolEvents,
     this.strands = const [],
     this.cachedActiveLearnersCount,
-    this.schoolName = 'Schola School',
+    this.schoolName = 'School Portal',
     this.cachedAtIso,
   });
 
@@ -109,7 +109,7 @@ class ReferenceCatalogCacheStore {
         cachedActiveLearnersCount: cachedLearnersCount,
         schoolName: (map['schoolName'] as String?)?.trim().isNotEmpty == true
             ? (map['schoolName'] as String).trim()
-            : 'Schola School',
+            : 'School Portal',
         cachedAtIso: map['cachedAtIso'] as String?,
       );
     } catch (_) {
