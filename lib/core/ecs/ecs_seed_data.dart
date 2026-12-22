@@ -101,10 +101,9 @@ class SchoolEcsState {
 
   /// Returns live enrolled count once learners are loaded, or the pre-aggregated
   /// cached summary counter while the full learner directory is deferred.
-  int get displayActiveLearnersCount =>
-      (isScopeLoaded('learners:ALL') || learners.isNotEmpty)
-          ? activeLearners.length
-          : (cachedActiveLearnersCount ?? 0);
+  int get displayActiveLearnersCount => isScopeLoaded('learners:ALL')
+      ? activeLearners.length
+      : (cachedActiveLearnersCount ?? activeLearners.length);
 
   List<ExitedLearnerRecord> graduatedLearnersForYear(String? year) {
     final clean = year?.trim();

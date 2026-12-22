@@ -2076,6 +2076,75 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
   }
 
+  static const List<String> _excludedLearnerStatuses = [
+    'Transferred',
+    'transferred',
+    'Graduated',
+    'graduated',
+    'Alumni',
+    'alumni',
+    'Withdrawn',
+    'withdrawn',
+    'Archived',
+    'archived',
+    'Inactive',
+    'inactive',
+  ];
+
+  int? _adjustedActiveLearnersCount(int delta) {
+    final current = state.cachedActiveLearnersCount;
+    if (current == null || state.isScopeLoaded('learners:ALL')) {
+      return current;
+    }
+    final next = current + delta;
+    return next < 0 ? 0 : next;
+  }
+
+  /// Fetches the school-wide count of enrolled learners excluding transferred,
+  /// graduated, and other terminal statuses using lightweight Firestore
+  /// aggregate count queries (without downloading learner documents).
+  Future<void> refreshActiveLearnersCount({bool forceRefresh = false}) {
+    if (_currentUser?.role == PortalRole.parent ||
+        !useFirestore ||
+        _db == null) {
+      return Future.value();
+    }
+    if (state.isScopeLoaded('learners:ALL')) {
+      final liveCount = state.activeLearners.length;
+      if (state.cachedActiveLearnersCount != liveCount) {
+        state = state.copyWith(cachedActiveLearnersCount: liveCount);
+        _refCache.saveFromState(state, overrideLearnersCount: liveCount);
+      }
+      return Future.value();
+    }
+    return _loadScope(
+      scope: 'learners:ACTIVE_COUNT',
+      forceRefresh: forceRefresh,
+      loader: (db) async {
+        final totalSnap = await db.collection('learners').count().get();
+        final totalCount = totalSnap.count ?? 0;
+        var excludedCount = 0;
+        try {
+          final excludedSnap = await db
+              .collection('learners')
+              .where('enrollmentStatus', whereIn: _excludedLearnerStatuses)
+              .count()
+              .get();
+          excludedCount = excludedSnap.count ?? 0;
+        } catch (_) {
+          // If the filtered count fails on an offline/legacy setup, fall back
+          // to total active collection docs (exited learners live in exited_learners).
+          excludedCount = 0;
+        }
+        if (!mounted) return;
+        final activeCount =
+            totalCount > excludedCount ? totalCount - excludedCount : 0;
+        state = state.copyWith(cachedActiveLearnersCount: activeCount);
+        _refCache.saveFromState(state, overrideLearnersCount: activeCount);
+      },
+    );
+  }
+
   /// Fetches a single learner record by [learnerId] from `learners/{id}`,
   /// falling back to `exited_learners/{id}` if not active. Avoids bulk-loading
   /// the entire learner directory when opening one profile.
@@ -2906,10 +2975,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       loader: (_) async {
         await Future.wait([
           ensureCatalogLoaded(forceRefresh: forceRefresh),
-          if (forceRefresh ||
-              (state.cachedActiveLearnersCount == null &&
-                  state.learners.isEmpty))
-            ensureLearnersLoaded(forceRefresh: forceRefresh),
+          refreshActiveLearnersCount(forceRefresh: forceRefresh),
           ensureEventsForYearLoaded(
             academicYear: targetYear,
             forceRefresh: forceRefresh,
@@ -6338,11 +6404,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       );
     }
 
+    final profileDelta = activeExisting == null
+        ? 0
+        : ((activeExisting.isExited ? 0 : -1) +
+            (updatedFields.isExited ? 0 : 1));
     state = state.copyWith(
       learners: state.learners.map((l) {
         if (l.id != learnerId) return l;
         return updatedFields;
       }).toList(),
+      cachedActiveLearnersCount: profileDelta == 0
+          ? state.cachedActiveLearnersCount
+          : _adjustedActiveLearnersCount(profileDelta),
     );
     final payload = <String, dynamic>{
       'name': name.trim(),
@@ -6656,7 +6729,15 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             .map((l) => l.id == effectiveLearner.id ? effectiveLearner : l)
             .toList()
         : [effectiveLearner, ...state.learners];
-    state = state.copyWith(learners: next);
+    final upsertDelta = existing == null
+        ? (effectiveLearner.isExited ? 0 : 1)
+        : ((existing.isExited ? 0 : -1) + (effectiveLearner.isExited ? 0 : 1));
+    state = state.copyWith(
+      learners: next,
+      cachedActiveLearnersCount: upsertDelta == 0
+          ? state.cachedActiveLearnersCount
+          : _adjustedActiveLearnersCount(upsertDelta),
+    );
     await _recordAudit(
       action: exists ? 'updated' : 'created',
       entityType: 'learner',
@@ -6692,6 +6773,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final existingIds = state.learners.map((l) => l.id).toSet();
     final created = learners.where((l) => !existingIds.contains(l.id)).toList();
     state = state.copyWith(learners: [...created, ...updatedExisting]);
+    if (!state.isScopeLoaded('learners:ALL')) {
+      unawaited(refreshActiveLearnersCount(forceRefresh: true));
+    }
     await _recordAudit(
       action: 'imported',
       entityType: 'learner',
@@ -6732,6 +6816,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         archived,
         ...state.archivedLearners.where((a) => a.id != learnerId),
       ],
+      cachedActiveLearnersCount: target.isExited
+          ? state.cachedActiveLearnersCount
+          : _adjustedActiveLearnersCount(-1),
     );
     await _writeFirestore((db) {
       final batch = db.batch();
@@ -6777,6 +6864,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         record.entity,
         ...state.learners.where((l) => l.id != learnerId),
       ],
+      cachedActiveLearnersCount: record.entity.isExited
+          ? state.cachedActiveLearnersCount
+          : _adjustedActiveLearnersCount(1),
     );
     await _writeFirestore((db) {
       final batch = db.batch();
@@ -6848,6 +6938,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       transferredLearners: state.transferredLearners
           .where((t) => t.id != learnerId)
           .toList(),
+      cachedActiveLearnersCount: (active != null && !active.isExited)
+          ? _adjustedActiveLearnersCount(-1)
+          : state.cachedActiveLearnersCount,
     );
 
     await _writeFirestore((db) {
@@ -6925,6 +7018,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       graduatedLearners: state.graduatedLearners
           .where((g) => g.id != learnerId)
           .toList(),
+      cachedActiveLearnersCount: (active != null && !active.isExited)
+          ? _adjustedActiveLearnersCount(-1)
+          : state.cachedActiveLearnersCount,
     );
 
     await _writeFirestore((db) {
@@ -6999,6 +7095,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           .where((t) => t.id != learnerId)
           .toList(),
       learners: [restored, ...state.learners.where((l) => l.id != learnerId)],
+      cachedActiveLearnersCount: _adjustedActiveLearnersCount(1),
     );
 
     await _writeFirestore((db) {

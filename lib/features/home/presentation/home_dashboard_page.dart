@@ -461,7 +461,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
         // Empty workspace setup prompt
         if (isAdmin &&
             ecsState.isLiveSynced &&
-            ecsState.activeLearners.isEmpty &&
+            ecsState.displayActiveLearnersCount == 0 &&
             ecsState.classrooms.isEmpty &&
             ecsState.subjects.isEmpty) ...[
           const SizedBox(height: 14),
