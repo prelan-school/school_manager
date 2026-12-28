@@ -2373,15 +2373,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         ? classroomId
         : null;
     final scope = cleanClass == null
-        ? 'lessons:ALL'
+        ? 'lessons:$targetYear:ALL'
         : _scopeKey('lessons', cleanClass, targetYear);
     return _loadScope(
       scope: scope,
-      allScope: 'lessons:ALL',
+      allScope: 'lessons:$targetYear:ALL',
       forceRefresh: forceRefresh,
       loader: (db) async {
         final snap = cleanClass == null
-            ? await db.collection('lesson_plans').get()
+            ? await db
+                  .collection('lesson_plans')
+                  .where('academicYear', isEqualTo: targetYear)
+                  .get()
             : await db
                   .collection('lesson_plans')
                   .where('classroomId', isEqualTo: cleanClass)
@@ -2390,16 +2393,19 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         final fetched = snap.docs
             .map((d) => LessonPlanEntity.fromMap(d.id, d.data()))
             .toList();
-        final nextPlans = cleanClass == null
-            ? fetched
-            : _mergeById(
-                state.lessonPlans
-                    .where((lp) => lp.classroomId != cleanClass)
-                    .toList(),
-                fetched,
-                (lp) => lp.id,
-                prependFresh: true,
-              );
+        final remaining = cleanClass == null
+            ? state.lessonPlans
+                  .where((lp) => lp.effectiveAcademicYear != targetYear)
+                  .toList()
+            : state.lessonPlans
+                  .where((lp) => lp.classroomId != cleanClass)
+                  .toList();
+        final nextPlans = _mergeById(
+          remaining,
+          fetched,
+          (lp) => lp.id,
+          prependFresh: true,
+        );
         nextPlans.sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
         state = state.copyWith(lessonPlans: nextPlans);
       },
@@ -2440,7 +2446,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           : '${_scopeKey('assessments', cleanClass, targetYear)}:sub:$cleanSubstrand';
       return _loadScope(
         scope: scope,
-        allScope: 'assessments:ALL',
+        allScope: 'assessments:$targetYear:ALL',
         forceRefresh: forceRefresh,
         loader: (db) async {
           Set<String>? classLearnerIdSet;
@@ -2488,7 +2494,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           : 'assessments:learners';
       return _loadScope(
         scope: scope,
-        allScope: 'assessments:ALL',
+        allScope: 'assessments:$targetYear:ALL',
         forceRefresh: forceRefresh,
         loader: (db) async {
           final chunks = _chunksOf10(explicitIds);
@@ -2528,22 +2534,32 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
 
     final scope = cleanClass == null
-        ? 'assessments:ALL'
+        ? 'assessments:$targetYear:ALL'
         : _scopeKey('assessments', cleanClass, targetYear);
     return _loadScope(
       scope: scope,
-      allScope: 'assessments:ALL',
+      allScope: 'assessments:$targetYear:ALL',
       forceRefresh: forceRefresh,
       loader: (db) async {
         if (cleanClass == null) {
-          final snap = await db.collection('assessment_entries').get();
+          final snap = await db
+              .collection('assessment_entries')
+              .where('academicYear', isEqualTo: targetYear)
+              .get();
           if (!mounted) return;
-          final all =
-              snap.docs
-                  .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
-                  .toList()
-                ..sort((a, b) => b.date.compareTo(a.date));
-          state = state.copyWith(assessments: all);
+          final fetched = snap.docs
+              .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
+              .toList();
+          final remaining = state.assessments
+              .where((a) => a.effectiveAcademicYear != targetYear)
+              .toList();
+          final nextAssessments = _mergeById(
+            remaining,
+            fetched,
+            (a) => a.id,
+            prependFresh: true,
+          )..sort((a, b) => b.date.compareTo(a.date));
+          state = state.copyWith(assessments: nextAssessments);
           return;
         }
 
@@ -2756,8 +2772,14 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           state = state.copyWith(attendanceRecords: merged);
           return;
         }
+        Query<Map<String, dynamic>> rcQuery = db
+            .collection('roll_calls')
+            .where('classroomId', isEqualTo: cleanClass);
+        if (cutoff != null) {
+          rcQuery = rcQuery.where('date', isGreaterThanOrEqualTo: cutoff);
+        }
         final results = await Future.wait([
-          db.collection('roll_calls').where('classroomId', isEqualTo: cleanClass).get(),
+          rcQuery.get(),
           db
               .collection('attendance_records')
               .where('classroomId', isEqualTo: cleanClass)

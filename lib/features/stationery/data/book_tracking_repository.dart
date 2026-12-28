@@ -185,15 +185,19 @@ class BookTrackingNotifier extends StateNotifier<BookTrackingState> {
     );
   }
 
-  Future<void> loadAssignmentsByStatus(BookAssignmentStatus? status) async {
+  Future<void> loadAssignmentsByStatus(
+    BookAssignmentStatus? status, {
+    int limit = 250,
+  }) async {
     final scopeKey = status == null ? 'all' : 'status:${status.key}';
     await _loadAssignments(
       scopeKey: scopeKey,
       fetcher: (db) async {
         final col = db.collection('book_assignments');
-        final snap = status == null
-            ? await col.get()
-            : await col.where('status', isEqualTo: status.key).get();
+        final query = status == null
+            ? col.limit(limit)
+            : col.where('status', isEqualTo: status.key).limit(limit);
+        final snap = await query.get();
         return snap.docs
             .map((d) => BookAssignmentEntity.fromMap(d.id, d.data()))
             .toList();

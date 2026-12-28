@@ -552,6 +552,7 @@ export const getParentAttendance = onRequest(
       const snap = await db
         .collection("roll_calls")
         .where("classroomId", "in", chunk)
+        .where("date", ">=", sinceDate)
         .get();
       for (const doc of snap.docs) {
         rollCalls.push({ id: doc.id, ...doc.data() });
