@@ -554,6 +554,11 @@ service cloud.firestore {
       allow delete: if isValidId(entryId) && isAdmin();
     }
 
+    match /diary_whatsapp_logs/{entryId} {
+      allow get, list: if isStaff();
+      allow write: if false;
+    }
+
     match /assessment_entries/{entryId} {
       allow get, list: if isStaff() || isParentOf(resource.data.learnerId);
       allow create, update: if isValidId(entryId) && isStaff() && isValidAssessmentPayload(incoming());

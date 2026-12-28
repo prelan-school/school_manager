@@ -9,8 +9,10 @@ import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../auth/data/firebase_auth_repository.dart';
+import '../data/diary_whatsapp_service.dart';
 import '../domain/cbe_curriculum_reference.dart';
 import '../domain/diary_entry.dart';
+import '../domain/diary_whatsapp_log.dart';
 import 'diary_dialogs.dart';
 
 class SchoolDiaryPage extends ConsumerStatefulWidget {
@@ -29,6 +31,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
   bool _initialLoading = false;
   bool _pageDataLoading = false;
   bool _hasLoadedSelectedLogs = false;
+  bool _showWhatsAppGuide = false;
   String? _loadedClassroomId;
   String? _loadedDate;
 
@@ -107,6 +110,9 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
           date: date.trim(),
           forceRefresh: forceRefresh,
         ),
+        ref
+            .read(diaryWhatsAppControllerProvider.notifier)
+            .loadLogsForClassroom(classroomId),
       ]);
       if (mounted) {
         setState(() {
@@ -125,12 +131,25 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
     }
   }
 
+  void _refreshWhatsAppLogsSoon(String classroomId) {
+    if (classroomId.trim().isEmpty) return;
+    Future<void>.delayed(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      final ecs = ref.read(schoolEcsProvider);
+      if (!ecs.isLiveSynced) return;
+      ref
+          .read(diaryWhatsAppControllerProvider.notifier)
+          .loadLogsForClassroom(classroomId);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.schola;
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role ?? PortalRole.admin;
     final ecs = ref.watch(schoolEcsProvider);
+    final waState = ref.watch(diaryWhatsAppControllerProvider);
     final scope = TeacherScope.resolve(ecs, role: role, user: user);
     final visibleClassrooms = scope.visibleClassrooms(ecs);
     final isParent = role == PortalRole.parent;
@@ -239,24 +258,30 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
               OutlinedButton.icon(
                 onPressed: isBusy || !canTeacherLog || teacherId.isEmpty
                     ? null
-                    : () => showBroadcastDiaryDialog(
+                    : () async {
+                        await showBroadcastDiaryDialog(
                           context: context,
                           ref: ref,
                           role: role,
                           teacherId: teacherId,
-                        ),
+                        );
+                        _refreshWhatsAppLogsSoon(effectiveClassroomId);
+                      },
                 icon: const Icon(Icons.campaign_outlined, size: 16),
                 label: const Text('Send to Class'),
               ),
               FilledButton.icon(
                 onPressed: isBusy || !canTeacherLog || teacherId.isEmpty
                     ? null
-                    : () => showDiaryEntryDialog(
+                    : () async {
+                        await showDiaryEntryDialog(
                           context: context,
                           ref: ref,
                           role: role,
                           teacherId: teacherId,
-                        ),
+                        );
+                        _refreshWhatsAppLogsSoon(effectiveClassroomId);
+                      },
                 icon: const Icon(Icons.edit_note, size: 16),
                 label: const Text('Add Diary Note'),
               ),
@@ -264,6 +289,10 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
           ],
         ),
         const SizedBox(height: 16),
+        if (role == PortalRole.admin) ...[
+          _buildWhatsAppTemplateGuideBanner(p),
+          const SizedBox(height: 12),
+        ],
         ScholaCard(
           padding: const EdgeInsets.all(14),
           child: Wrap(
@@ -670,6 +699,16 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                     values: entry.customFields,
                     role: role,
                   ),
+                  if (!isParent) ...[
+                    const SizedBox(height: 10),
+                    _buildWhatsAppStatusRow(
+                      context: context,
+                      entry: entry,
+                      log: waState.logsByEntryId[entry.id],
+                      isRetrying: waState.retryingEntryIds.contains(entry.id),
+                      isLiveSynced: ecs.isLiveSynced,
+                    ),
+                  ],
                 ],
               ),
             );
@@ -692,6 +731,254 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
         return 'Loading signed diary notes...';
       default:
         return 'Loading all diary notes...';
+    }
+  }
+
+  Widget _buildWhatsAppTemplateGuideBanner(ScholaPalette p) {
+    return ScholaCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () =>
+                setState(() => _showWhatsAppGuide = !_showWhatsAppGuide),
+            child: Row(
+              children: [
+                Icon(Icons.chat_outlined, size: 16, color: p.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'WhatsApp auto-send uses Meta template "school_diary_update" (en_US)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                ),
+                Text(
+                  _showWhatsAppGuide ? 'Hide setup' : 'Template details',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: p.primary,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  _showWhatsAppGuide
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  size: 18,
+                  color: p.primary,
+                ),
+              ],
+            ),
+          ),
+          if (_showWhatsAppGuide) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Approve a Utility template named school_diary_update (en_US) in Meta WhatsApp Manager with 6 body variables:\n'
+              '{{1}} School Name  |  {{2}} Learner (Class)  |  {{3}} Date\n'
+              '{{4}} Learning Area  |  {{5}} Homework Summary  |  {{6}} Teacher Note & Tags\n'
+              'API credentials are stored server-side in Firebase Functions Secrets (never in this app).',
+              style: TextStyle(
+                fontSize: 12,
+                color: p.textSecondary,
+                height: 1.45,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWhatsAppStatusRow({
+    required BuildContext context,
+    required DiaryEntryEntity entry,
+    required DiaryWhatsAppLog? log,
+    required bool isRetrying,
+    required bool isLiveSynced,
+  }) {
+    final p = context.schola;
+    final status = log?.status;
+
+    final Color fg;
+    final Color bg;
+    final Color border;
+    final IconData icon;
+    final String label;
+
+    switch (status) {
+      case DiaryWhatsAppStatus.sent:
+        fg = p.success;
+        bg = p.successSoftBg;
+        border = p.successBorder;
+        icon = Icons.check_circle_outline;
+        label = 'WhatsApp Sent';
+        break;
+      case DiaryWhatsAppStatus.failed:
+        fg = p.danger;
+        bg = p.dangerSoftBg;
+        border = p.dangerBorder;
+        icon = Icons.error_outline;
+        label = 'WhatsApp Failed';
+        break;
+      case DiaryWhatsAppStatus.skipped:
+        fg = p.warning;
+        bg = p.warningSoftBg;
+        border = p.warningBorder;
+        icon = Icons.phone_disabled_outlined;
+        label = 'No Phone / Skipped';
+        break;
+      case DiaryWhatsAppStatus.pending:
+        fg = p.primary;
+        bg = p.primarySoftBg;
+        border = p.primarySoftBorder;
+        icon = Icons.schedule;
+        label = 'WhatsApp Pending';
+        break;
+      case null:
+        fg = p.textMuted;
+        bg = p.surfaceSubtle;
+        border = p.border;
+        icon = Icons.chat_bubble_outline;
+        label = isLiveSynced ? 'WhatsApp Queued' : 'WhatsApp (Live Only)';
+        break;
+    }
+
+    final showRetry =
+        isLiveSynced && (log == null || log.canRetry);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: p.surfaceSubtle,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: p.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Tooltip(
+                message: log?.maskedPhone != null
+                    ? 'Recipient: ${log!.maskedPhone}'
+                    : (log?.errorMessage ?? label),
+                child: ScholaBadge(
+                  label: label,
+                  icon: icon,
+                  foreground: fg,
+                  background: bg,
+                  borderColor: border,
+                ),
+              ),
+              if (log?.maskedPhone != null)
+                Text(
+                  log!.maskedPhone!,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: p.textMuted,
+                  ),
+                ),
+              if (showRetry)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    minimumSize: const Size(0, 28),
+                  ),
+                  onPressed: isRetrying
+                      ? null
+                      : () => _handleRetryWhatsApp(
+                            context,
+                            entry: entry,
+                            isLiveSynced: isLiveSynced,
+                          ),
+                  icon: Icon(
+                    isRetrying ? Icons.hourglass_top : Icons.replay,
+                    size: 14,
+                  ),
+                  label: Text(
+                    isRetrying ? 'Retrying...' : 'Retry WhatsApp',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+            ],
+          ),
+          if (log?.errorMessage != null &&
+              (status == DiaryWhatsAppStatus.failed ||
+                  status == DiaryWhatsAppStatus.skipped)) ...[
+            const SizedBox(height: 6),
+            Text(
+              log!.errorMessage!,
+              style: TextStyle(
+                fontSize: 11,
+                color: status == DiaryWhatsAppStatus.failed
+                    ? p.danger
+                    : p.warning,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleRetryWhatsApp(
+    BuildContext context, {
+    required DiaryEntryEntity entry,
+    required bool isLiveSynced,
+  }) async {
+    try {
+      final result = await ref
+          .read(diaryWhatsAppControllerProvider.notifier)
+          .retryDiaryEntry(
+            entryId: entry.id,
+            learnerId: entry.learnerId,
+            classroomId: entry.classroomId,
+            isLiveSynced: isLiveSynced,
+          );
+      if (!context.mounted) return;
+      if (result.status == DiaryWhatsAppStatus.sent) {
+        showActionSnackBar(
+          context,
+          kind: ActionFeedbackKind.success,
+          message:
+              'WhatsApp message sent${result.maskedPhone != null ? ' to ${result.maskedPhone}' : ''}.',
+        );
+      } else if (result.status == DiaryWhatsAppStatus.skipped) {
+        showActionSnackBar(
+          context,
+          kind: ActionFeedbackKind.warning,
+          message: result.errorMessage ??
+              'Skipped: missing or invalid guardian phone number.',
+        );
+      } else {
+        showActionSnackBar(
+          context,
+          kind: ActionFeedbackKind.error,
+          message: result.errorMessage ?? 'WhatsApp delivery failed.',
+        );
+      }
+    } catch (e) {
+      if (!context.mounted) return;
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.error,
+        message: 'Could not retry WhatsApp: $e',
+      );
     }
   }
 
