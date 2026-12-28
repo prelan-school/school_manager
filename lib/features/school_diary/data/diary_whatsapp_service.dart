@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:http/http.dart' as http;
@@ -42,24 +43,57 @@ class DiaryWhatsAppController extends StateNotifier<DiaryWhatsAppState> {
 
   static const String _functionsRegion = 'us-central1';
 
-  Future<void> loadLogsForClassroom(String classroomId) async {
-    final cleanId = classroomId.trim();
-    if (cleanId.isEmpty) return;
+  /// Fetches WhatsApp status logs only for the specified loaded diary entry IDs
+  /// so refreshing a single date never downloads historical classroom logs.
+  Future<void> loadLogsForEntries({
+    required String classroomId,
+    required Iterable<String> entryIds,
+  }) async {
+    final cleanClassId = classroomId.trim();
+    final uniqueIds = entryIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    if (cleanClassId.isEmpty) return;
     if (!_ref.read(firebaseReadyProvider)) return;
+
+    if (uniqueIds.isEmpty) {
+      final nextLogs = Map<String, DiaryWhatsAppLog>.from(state.logsByEntryId)
+        ..removeWhere((_, log) => log.classroomId == cleanClassId);
+      if (!mounted) return;
+      state = state.copyWith(
+        logsByEntryId: nextLogs,
+        loading: false,
+        clearError: true,
+      );
+      return;
+    }
 
     state = state.copyWith(loading: true, clearError: true);
     try {
       final db = _ref.read(activeFirestoreProvider);
-      final snap = await db
-          .collection('diary_whatsapp_logs')
-          .where('classroomId', isEqualTo: cleanId)
-          .get();
+      final chunks = <List<String>>[];
+      for (var i = 0; i < uniqueIds.length; i += 10) {
+        final end = (i + 10) < uniqueIds.length ? (i + 10) : uniqueIds.length;
+        chunks.add(uniqueIds.sublist(i, end));
+      }
 
-      final nextLogs = Map<String, DiaryWhatsAppLog>.from(state.logsByEntryId);
-      nextLogs.removeWhere((_, log) => log.classroomId == cleanId);
-      for (final doc in snap.docs) {
-        final log = DiaryWhatsAppLog.fromMap(doc.id, doc.data());
-        nextLogs[log.entryId] = log;
+      final snaps = await Future.wait([
+        for (final chunk in chunks)
+          db
+              .collection('diary_whatsapp_logs')
+              .where(FieldPath.documentId, whereIn: chunk)
+              .get(),
+      ]);
+
+      final nextLogs = Map<String, DiaryWhatsAppLog>.from(state.logsByEntryId)
+        ..removeWhere((_, log) => log.classroomId == cleanClassId);
+      for (final snap in snaps) {
+        for (final doc in snap.docs) {
+          final log = DiaryWhatsAppLog.fromMap(doc.id, doc.data());
+          nextLogs[log.entryId] = log;
+        }
       }
 
       if (!mounted) return;

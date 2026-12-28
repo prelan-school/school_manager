@@ -8,6 +8,10 @@ import {
   maskPhoneNumber,
   normalizeKenyaWhatsAppNumber,
 } from "./whatsapp_helpers";
+import {
+  extractParentRollCallEntries,
+  isValidIsoDate,
+} from "./roll_call_helpers";
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -435,5 +439,130 @@ export const retryDiaryWhatsApp = onRequest(
       allowRetry: true,
     });
     res.status(200).json(result);
+  },
+);
+
+/**
+ * Authenticated endpoint for verified parents to fetch attendance ONLY for
+ * their own linked learners from compact class-level `roll_calls` documents.
+ */
+export const getParentAttendance = onRequest(
+  {
+    region: "us-central1",
+  },
+  async (req, res) => {
+    const allowedOrigin = resolveAllowedOrigin(req.headers.origin);
+    if (allowedOrigin) {
+      res.set("Access-Control-Allow-Origin", allowedOrigin);
+      res.set("Vary", "Origin");
+      res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+      res.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    }
+
+    if (req.method === "OPTIONS") {
+      res.status(allowedOrigin ? 204 : 403).send("");
+      return;
+    }
+
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method not allowed." });
+      return;
+    }
+
+    const authHeader = String(req.headers.authorization ?? "");
+    if (!authHeader.startsWith("Bearer ")) {
+      res.status(401).json({ error: "Missing sign-in token." });
+      return;
+    }
+    const idToken = authHeader.slice("Bearer ".length).trim();
+    if (!idToken) {
+      res.status(401).json({ error: "Missing sign-in token." });
+      return;
+    }
+
+    let decoded: admin.auth.DecodedIdToken;
+    try {
+      decoded = await admin.auth().verifyIdToken(idToken);
+    } catch {
+      res.status(401).json({ error: "Invalid or expired sign-in token." });
+      return;
+    }
+
+    if (decoded.email_verified !== true) {
+      res.status(403).json({ error: "Verified email required to view child attendance." });
+      return;
+    }
+
+    const userSnap = await db.collection("users").doc(decoded.uid).get();
+    const userData = userSnap.exists ? userSnap.data() ?? {} : {};
+    const role = String(userData.role ?? "").trim();
+    if (role !== "parent") {
+      res.status(403).json({ error: "Only parent accounts can call this endpoint." });
+      return;
+    }
+
+    const linkedRaw = Array.isArray(userData.linkedLearnerIds)
+      ? userData.linkedLearnerIds
+      : [];
+    const allowedLearnerIds = new Set(
+      linkedRaw
+        .map((id) => String(id ?? "").trim())
+        .filter((id) => isValidFirestoreId(id)),
+    );
+    if (allowedLearnerIds.size === 0) {
+      res.status(200).json({ records: [] });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as {
+      sinceDate?: unknown;
+    };
+    const defaultSince = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    const sinceDate = isValidIsoDate(body.sinceDate)
+      ? body.sinceDate.trim()
+      : defaultSince;
+
+    const learnerIdList = Array.from(allowedLearnerIds);
+    const classroomIds = new Set<string>();
+    for (let i = 0; i < learnerIdList.length; i += 10) {
+      const chunk = learnerIdList.slice(i, i + 10);
+      const snap = await db
+        .collection("learners")
+        .where(admin.firestore.FieldPath.documentId(), "in", chunk)
+        .get();
+      for (const doc of snap.docs) {
+        const clsId = String(doc.data().classroomId ?? "").trim();
+        if (isValidFirestoreId(clsId)) {
+          classroomIds.add(clsId);
+        }
+      }
+    }
+
+    if (classroomIds.size === 0) {
+      res.status(200).json({ records: [] });
+      return;
+    }
+
+    const clsList = Array.from(classroomIds);
+    const rollCalls: Array<Record<string, unknown> & { id: string }> = [];
+    for (let i = 0; i < clsList.length; i += 10) {
+      const chunk = clsList.slice(i, i + 10);
+      const snap = await db
+        .collection("roll_calls")
+        .where("classroomId", "in", chunk)
+        .get();
+      for (const doc of snap.docs) {
+        rollCalls.push({ id: doc.id, ...doc.data() });
+      }
+    }
+
+    const records = extractParentRollCallEntries({
+      rollCalls,
+      allowedLearnerIds,
+      sinceDate,
+    });
+    res.status(200).json({ records });
   },
 );

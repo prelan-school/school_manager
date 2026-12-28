@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc",
     "build:watch": "tsc --watch",
-    "test": "node --test lib/whatsapp_helpers.test.js",
+    "test": "node --test lib/whatsapp_helpers.test.js lib/roll_call_helpers.test.js",
     "deploy": "firebase deploy --only functions"
   },
   "dependencies": {

@@ -50,8 +50,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     required this.useFirestore,
     FirebaseFirestore? firestore,
     AuthUser? currentUser,
+    Future<List<AttendanceRecordEntity>> Function()? parentRollCallFetcher,
   }) : _db = firestore,
        _currentUser = currentUser,
+       _parentRollCallFetcher = parentRollCallFetcher,
        super(
          useFirestore
              ? emptySchoolEcsState.copyWith(
@@ -107,6 +109,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   final bool useFirestore;
   final FirebaseFirestore? _db;
   final AuthUser? _currentUser;
+  final Future<List<AttendanceRecordEntity>> Function()? _parentRollCallFetcher;
   late final OfflineWriteQueueStore _offlineQueue;
   late final ReferenceCatalogCacheStore _refCache;
   bool _isFlushingQueue = false;
@@ -1580,7 +1583,11 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         .toIso8601String()
         .substring(0, 10);
     _subscriptions.add(
-      db.collection('diary_entries').snapshots().listen((snap) {
+      db
+          .collection('diary_entries')
+          .where('date', isGreaterThanOrEqualTo: recentAttCutoff)
+          .snapshots()
+          .listen((snap) {
         if (!mounted) return;
         _clearStreamError('Diary live sync');
         if (snap.docChanges.isEmpty) return;
@@ -1596,20 +1603,27 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     );
     _subscriptions.add(
       db
-          .collection('attendance_records')
+          .collection('roll_calls')
           .where('date', isGreaterThanOrEqualTo: recentAttCutoff)
           .snapshots()
           .listen((snap) {
             if (!mounted) return;
             _clearStreamError('Attendance live sync');
             if (snap.docChanges.isEmpty) return;
-            final nextAtt = _applySnapshotDocChanges(
-              state.attendanceRecords,
-              snap.docChanges,
-              (id, data) => AttendanceRecordEntity.fromMap(id, data),
-              (r) => '${r.learnerId}_${r.date}',
-              sortBy: (a, b) => b.date.compareTo(a.date),
-            );
+            var nextAtt = [...state.attendanceRecords];
+            for (final change in snap.docChanges) {
+              final data = change.doc.data();
+              if (data == null) continue;
+              final rc = ClassRollCall.fromMap(change.doc.id, data);
+              if (rc.classroomId.isEmpty || rc.date.isEmpty) continue;
+              nextAtt.removeWhere(
+                (r) => r.classroomId == rc.classroomId && r.date == rc.date,
+              );
+              if (change.type != DocumentChangeType.removed) {
+                nextAtt.addAll(rc.expandToRecords());
+              }
+            }
+            nextAtt.sort((a, b) => b.date.compareTo(a.date));
             state = state.copyWith(attendanceRecords: nextAtt);
           }, onError: (err) => _recordStreamError('Attendance live sync', err)),
     );
@@ -1682,10 +1696,17 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
                 .get(),
         ]);
 
+        final parentRollCallFuture = _parentRollCallFetcher != null
+            ? _parentRollCallFetcher().catchError(
+                (_) => const <AttendanceRecordEntity>[],
+              )
+            : Future.value(const <AttendanceRecordEntity>[]);
+
         final learnerSnaps = await learnerSnapsFuture;
         final diarySnaps = await diaryFuture;
         final assessSnaps = await assessFuture;
         final attSnaps = await attFuture;
+        final parentRollCallRecords = await parentRollCallFuture;
 
         final learners = learnerSnaps
             .expand((s) => s.docs)
@@ -1737,12 +1758,16 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
                 .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
                 .toList()
               ..sort((a, b) => b.date.compareTo(a.date));
-        final attendance =
-            attSnaps
-                .expand((s) => s.docs)
-                .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
-                .toList()
-              ..sort((a, b) => b.date.compareTo(a.date));
+        final legacyAttendance = attSnaps
+            .expand((s) => s.docs)
+            .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
+            .toList();
+        final attendance = _mergeById(
+          legacyAttendance,
+          parentRollCallRecords,
+          (r) => '${r.learnerId}_${r.date}',
+          prependFresh: true,
+        )..sort((a, b) => b.date.compareTo(a.date));
 
         if (!mounted) return;
         final now = DateTime.now();
@@ -2702,32 +2727,59 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       allScope: 'attendance:ALL',
       forceRefresh: forceRefresh,
       loader: (db) async {
-        if (cleanClass == null) {
-          final snap = await _historyQuery(db, 'attendance_records').get();
-          if (!mounted) return;
-          final records =
-              snap.docs
-                  .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
-                  .toList()
-                ..sort((a, b) => b.date.compareTo(a.date));
-          state = state.copyWith(attendanceRecords: records);
-          return;
-        }
-        final snap = await db
-            .collection('attendance_records')
-            .where('classroomId', isEqualTo: cleanClass)
-            .get();
-        if (!mounted) return;
         final cutoff = _historyDays > 0
             ? DateTime.now()
                   .subtract(const Duration(days: _historyDays))
                   .toIso8601String()
                   .substring(0, 10)
             : null;
-        final fetched = snap.docs
+        if (cleanClass == null) {
+          final results = await Future.wait([
+            _historyQuery(db, 'roll_calls').get(),
+            _historyQuery(db, 'attendance_records').get(),
+          ]);
+          if (!mounted) return;
+          final rollCallRecords = results[0]
+              .docs
+              .expand((d) => ClassRollCall.fromMap(d.id, d.data()).expandToRecords())
+              .toList();
+          final legacyRecords = results[1]
+              .docs
+              .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
+              .toList();
+          final merged = _mergeById(
+            legacyRecords,
+            rollCallRecords,
+            (r) => '${r.learnerId}_${r.date}',
+            prependFresh: true,
+          )..sort((a, b) => b.date.compareTo(a.date));
+          state = state.copyWith(attendanceRecords: merged);
+          return;
+        }
+        final results = await Future.wait([
+          db.collection('roll_calls').where('classroomId', isEqualTo: cleanClass).get(),
+          db
+              .collection('attendance_records')
+              .where('classroomId', isEqualTo: cleanClass)
+              .get(),
+        ]);
+        if (!mounted) return;
+        final rollCallRecords = results[0]
+            .docs
+            .expand((d) => ClassRollCall.fromMap(d.id, d.data()).expandToRecords())
+            .where((e) => cutoff == null || e.date.compareTo(cutoff) >= 0)
+            .toList();
+        final legacyRecords = results[1]
+            .docs
             .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
             .where((e) => cutoff == null || e.date.compareTo(cutoff) >= 0)
             .toList();
+        final fetched = _mergeById(
+          legacyRecords,
+          rollCallRecords,
+          (r) => '${r.learnerId}_${r.date}',
+          prependFresh: true,
+        );
         final remaining = state.attendanceRecords
             .where((e) => e.classroomId != cleanClass)
             .toList();
@@ -3443,24 +3495,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           queuedAt: _nowIso(),
         ),
       ],
-    );
-    final learner = state.findAnyLearnerById(enriched.learnerId);
-    final teacher = state.teachers
-        .where((t) => t.id == enriched.teacherId)
-        .firstOrNull;
-    await _recordAudit(
-      action: 'recorded',
-      entityType: 'diary_entry',
-      entityId: enriched.id,
-      targetLabel:
-          '${learner?.name ?? enriched.learnerId} · Diary ${enriched.date}',
-      detail:
-          'Logged CBE diary by ${teacher?.name ?? enriched.teacherId}: ${enriched.homeworkSummary}',
-      academicYear: targetYear,
-      gradeLevel: enriched.gradeLevel,
-      classroomId: enriched.classroomId,
-      teacherId: enriched.teacherId,
-      learnerId: enriched.learnerId,
     );
   }
 
@@ -4586,26 +4620,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         ),
       ],
     );
-    final subj = state.subjects
-        .where((s) => s.id == enriched.subjectId)
-        .firstOrNull;
-    final teacher = state.teachers
-        .where((t) => t.id == enriched.teacherId)
-        .firstOrNull;
-    await _recordAudit(
-      action: 'recorded',
-      entityType: 'assessment_entry',
-      entityId: enriched.id,
-      targetLabel:
-          '${learner?.name ?? enriched.learnerId} · ${subj?.name ?? enriched.subjectId}',
-      detail:
-          'Scored ${enriched.scorePercent}% (${enriched.mastery.label}) by ${teacher?.name ?? enriched.teacherId}',
-      academicYear: targetYear,
-      gradeLevel: enriched.gradeLevel,
-      classroomId: clsId,
-      teacherId: enriched.teacherId,
-      learnerId: enriched.learnerId,
-    );
   }
 
   Future<AssessmentEntryEntity?> quickRateAssessment({
@@ -4648,11 +4662,13 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           a.effectiveAcademicYear == resolvedYear,
     );
 
+    final existingAssessment =
+        existingIdx >= 0 ? state.assessments[existingIdx] : null;
     late final AssessmentEntryEntity updatedEntry;
     late final List<AssessmentEntryEntity> nextAssessments;
 
-    if (existingIdx >= 0) {
-      updatedEntry = state.assessments[existingIdx].copyWith(
+    if (existingAssessment != null) {
+      updatedEntry = existingAssessment.copyWith(
         teacherId: teacherId,
         date: resolvedDate,
         academicYear: resolvedYear,
@@ -4703,19 +4719,25 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       ],
     );
 
-    await _recordAudit(
-      action: existingIdx >= 0 ? 'updated' : 'recorded',
-      entityType: 'assessment_entry',
-      entityId: updatedEntry.id,
-      targetLabel: '${learner.name} · ${substrand.title}',
-      detail:
-          '${updatedEntry.mastery.label} (${updatedEntry.scorePercent}%) · ${updatedEntry.assessmentType.key}',
-      academicYear: resolvedYear,
-      gradeLevel: gradeLevel,
-      classroomId: learner.classroomId,
-      teacherId: teacherId,
-      learnerId: learner.id,
-    );
+    final scoreOrMasteryChanged =
+        existingAssessment != null &&
+        (existingAssessment.mastery != updatedEntry.mastery ||
+            existingAssessment.scorePercent != updatedEntry.scorePercent);
+    if (scoreOrMasteryChanged) {
+      await _recordAudit(
+        action: 'updated',
+        entityType: 'assessment_entry',
+        entityId: updatedEntry.id,
+        targetLabel: '${learner.name} · ${substrand.title}',
+        detail:
+            '${existingAssessment.mastery.label} (${existingAssessment.scorePercent}%) -> ${updatedEntry.mastery.label} (${updatedEntry.scorePercent}%) · ${updatedEntry.assessmentType.key}',
+        academicYear: resolvedYear,
+        gradeLevel: gradeLevel,
+        classroomId: learner.classroomId,
+        teacherId: teacherId,
+        learnerId: learner.id,
+      );
+    }
 
     return updatedEntry;
   }
@@ -5095,12 +5117,15 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       academicYear: targetYear,
       gradeLevel: record.gradeLevel ?? _gradeForClassroom(record.classroomId),
     );
-    final exists = state.attendanceRecords.any(
-      (r) =>
-          r.learnerId == enriched.learnerId &&
-          r.date == enriched.date &&
-          r.effectiveAcademicYear == targetYear,
-    );
+    final existingRecord = state.attendanceRecords
+        .where(
+          (r) =>
+              r.learnerId == enriched.learnerId &&
+              r.date == enriched.date &&
+              r.effectiveAcademicYear == targetYear,
+        )
+        .firstOrNull;
+    final exists = existingRecord != null;
     final nextList = exists
         ? state.attendanceRecords
               .map(
@@ -5114,40 +5139,66 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
               .toList()
         : [enriched, ...state.attendanceRecords];
     state = state.copyWith(attendanceRecords: nextList);
-    final attDocId = '${enriched.learnerId}_${enriched.date}';
+    final rollCallDocId = ClassRollCall.buildDocId(
+      year: targetYear,
+      classroomId: enriched.classroomId,
+      date: enriched.date,
+    );
+    final trimmedRemark = enriched.remark.trim();
+    final rollCallPatch = <String, dynamic>{
+      'year': targetYear,
+      'classroomId': enriched.classroomId,
+      'date': enriched.date,
+      'loggedById': enriched.teacherId,
+      if (enriched.gradeLevel != null) 'gradeLevel': enriched.gradeLevel,
+      'statuses': {enriched.learnerId: enriched.status.key},
+      if (trimmedRemark.isNotEmpty ||
+          (existingRecord != null && existingRecord.remark.trim().isNotEmpty))
+        'remarks': {enriched.learnerId: trimmedRemark},
+      if (enriched.customFields.isNotEmpty)
+        'customFieldsByLearner': {enriched.learnerId: enriched.customFields},
+      'updatedAt': _nowIso(),
+    };
     await _writeFirestore(
       (db) => db
-          .collection('attendance_records')
-          .doc(attDocId)
-          .set(enriched.toMap()),
+          .collection('roll_calls')
+          .doc(rollCallDocId)
+          .set(rollCallPatch, SetOptions(merge: true)),
       offlineFallbackOps: () => [
         OfflineWriteOp(
-          id: 'att_$attDocId',
-          collectionPath: 'attendance_records',
-          docId: attDocId,
-          payload: enriched.toMap(),
+          id: 'rc_${rollCallDocId}_${enriched.learnerId}',
+          collectionPath: 'roll_calls',
+          docId: rollCallDocId,
+          payload: rollCallPatch,
+          merge: true,
           label: 'Attendance ${enriched.date}',
           queuedAt: _nowIso(),
         ),
       ],
     );
-    final learner = state.findAnyLearnerById(enriched.learnerId);
-    final teacher = state.teachers
-        .where((t) => t.id == enriched.teacherId)
-        .firstOrNull;
-    await _recordAudit(
-      action: 'recorded',
-      entityType: 'attendance_record',
-      entityId: enriched.id,
-      targetLabel: '${learner?.name ?? enriched.learnerId} · ${enriched.date}',
-      detail:
-          'Marked ${enriched.status.label} by ${teacher?.name ?? enriched.teacherId}${enriched.remark.isNotEmpty ? ' (${enriched.remark})' : ''}',
-      academicYear: targetYear,
-      gradeLevel: enriched.gradeLevel,
-      classroomId: enriched.classroomId,
-      teacherId: enriched.teacherId,
-      learnerId: enriched.learnerId,
-    );
+    final changedExisting =
+        existingRecord != null &&
+        (existingRecord.status != enriched.status ||
+            existingRecord.remark != enriched.remark);
+    if (changedExisting) {
+      final learner = state.findAnyLearnerById(enriched.learnerId);
+      final teacher = state.teachers
+          .where((t) => t.id == enriched.teacherId)
+          .firstOrNull;
+      await _recordAudit(
+        action: 'updated',
+        entityType: 'attendance_record',
+        entityId: enriched.id,
+        targetLabel: '${learner?.name ?? enriched.learnerId} · ${enriched.date}',
+        detail:
+            'Changed ${existingRecord.status.label} -> ${enriched.status.label} by ${teacher?.name ?? enriched.teacherId}${enriched.remark.isNotEmpty ? ' (${enriched.remark})' : ''}',
+        academicYear: targetYear,
+        gradeLevel: enriched.gradeLevel,
+        classroomId: enriched.classroomId,
+        teacherId: enriched.teacherId,
+        learnerId: enriched.learnerId,
+      );
+    }
   }
 
   /// Marks every learner in [classroomId] present for [date] in one batch.
@@ -5198,29 +5249,29 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
 
     state = state.copyWith(attendanceRecords: records);
+    final rollCall = ClassRollCall.fromRecords(
+      year: targetYear,
+      classroomId: classroomId,
+      date: date,
+      loggedById: teacherId,
+      gradeLevel: gradeLevel,
+      records: updatedRecords,
+      updatedAt: _nowIso(),
+    );
     await _writeFirestore(
-      (db) {
-        final batch = db.batch();
-        for (final rec in updatedRecords) {
-          batch.set(
-            db
-                .collection('attendance_records')
-                .doc('${rec.learnerId}_${rec.date}'),
-            rec.toMap(),
-          );
-        }
-        return batch.commit();
-      },
+      (db) => db
+          .collection('roll_calls')
+          .doc(rollCall.docId)
+          .set(rollCall.toMap()),
       offlineFallbackOps: () => [
-        for (final rec in updatedRecords)
-          OfflineWriteOp(
-            id: 'att_${rec.learnerId}_${rec.date}',
-            collectionPath: 'attendance_records',
-            docId: '${rec.learnerId}_${rec.date}',
-            payload: rec.toMap(),
-            label: 'Register $date',
-            queuedAt: _nowIso(),
-          ),
+        OfflineWriteOp(
+          id: 'rc_${rollCall.docId}',
+          collectionPath: 'roll_calls',
+          docId: rollCall.docId,
+          payload: rollCall.toMap(),
+          label: 'Register $date',
+          queuedAt: _nowIso(),
+        ),
       ],
     );
     return updatedRecords.length;
@@ -5331,29 +5382,29 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
 
     state = state.copyWith(attendanceRecords: records);
+    final rollCall = ClassRollCall.fromRecords(
+      year: targetYear,
+      classroomId: classroomId,
+      date: toDate,
+      loggedById: teacherId,
+      gradeLevel: gradeLevel,
+      records: copiedRecords,
+      updatedAt: _nowIso(),
+    );
     await _writeFirestore(
-      (db) {
-        final batch = db.batch();
-        for (final rec in copiedRecords) {
-          batch.set(
-            db
-                .collection('attendance_records')
-                .doc('${rec.learnerId}_${rec.date}'),
-            rec.toMap(),
-          );
-        }
-        return batch.commit();
-      },
+      (db) => db
+          .collection('roll_calls')
+          .doc(rollCall.docId)
+          .set(rollCall.toMap()),
       offlineFallbackOps: () => [
-        for (final rec in copiedRecords)
-          OfflineWriteOp(
-            id: 'att_${rec.learnerId}_${rec.date}',
-            collectionPath: 'attendance_records',
-            docId: '${rec.learnerId}_${rec.date}',
-            payload: rec.toMap(),
-            label: 'Register $toDate',
-            queuedAt: _nowIso(),
-          ),
+        OfflineWriteOp(
+          id: 'rc_${rollCall.docId}',
+          collectionPath: 'roll_calls',
+          docId: rollCall.docId,
+          payload: rollCall.toMap(),
+          label: 'Register $toDate',
+          queuedAt: _nowIso(),
+        ),
       ],
     );
 

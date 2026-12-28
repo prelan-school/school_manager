@@ -110,10 +110,21 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
           date: date.trim(),
           forceRefresh: forceRefresh,
         ),
-        ref
-            .read(diaryWhatsAppControllerProvider.notifier)
-            .loadLogsForClassroom(classroomId),
       ]);
+      final entryIds = ref
+          .read(schoolEcsProvider)
+          .diaryEntries
+          .where(
+            (e) => e.classroomId == classroomId && e.date == date.trim(),
+          )
+          .map((e) => e.id)
+          .toList();
+      await ref
+          .read(diaryWhatsAppControllerProvider.notifier)
+          .loadLogsForEntries(
+            classroomId: classroomId,
+            entryIds: entryIds,
+          );
       if (mounted) {
         setState(() {
           _hasLoadedSelectedLogs = true;
@@ -137,9 +148,18 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
       if (!mounted) return;
       final ecs = ref.read(schoolEcsProvider);
       if (!ecs.isLiveSynced) return;
+      final entryIds = ecs.diaryEntries
+          .where(
+            (e) => e.classroomId == classroomId && e.date == _selectedDate,
+          )
+          .map((e) => e.id)
+          .toList();
       ref
           .read(diaryWhatsAppControllerProvider.notifier)
-          .loadLogsForClassroom(classroomId);
+          .loadLogsForEntries(
+            classroomId: classroomId,
+            entryIds: entryIds,
+          );
     });
   }
 

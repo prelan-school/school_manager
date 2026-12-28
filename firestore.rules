@@ -202,6 +202,23 @@ service cloud.firestore {
         && (!('academicYear' in data) || data.academicYear == null || isValidYearId(data.academicYear));
     }
 
+    function isValidRollCallPayload(data) {
+      return data.keys().hasAll(['year', 'classroomId', 'date', 'loggedById', 'statuses'])
+        && data.keys().hasOnly([
+          'year', 'classroomId', 'date', 'loggedById', 'gradeLevel',
+          'statuses', 'remarks', 'customFieldsByLearner', 'updatedAt'
+        ])
+        && isValidYearId(data.year)
+        && data.classroomId is string && data.classroomId.size() > 0 && data.classroomId.size() <= 128
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+        && data.loggedById is string && data.loggedById.size() > 0 && data.loggedById.size() <= 128
+        && data.statuses is map && data.statuses.size() <= 200
+        && (!('gradeLevel' in data) || data.gradeLevel == null || (data.gradeLevel is string && data.gradeLevel.size() <= 64))
+        && (!('remarks' in data) || data.remarks is map)
+        && (!('customFieldsByLearner' in data) || data.customFieldsByLearner is map)
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
     function isValidLessonPlanPayload(data) {
       return data.keys().hasAll(['teacherId', 'classroomId', 'subjectId', 'strandId', 'substrandId', 'title', 'scheduledDate'])
         && data.teacherId is string && data.teacherId.size() > 0 && data.teacherId.size() <= 128
@@ -586,6 +603,14 @@ service cloud.firestore {
       allow get, list: if isStaff() || isParentOf(resource.data.learnerId);
       allow create, update: if isValidId(recordId) && isStaff() && isValidAttendancePayload(incoming());
       allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    // Compact 1-doc-per-class-per-date roll calls: staff only.
+    // Parents fetch only their own child's rows via getParentAttendance Cloud Function.
+    match /roll_calls/{rollCallId} {
+      allow get, list: if isStaff();
+      allow create, update: if isValidId(rollCallId) && isStaff() && isValidRollCallPayload(incoming());
+      allow delete: if isValidId(rollCallId) && isAdmin();
     }
 
     match /school_events/{eventId} {
