@@ -74,6 +74,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid',
           'email',
+          'phoneNumber',
           'displayName',
           'role',
           'requestedRole',
@@ -86,6 +87,7 @@ service cloud.firestore {
         ])
         && (!('uid' in data) || data.uid == null || (data.uid is string && data.uid.size() <= 128))
         && data.email is string && data.email.size() <= 254
+        && (!('phoneNumber' in data) || data.phoneNumber == null || (data.phoneNumber is string && data.phoneNumber.size() <= 32))
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && data.role in ['admin', 'teacher', 'parent']
         && (!('requestedRole' in data) || data.requestedRole == null || data.requestedRole in ['admin', 'teacher', 'parent'])
@@ -100,6 +102,7 @@ service cloud.firestore {
       return data.keys().hasAll(['email', 'displayName', 'role', 'linkedLearnerIds'])
         && data.keys().hasOnly([
           'email',
+          'phoneNumber',
           'displayName',
           'role',
           'teacherId',
@@ -109,6 +112,7 @@ service cloud.firestore {
           'updatedAt'
         ])
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && (!('phoneNumber' in data) || data.phoneNumber == null || (data.phoneNumber is string && data.phoneNumber.size() <= 32))
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && data.role in ['admin', 'teacher', 'parent']
         && data.linkedLearnerIds is list && data.linkedLearnerIds.size() <= 25
@@ -361,9 +365,15 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(uid) && signedIn() && isValidUserAccount(incoming()) && (
         isAdmin()
-        || (request.auth.uid == uid && isInitialAdminSignup() && incoming().role == 'admin')
         || (
           request.auth.uid == uid
+          && !incoming().email.lower().matches('.*@phone\\.school\\.invalid$')
+          && isInitialAdminSignup()
+          && incoming().role == 'admin'
+        )
+        || (
+          request.auth.uid == uid
+          && !incoming().email.lower().matches('.*@phone\\.school\\.invalid$')
           && hasMatchingVerifiedInvite()
           && incoming().email.lower() == request.auth.token.email.lower()
           && incoming().role == matchingInvite().role

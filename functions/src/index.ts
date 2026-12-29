@@ -12,6 +12,11 @@ import {
   extractParentRollCallEntries,
   isValidIsoDate,
 } from "./roll_call_helpers";
+import {
+  phoneDigitsToInviteDocId,
+  phoneDigitsToSyntheticEmail,
+  validateNewPassword,
+} from "./phone_auth_helpers";
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -565,5 +570,186 @@ export const getParentAttendance = onRequest(
       sinceDate,
     });
     res.status(200).json({ records });
+  },
+);
+
+const ALLOWED_PORTAL_ROLES = new Set(["admin", "teacher", "parent"]);
+
+/**
+ * Invite-only Phone + Password activation and password reset endpoint.
+ * Requires a freshly verified Firebase Phone Auth ID token (SMS OTP proved
+ * ownership of `decoded.phone_number`). Daily sign-ins use normal Email+Password
+ * against the non-routable synthetic alias with zero SMS cost.
+ */
+export const completePhonePasswordAuth = onRequest(
+  {
+    region: "us-central1",
+  },
+  async (req, res) => {
+    const allowedOrigin = resolveAllowedOrigin(req.headers.origin);
+    if (allowedOrigin) {
+      res.set("Access-Control-Allow-Origin", allowedOrigin);
+      res.set("Vary", "Origin");
+      res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+      res.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    }
+
+    if (req.method === "OPTIONS") {
+      res.status(allowedOrigin ? 204 : 403).send("");
+      return;
+    }
+
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method not allowed." });
+      return;
+    }
+
+    const authHeader = String(req.headers.authorization ?? "");
+    if (!authHeader.startsWith("Bearer ")) {
+      res.status(401).json({ error: "Missing phone verification token." });
+      return;
+    }
+    const idToken = authHeader.slice("Bearer ".length).trim();
+    if (!idToken) {
+      res.status(401).json({ error: "Missing phone verification token." });
+      return;
+    }
+
+    let decoded: admin.auth.DecodedIdToken;
+    try {
+      decoded = await admin.auth().verifyIdToken(idToken);
+    } catch {
+      res.status(401).json({ error: "Invalid or expired phone verification token." });
+      return;
+    }
+
+    const verifiedPhoneRaw = decoded.phone_number;
+    const digits = normalizeKenyaWhatsAppNumber(verifiedPhoneRaw);
+    if (!digits) {
+      res.status(403).json({
+        error: "A valid SMS-verified phone number is required.",
+      });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as {
+      password?: unknown;
+    };
+    const passwordError = validateNewPassword(body.password);
+    if (passwordError) {
+      res.status(400).json({ error: passwordError });
+      return;
+    }
+    const password = String(body.password);
+    const e164Phone = `+${digits}`;
+    const syntheticEmail = phoneDigitsToSyntheticEmail(digits);
+    const inviteDocId = phoneDigitsToInviteDocId(digits);
+
+    const cleanupTempPhoneUser = async (targetUid: string) => {
+      if (decoded.uid !== targetUid && !decoded.email) {
+        await admin.auth().deleteUser(decoded.uid).catch(() => undefined);
+      }
+    };
+
+    try {
+      let existingUser: admin.auth.UserRecord | null = null;
+      try {
+        existingUser = await admin.auth().getUserByEmail(syntheticEmail);
+      } catch (err) {
+        const code = (err as { code?: string }).code;
+        if (code !== "auth/user-not-found") {
+          throw err;
+        }
+      }
+
+      if (existingUser) {
+        await admin.auth().updateUser(existingUser.uid, {
+          password,
+          emailVerified: true,
+        });
+        await cleanupTempPhoneUser(existingUser.uid);
+        res.status(200).json({
+          status: "password_updated",
+          email: syntheticEmail,
+          phoneNumber: e164Phone,
+        });
+        return;
+      }
+
+      // First-time activation is strictly invite-only.
+      const inviteRef = db.collection("user_invites").doc(inviteDocId);
+      const inviteSnap = await inviteRef.get();
+      if (!inviteSnap.exists) {
+        await cleanupTempPhoneUser("");
+        res.status(403).json({
+          error:
+            "This phone number has not been invited yet. Ask your school administrator to register it first.",
+        });
+        return;
+      }
+
+      const invite = inviteSnap.data() ?? {};
+      const role = String(invite.role ?? "").trim();
+      if (!ALLOWED_PORTAL_ROLES.has(role)) {
+        await cleanupTempPhoneUser("");
+        res.status(403).json({ error: "Invalid invite role configuration." });
+        return;
+      }
+
+      const displayName =
+        typeof invite.displayName === "string" && invite.displayName.trim()
+          ? invite.displayName.trim().slice(0, 120)
+          : e164Phone;
+      const teacherId =
+        role === "parent"
+          ? null
+          : typeof invite.teacherId === "string" && invite.teacherId.trim()
+            ? invite.teacherId.trim()
+            : null;
+      const linkedLearnerIds =
+        role === "parent" && Array.isArray(invite.linkedLearnerIds)
+          ? invite.linkedLearnerIds
+              .map((id) => String(id ?? "").trim())
+              .filter((id) => isValidFirestoreId(id))
+              .slice(0, 25)
+          : [];
+
+      const created = await admin.auth().createUser({
+        email: syntheticEmail,
+        emailVerified: true,
+        password,
+        displayName,
+      });
+
+      await db.collection("users").doc(created.uid).set({
+        uid: created.uid,
+        email: syntheticEmail,
+        phoneNumber: e164Phone,
+        displayName,
+        role,
+        teacherId,
+        linkedLearnerIds,
+        inviteStatus: "active",
+        invitedBy:
+          typeof invite.invitedBy === "string" && invite.invitedBy.trim()
+            ? invite.invitedBy.trim()
+            : "School Administrator",
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
+      await inviteRef.delete().catch(() => undefined);
+      await cleanupTempPhoneUser(created.uid);
+
+      res.status(200).json({
+        status: "activated",
+        email: syntheticEmail,
+        phoneNumber: e164Phone,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message.slice(0, 200) : "Phone account setup failed.";
+      res.status(500).json({ error: msg });
+    }
   },
 );

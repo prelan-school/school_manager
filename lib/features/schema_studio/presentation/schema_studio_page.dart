@@ -12,6 +12,7 @@ import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../auth/data/firebase_auth_repository.dart';
+import '../../auth/data/phone_auth_service.dart';
 import '../../auth/domain/auth_user.dart';
 
 /// `fields` = custom fields & learner page layout; `users` = register staff,
@@ -230,8 +231,10 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     final ecs = ref.read(schoolEcsProvider);
     final firebaseReady = ref.read(firebaseReadyProvider);
     final emailCtrl = TextEditingController(text: existing?.email ?? '');
+    final phoneCtrl = TextEditingController();
     final nameCtrl = TextEditingController(text: existing?.displayName ?? '');
     final starterPassCtrl = TextEditingController(text: defaultSeedPassword);
+    var inviteByPhone = false;
     var obscureStarterPass = false;
     var role = existing?.role ?? PortalRole.parent;
     var teacherId =
@@ -274,13 +277,50 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    TextField(
-                      controller: emailCtrl,
-                      enabled: existing == null,
-                      decoration: const InputDecoration(
-                        labelText: 'Email Address *',
+                    if (existing == null && firebaseReady) ...[
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: ScholaSegmentedSwitch<bool>(
+                          compact: true,
+                          selected: inviteByPhone,
+                          options: const [
+                            ScholaSegmentOption(
+                              value: false,
+                              label: 'Email',
+                              icon: Icons.mail_outline,
+                            ),
+                            ScholaSegmentOption(
+                              value: true,
+                              label: 'Phone',
+                              icon: Icons.phone_outlined,
+                            ),
+                          ],
+                          onChanged: (byPhone) => setModalState(() {
+                            inviteByPhone = byPhone;
+                            error = null;
+                          }),
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (existing == null && firebaseReady && inviteByPhone)
+                      TextField(
+                        controller: phoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'Phone Number *',
+                          hintText: '0712 401 218 or +254712401218',
+                          prefixIcon: Icon(Icons.phone_outlined, size: 18),
+                        ),
+                      )
+                    else
+                      TextField(
+                        controller: emailCtrl,
+                        enabled: existing == null,
+                        decoration: const InputDecoration(
+                          labelText: 'Email Address *',
+                        ),
+                      ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: nameCtrl,
@@ -293,12 +333,19 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(Icons.mail_outline,
-                              size: 18, color: p.textSecondary),
+                          Icon(
+                            inviteByPhone
+                                ? Icons.sms_outlined
+                                : Icons.mail_outline,
+                            size: 18,
+                            color: p.textSecondary,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'No password needed. As soon as you register this account, a link is emailed to the address above (like a password-reset email) so they can set their own password and start using their role.',
+                              inviteByPhone
+                                  ? 'No SMS is sent right now. When this user opens the login screen and chooses Phone -> "Activate / Reset Password with SMS", they will verify this number once and set their own password for daily logins.'
+                                  : 'No password needed. As soon as you register this account, a link is emailed to the address above (like a password-reset email) so they can set their own password and start using their role.',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: p.textSecondary,
@@ -546,7 +593,21 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
               ),
               FilledButton(
                 onPressed: () async {
-                  if (!emailCtrl.text.contains('@') ||
+                  final usingPhoneInvite =
+                      existing == null && firebaseReady && inviteByPhone;
+                  String? normalizedPhoneDigits;
+                  if (usingPhoneInvite) {
+                    normalizedPhoneDigits =
+                        normalizeKenyaPhoneDigits(phoneCtrl.text);
+                    if (normalizedPhoneDigits == null ||
+                        nameCtrl.text.trim().isEmpty) {
+                      setModalState(
+                        () => error =
+                            'Enter a valid phone number (for example 0712 401 218) and display name.',
+                      );
+                      return;
+                    }
+                  } else if (!emailCtrl.text.contains('@') ||
                       nameCtrl.text.trim().isEmpty) {
                     setModalState(
                       () => error = 'Enter a valid email and display name.',
@@ -580,30 +641,44 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                       return;
                     }
                   }
-                  // Already registered: send a fresh setup email instead of a dead end.
+                  // Already registered: handle duplicates cleanly.
                   if (existing == null && firebaseReady) {
-                    final typed = emailCtrl.text.trim().toLowerCase();
-                    if (_allLoadedUsers.any(
-                      (u) => u.email.toLowerCase() == typed,
-                    )) {
-                      try {
-                        await FirebaseAuthRepository(
-                          ref.read(activeFirebaseAuthProvider),
-                          ref.read(activeFirestoreProvider),
-                        ).sendPasswordResetEmail(typed);
-                        if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
-                        if (mounted) {
-                          showActionSnackBar(
-                            context,
-                            kind: ActionFeedbackKind.success,
-                            message:
-                                '$typed was already registered, so a fresh password setup email was sent.',
-                          );
-                        }
-                      } catch (e) {
-                        setModalState(() => error = describeAuthEmailError(e));
+                    if (usingPhoneInvite) {
+                      final synthEmail =
+                          phoneToSyntheticEmail(normalizedPhoneDigits!);
+                      if (_allLoadedUsers.any(
+                        (u) => u.email.toLowerCase() == synthEmail,
+                      )) {
+                        setModalState(
+                          () => error =
+                              'This phone number already has an account. The user can reset their password via "Activate / Reset Password with SMS" on the login screen.',
+                        );
+                        return;
                       }
-                      return;
+                    } else {
+                      final typed = emailCtrl.text.trim().toLowerCase();
+                      if (_allLoadedUsers.any(
+                        (u) => u.email.toLowerCase() == typed,
+                      )) {
+                        try {
+                          await FirebaseAuthRepository(
+                            ref.read(activeFirebaseAuthProvider),
+                            ref.read(activeFirestoreProvider),
+                          ).sendPasswordResetEmail(typed);
+                          if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                          if (mounted) {
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.success,
+                              message:
+                                  '$typed was already registered, so a fresh password setup email was sent.',
+                            );
+                          }
+                        } catch (e) {
+                          setModalState(() => error = describeAuthEmailError(e));
+                        }
+                        return;
+                      }
                     }
                   }
                   try {
@@ -617,7 +692,19 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                         ref.read(activeFirebaseAuthProvider),
                         ref.read(activeFirestoreProvider),
                       );
-                      if (existing == null) {
+                      if (existing == null && usingPhoneInvite) {
+                        final res = await repo.registerPhoneInviteByAdmin(
+                          phone: phoneCtrl.text,
+                          displayName: nameCtrl.text,
+                          role: role,
+                          teacherId: role == PortalRole.parent ? null : teacherId,
+                          linkedLearnerIds: role == PortalRole.parent
+                              ? linkedIds.toList()
+                              : const [],
+                        );
+                        feedbackMessage =
+                            'Invited ${res.phoneNumber} (${role.label}). Ask them to sign in via Phone -> "Activate / Reset Password with SMS" to set their password.';
+                      } else if (existing == null) {
                         final res = await repo.registerInvitedUserByAdmin(
                           email: emailCtrl.text,
                           displayName: nameCtrl.text,
@@ -705,6 +792,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
       ),
     );
     emailCtrl.dispose();
+    phoneCtrl.dispose();
     nameCtrl.dispose();
     starterPassCtrl.dispose();
   }
