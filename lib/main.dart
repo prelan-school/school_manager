@@ -15,7 +15,10 @@ import 'core/widgets/blocking_lottie_overlay.dart';
 import 'features/auth/data/firebase_auth_repository.dart';
 import 'firebase_options.dart';
 
-const String _recaptchaSiteKey = String.fromEnvironment('RECAPTCHA_SITE_KEY');
+const String _recaptchaSiteKey = String.fromEnvironment(
+  'RECAPTCHA_SITE_KEY',
+  defaultValue: '6Lf8aFMuAAAAAJaWDKk2bKZbqIsL8vSgT0Hj9YDD',
+);
 
 bool _isValidOptions(FirebaseOptions options) {
   return options.apiKey.trim().isNotEmpty &&
