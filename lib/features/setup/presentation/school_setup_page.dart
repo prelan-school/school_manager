@@ -10,10 +10,12 @@ import '../../../core/platform/web_io.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/annual_rollover_dialog.dart';
 import '../../../core/widgets/archive_confirm_dialog.dart';
+import '../../../core/widgets/bulk_selection_bar.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/reusable_catalog_pickers.dart';
 import '../../learners/domain/learner.dart';
+import '../../learners/presentation/widgets/bulk_learner_action_dialog.dart';
 import 'widgets/school_setup_people_dialogs.dart';
 import 'widgets/school_setup_structure_dialogs.dart';
 import 'widgets/school_setup_years_archive_tabs.dart';
@@ -38,6 +40,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
   String _learnerSearchQuery = '';
   final Set<String> _loadedLearnerClassIds = {};
   final Set<String> _loadedExitedScopes = {};
+  final Set<String> _selectedLearnerIds = {};
   bool _showAllFilteredLearners = false;
   bool _initialLoading = true;
   bool _pageDataLoading = false;
@@ -1478,6 +1481,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                   onChanged: (next) => setState(() {
                     _learnerCohort = next;
                     _showAllFilteredLearners = false;
+                    _selectedLearnerIds.clear();
                   }),
                   options: [
                     ScholaSegmentOption(
@@ -1544,6 +1548,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                             setState(() {
                               _learnerClassroomFilter = v;
                               _showAllFilteredLearners = false;
+                              _selectedLearnerIds.clear();
                             });
                           }
                         },
@@ -1585,6 +1590,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                             setState(() {
                               _exitedYearFilter = v;
                               _showAllFilteredLearners = false;
+                              _selectedLearnerIds.clear();
                             });
                           }
                         },
@@ -1608,6 +1614,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                                   setState(() {
                                     _learnerSearchQuery = '';
                                     _showAllFilteredLearners = false;
+                                    _selectedLearnerIds.clear();
                                   });
                                 },
                               )
@@ -1616,6 +1623,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                       onChanged: (value) => setState(() {
                         _learnerSearchQuery = value;
                         _showAllFilteredLearners = false;
+                        _selectedLearnerIds.clear();
                       }),
                     ),
                   ),
@@ -1754,6 +1762,74 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                   : 'No learners found in $_learnerCohort for $_exitedYearFilter.',
             )
           else if (_learnerCohort != 'enrolled') ...[
+            Builder(
+              builder: (_) {
+                final exitedLearners =
+                    filteredExited.map((r) => r.learner).toList();
+                final visibleIds = exitedLearners.map((l) => l.id).toSet();
+                final selectedExited = exitedLearners
+                    .where((l) => _selectedLearnerIds.contains(l.id))
+                    .toList();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: BulkSelectionBar(
+                    isBusy: isBusy,
+                    visibleCount: exitedLearners.length,
+                    selectedCount: selectedExited.length,
+                    itemLabelPlural: exitedLearners.length == 1
+                        ? 'record'
+                        : 'records',
+                    onToggleSelectAllVisible: () => setState(() {
+                      if (selectedExited.length >= visibleIds.length) {
+                        _selectedLearnerIds.removeAll(visibleIds);
+                      } else {
+                        _selectedLearnerIds.addAll(visibleIds);
+                      }
+                    }),
+                    onClearSelection: () =>
+                        setState(() => _selectedLearnerIds.clear()),
+                    actions: [
+                      FilledButton.icon(
+                        onPressed: isBusy
+                            ? null
+                            : () async {
+                                final result =
+                                    await showBulkLearnerActionDialog(
+                                  context: context,
+                                  ecs: ecs,
+                                  notifier: notifier,
+                                  action: BulkLearnerActionType.reenroll,
+                                  learners: selectedExited,
+                                );
+                                if (result == null || !mounted) return;
+                                setState(() {
+                                  _selectedLearnerIds.clear();
+                                  for (final f in result.failures) {
+                                    _selectedLearnerIds.add(f.learnerId);
+                                  }
+                                });
+                                if (!context.mounted) return;
+                                showBulkLearnerResultSnackBar(
+                                  context: context,
+                                  notifier: notifier,
+                                  result: result,
+                                  onAfterUndo: () {
+                                    if (mounted) {
+                                      setState(
+                                        () => _selectedLearnerIds.clear(),
+                                      );
+                                    }
+                                  },
+                                );
+                              },
+                        icon: const Icon(Icons.restore_outlined, size: 15),
+                        label: const Text('Re-enroll Selected'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
             if (filteredExited.length > maxInitialRows)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -1779,6 +1855,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               ),
             ...shownExited.map((rec) {
               final learner = rec.learner;
+              final isSelected = _selectedLearnerIds.contains(rec.id);
               final cls = ecs.classrooms
                   .where((c) => c.id == learner.classroomId)
                   .firstOrNull;
@@ -1787,9 +1864,29 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 child: ScholaCard(
                   padding: const EdgeInsets.all(12),
                   radius: 10,
+                  borderColor: isSelected ? p.primary : p.border,
                   color: p.surfaceSubtle,
                   child: Row(
                     children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: Checkbox(
+                            value: isSelected,
+                            onChanged: isBusy
+                                ? null
+                                : (checked) => setState(() {
+                                    if (checked ?? false) {
+                                      _selectedLearnerIds.add(rec.id);
+                                    } else {
+                                      _selectedLearnerIds.remove(rec.id);
+                                    }
+                                  }),
+                          ),
+                        ),
+                      ),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1873,6 +1970,91 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
               );
             }),
           ] else ...[
+            Builder(
+              builder: (_) {
+                final visibleIds = filteredActive.map((l) => l.id).toSet();
+                final selectedActive = filteredActive
+                    .where((l) => _selectedLearnerIds.contains(l.id))
+                    .toList();
+                Future<void> triggerBulk(BulkLearnerActionType action) async {
+                  final result = await showBulkLearnerActionDialog(
+                    context: context,
+                    ecs: ecs,
+                    notifier: notifier,
+                    action: action,
+                    learners: selectedActive,
+                  );
+                  if (result == null || !mounted) return;
+                  setState(() {
+                    _selectedLearnerIds.clear();
+                    for (final f in result.failures) {
+                      _selectedLearnerIds.add(f.learnerId);
+                    }
+                  });
+                  if (!context.mounted) return;
+                  showBulkLearnerResultSnackBar(
+                    context: context,
+                    notifier: notifier,
+                    result: result,
+                    onAfterUndo: () {
+                      if (mounted) {
+                        setState(() => _selectedLearnerIds.clear());
+                      }
+                    },
+                  );
+                }
+
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: BulkSelectionBar(
+                    isBusy: isBusy,
+                    visibleCount: filteredActive.length,
+                    selectedCount: selectedActive.length,
+                    itemLabelPlural: filteredActive.length == 1
+                        ? 'learner'
+                        : 'learners',
+                    onToggleSelectAllVisible: () => setState(() {
+                      if (selectedActive.length >= visibleIds.length) {
+                        _selectedLearnerIds.removeAll(visibleIds);
+                      } else {
+                        _selectedLearnerIds.addAll(visibleIds);
+                      }
+                    }),
+                    onClearSelection: () =>
+                        setState(() => _selectedLearnerIds.clear()),
+                    actions: [
+                      OutlinedButton.icon(
+                        onPressed: isBusy
+                            ? null
+                            : () => triggerBulk(BulkLearnerActionType.promote),
+                        icon: const Icon(
+                          Icons.drive_file_move_outlined,
+                          size: 15,
+                        ),
+                        label: const Text('Promote / Move'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: isBusy
+                            ? null
+                            : () => triggerBulk(BulkLearnerActionType.graduate),
+                        icon: const Icon(
+                          Icons.workspace_premium_outlined,
+                          size: 15,
+                        ),
+                        label: const Text('Graduate'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: isBusy
+                            ? null
+                            : () => triggerBulk(BulkLearnerActionType.transfer),
+                        icon: const Icon(Icons.swap_horiz_outlined, size: 15),
+                        label: const Text('Transfer'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
             if (filteredActive.length > maxInitialRows)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -1897,6 +2079,7 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 ),
               ),
             ...shownActive.map((learner) {
+              final isSelected = _selectedLearnerIds.contains(learner.id);
               final cls = ecs.classrooms
                   .where((c) => c.id == learner.classroomId)
                   .firstOrNull;
@@ -1908,9 +2091,29 @@ class _SchoolSetupPageState extends ConsumerState<SchoolSetupPage>
                 child: ScholaCard(
                   padding: const EdgeInsets.all(12),
                   radius: 10,
+                  borderColor: isSelected ? p.primary : p.border,
                   color: p.surfaceSubtle,
                   child: Row(
                     children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: Checkbox(
+                            value: isSelected,
+                            onChanged: isBusy
+                                ? null
+                                : (checked) => setState(() {
+                                    if (checked ?? false) {
+                                      _selectedLearnerIds.add(learner.id);
+                                    } else {
+                                      _selectedLearnerIds.remove(learner.id);
+                                    }
+                                  }),
+                          ),
+                        ),
+                      ),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,

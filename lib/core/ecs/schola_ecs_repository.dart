@@ -7934,4 +7934,699 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           'Archived sample learners to archived_learners and cleared sample diary, attendance, and timetable data for real setup',
     );
   }
+
+  String _compactAdmissionSummary(List<LearnerEntity> learners) {
+    final preview = learners.take(10).map((l) => l.admissionNo).join(', ');
+    if (learners.length <= 10) return preview;
+    return '$preview, +${learners.length - 10} more';
+  }
+
+  /// Moves multiple active learners to [targetClassroomId] in chunked batches,
+  /// skipping any learner already in that class and logging one summary audit.
+  Future<BulkLearnerActionResult> bulkPromoteLearners({
+    required List<String> learnerIds,
+    required String targetClassroomId,
+    required String reason,
+  }) async {
+    final targetClass = state.classrooms
+        .where((c) => c.id == targetClassroomId)
+        .firstOrNull;
+    if (targetClass == null) {
+      throw StateError('Target classroom not found.');
+    }
+
+    final cleanReason = reason.trim().isEmpty
+        ? 'Promoted to ${targetClass.name}'
+        : reason.trim();
+    final uniqueIds = learnerIds.toSet();
+    final activeById = {for (final l in state.learners) l.id: l};
+    final toMove = <LearnerEntity>[];
+    final previousActive = <LearnerEntity>[];
+    final failures = <BulkLearnerFailure>[];
+    var skipped = 0;
+
+    for (final id in uniqueIds) {
+      final existing = activeById[id];
+      if (existing == null) {
+        failures.add(
+          BulkLearnerFailure(
+            learnerId: id,
+            learnerName: id,
+            reason: 'Learner is not currently active.',
+          ),
+        );
+        continue;
+      }
+      if (existing.classroomId == targetClassroomId) {
+        skipped++;
+        continue;
+      }
+      previousActive.add(existing);
+      toMove.add(existing.copyWith(classroomId: targetClassroomId));
+    }
+
+    final succeededUpdated = <LearnerEntity>[];
+    final succeededPrev = <LearnerEntity>[];
+    const chunkSize = 350;
+
+    for (var i = 0; i < toMove.length; i += chunkSize) {
+      final end = (i + chunkSize) > toMove.length ? toMove.length : i + chunkSize;
+      final chunk = toMove.sublist(i, end);
+      final prevChunk = previousActive.sublist(i, end);
+      try {
+        await _writeFirestore((db) {
+          final batch = db.batch();
+          for (final l in chunk) {
+            batch.set(db.collection('learners').doc(l.id), l.toMap());
+          }
+          return batch.commit();
+        });
+        succeededUpdated.addAll(chunk);
+        succeededPrev.addAll(prevChunk);
+      } catch (err) {
+        for (final l in chunk) {
+          failures.add(
+            BulkLearnerFailure(
+              learnerId: l.id,
+              learnerName: l.name,
+              reason: err.toString(),
+            ),
+          );
+        }
+      }
+    }
+
+    if (succeededUpdated.isNotEmpty) {
+      final updatedMap = {for (final l in succeededUpdated) l.id: l};
+      state = state.copyWith(
+        learners: state.learners
+            .map((l) => updatedMap[l.id] ?? l)
+            .toList(),
+      );
+      await _recordAudit(
+        action: 'bulk_promoted',
+        entityType: 'learner',
+        entityId: 'batch_${DateTime.now().millisecondsSinceEpoch}',
+        targetLabel: '${succeededUpdated.length} learners -> ${targetClass.name}',
+        detail:
+            'Moved ${succeededUpdated.length} learners to ${targetClass.name} (${_compactAdmissionSummary(succeededUpdated)}) · Reason: $cleanReason',
+        classroomId: targetClassroomId,
+      );
+    }
+
+    final summaryParts = <String>[
+      '${succeededUpdated.length} moved to ${targetClass.name}',
+      if (skipped > 0) '$skipped skipped',
+      if (failures.isNotEmpty) '${failures.length} failed',
+    ];
+    return BulkLearnerActionResult(
+      action: BulkLearnerActionType.promote,
+      updatedCount: succeededUpdated.length,
+      skippedCount: skipped,
+      failures: failures,
+      summaryMessage: summaryParts.join(' · '),
+      undoSnapshot: succeededPrev.isEmpty
+          ? null
+          : BulkLearnerUndoSnapshot(
+              action: BulkLearnerActionType.promote,
+              previousActiveLearners: succeededPrev,
+              previousExitedRecords: const [],
+              affectedIds: succeededPrev.map((l) => l.id).toList(),
+              summaryLabel: '${succeededPrev.length} moved to ${targetClass.name}',
+            ),
+    );
+  }
+
+  /// Graduates multiple active learners into `exited_learners` in chunked
+  /// batches with a single summary audit entry.
+  Future<BulkLearnerActionResult> bulkGraduateLearners({
+    required List<String> learnerIds,
+    required String year,
+    required String reason,
+  }) => _bulkExitLearners(
+    action: BulkLearnerActionType.graduate,
+    exitType: 'graduated',
+    enrollmentStatus: 'Graduated',
+    learnerIds: learnerIds,
+    year: year,
+    reason: reason,
+  );
+
+  /// Transfers multiple active learners into `exited_learners` in chunked
+  /// batches with a single summary audit entry.
+  Future<BulkLearnerActionResult> bulkTransferLearners({
+    required List<String> learnerIds,
+    required String year,
+    required String reason,
+    String? destinationSchool,
+  }) => _bulkExitLearners(
+    action: BulkLearnerActionType.transfer,
+    exitType: 'transferred',
+    enrollmentStatus: 'Transferred',
+    learnerIds: learnerIds,
+    year: year,
+    reason: reason,
+    destinationSchool: destinationSchool,
+  );
+
+  Future<BulkLearnerActionResult> _bulkExitLearners({
+    required BulkLearnerActionType action,
+    required String exitType,
+    required String enrollmentStatus,
+    required List<String> learnerIds,
+    required String year,
+    required String reason,
+    String? destinationSchool,
+  }) async {
+    final cleanYear = isValidAcademicYearId(year.trim())
+        ? year.trim()
+        : normalizeAcademicYear(state.activeAcademicYear);
+    final rawReason = reason.trim().isEmpty
+        ? (exitType == 'graduated'
+              ? 'End-of-year graduation'
+              : 'Transferred to another school')
+        : reason.trim();
+    final cleanReason = rawReason.length > 500
+        ? rawReason.substring(0, 500)
+        : rawReason;
+    final rawDest = destinationSchool?.trim() ?? '';
+    final cleanDest = rawDest.isEmpty
+        ? null
+        : (rawDest.length > 200 ? rawDest.substring(0, 200) : rawDest);
+
+    final uniqueIds = learnerIds.toSet();
+    final activeById = {for (final l in state.learners) l.id: l};
+    final clsById = {for (final c in state.classrooms) c.id: c};
+    final ts = _nowIso();
+
+    final toExit = <ExitedLearnerRecord>[];
+    final prevActive = <LearnerEntity>[];
+    final failures = <BulkLearnerFailure>[];
+    var skipped = 0;
+
+    for (final id in uniqueIds) {
+      final active = activeById[id];
+      if (active == null) {
+        if (state.findExitedLearnerById(id) != null) {
+          skipped++;
+        } else {
+          failures.add(
+            BulkLearnerFailure(
+              learnerId: id,
+              learnerName: id,
+              reason: 'Learner is not currently active.',
+            ),
+          );
+        }
+        continue;
+      }
+      final cls = clsById[active.classroomId];
+      final exitedEntity = active.copyWith(enrollmentStatus: enrollmentStatus);
+      prevActive.add(active);
+      toExit.add(
+        ExitedLearnerRecord(
+          id: id,
+          learner: exitedEntity,
+          exitType: exitType,
+          exitYear: cleanYear,
+          exitedAt: ts,
+          exitedBy: _actorName,
+          exitedByUid: _actorId,
+          exitReason: cleanReason,
+          destinationSchool: exitType == 'transferred' ? cleanDest : null,
+          fromGrade: cls?.gradeLevel,
+          previousClassroomName: cls?.name,
+        ),
+      );
+    }
+
+    final succeededRecords = <ExitedLearnerRecord>[];
+    final succeededPrevActive = <LearnerEntity>[];
+    const chunkSize = 180; // 180 * (1 set + 1 delete) = 360 ops < 500 limit
+
+    for (var i = 0; i < toExit.length; i += chunkSize) {
+      final end = (i + chunkSize) > toExit.length ? toExit.length : i + chunkSize;
+      final chunk = toExit.sublist(i, end);
+      final prevChunk = prevActive.sublist(i, end);
+      try {
+        await _writeFirestore((db) {
+          final batch = db.batch();
+          for (final rec in chunk) {
+            batch.set(db.collection('exited_learners').doc(rec.id), rec.toMap());
+            batch.delete(db.collection('learners').doc(rec.id));
+          }
+          return batch.commit();
+        });
+        succeededRecords.addAll(chunk);
+        succeededPrevActive.addAll(prevChunk);
+      } catch (err) {
+        for (final rec in chunk) {
+          failures.add(
+            BulkLearnerFailure(
+              learnerId: rec.id,
+              learnerName: rec.learner.name,
+              reason: err.toString(),
+            ),
+          );
+        }
+      }
+    }
+
+    if (succeededRecords.isNotEmpty) {
+      final exitedIds = {for (final r in succeededRecords) r.id};
+      final activeRemovedCount = succeededPrevActive
+          .where((l) => !l.isExited)
+          .length;
+      state = state.copyWith(
+        learners: state.learners
+            .where((l) => !exitedIds.contains(l.id))
+            .toList(),
+        graduatedLearners: exitType == 'graduated'
+            ? [
+                ...succeededRecords,
+                ...state.graduatedLearners.where(
+                  (g) => !exitedIds.contains(g.id),
+                ),
+              ]
+            : state.graduatedLearners
+                  .where((g) => !exitedIds.contains(g.id))
+                  .toList(),
+        transferredLearners: exitType == 'transferred'
+            ? [
+                ...succeededRecords,
+                ...state.transferredLearners.where(
+                  (t) => !exitedIds.contains(t.id),
+                ),
+              ]
+            : state.transferredLearners
+                  .where((t) => !exitedIds.contains(t.id))
+                  .toList(),
+        cachedActiveLearnersCount: activeRemovedCount > 0
+            ? _adjustedActiveLearnersCount(-activeRemovedCount)
+            : state.cachedActiveLearnersCount,
+      );
+
+      final destSuffix = (exitType == 'transferred' && cleanDest != null)
+          ? ' · Destination: $cleanDest'
+          : '';
+      await _recordAudit(
+        action: exitType == 'graduated' ? 'bulk_graduated' : 'bulk_transferred',
+        entityType: 'learner',
+        entityId: 'batch_${DateTime.now().millisecondsSinceEpoch}',
+        targetLabel: '${succeededRecords.length} learners ($exitType $cleanYear)',
+        detail:
+            'Moved ${succeededRecords.length} learners to exited_learners ($cleanYear)$destSuffix (${_compactAdmissionSummary(succeededRecords.map((r) => r.learner).toList())}) · Reason: $cleanReason',
+        academicYear: cleanYear,
+      );
+    }
+
+    final verb = exitType == 'graduated' ? 'graduated' : 'transferred';
+    final summaryParts = <String>[
+      '${succeededRecords.length} $verb ($cleanYear)',
+      if (skipped > 0) '$skipped skipped',
+      if (failures.isNotEmpty) '${failures.length} failed',
+    ];
+    return BulkLearnerActionResult(
+      action: action,
+      updatedCount: succeededRecords.length,
+      skippedCount: skipped,
+      failures: failures,
+      summaryMessage: summaryParts.join(' · '),
+      undoSnapshot: succeededPrevActive.isEmpty
+          ? null
+          : BulkLearnerUndoSnapshot(
+              action: action,
+              previousActiveLearners: succeededPrevActive,
+              previousExitedRecords: const [],
+              affectedIds: succeededPrevActive.map((l) => l.id).toList(),
+              summaryLabel: '${succeededPrevActive.length} $verb',
+            ),
+    );
+  }
+
+  /// Restores multiple graduated or transferred learners back to active
+  /// `learners` in chunked batches, skipping admission number conflicts.
+  Future<BulkLearnerActionResult> bulkRestoreExitedLearners({
+    required List<String> learnerIds,
+    String? targetClassroomId,
+    String? reason,
+  }) async {
+    final cleanReason = (reason != null && reason.trim().isNotEmpty)
+        ? reason.trim()
+        : 'Re-enrolled in batch';
+    final hasValidTarget =
+        targetClassroomId != null &&
+        state.classrooms.any((c) => c.id == targetClassroomId);
+    final uniqueIds = learnerIds.toSet();
+
+    final toRestore = <LearnerEntity>[];
+    final prevExited = <ExitedLearnerRecord>[];
+    final failures = <BulkLearnerFailure>[];
+    var skipped = 0;
+
+    for (final id in uniqueIds) {
+      final rec = state.findExitedLearnerById(id);
+      if (rec == null) {
+        if (state.learners.any((l) => l.id == id)) {
+          skipped++;
+        } else {
+          failures.add(
+            BulkLearnerFailure(
+              learnerId: id,
+              learnerName: id,
+              reason: 'Exited record not found.',
+            ),
+          );
+        }
+        continue;
+      }
+      final conflict = UniquenessRegistry.checkLearnerAdm(
+        state,
+        rec.learner.admissionNo,
+        ignoreLearnerId: id,
+      );
+      if (conflict != null) {
+        failures.add(
+          BulkLearnerFailure(
+            learnerId: id,
+            learnerName: rec.learner.name,
+            reason: conflict.message,
+          ),
+        );
+        continue;
+      }
+      final resolvedClassId = hasValidTarget
+          ? targetClassroomId
+          : (state.classrooms.any((c) => c.id == rec.learner.classroomId)
+                ? rec.learner.classroomId
+                : (state.classrooms.firstOrNull?.id ?? rec.learner.classroomId));
+      prevExited.add(rec);
+      toRestore.add(
+        rec.learner.copyWith(
+          classroomId: resolvedClassId,
+          enrollmentStatus: 'Active',
+        ),
+      );
+    }
+
+    final succeededRestored = <LearnerEntity>[];
+    final succeededPrevExited = <ExitedLearnerRecord>[];
+    const chunkSize = 180;
+
+    for (var i = 0; i < toRestore.length; i += chunkSize) {
+      final end = (i + chunkSize) > toRestore.length
+          ? toRestore.length
+          : i + chunkSize;
+      final chunk = toRestore.sublist(i, end);
+      final prevChunk = prevExited.sublist(i, end);
+      try {
+        await _writeFirestore((db) {
+          final batch = db.batch();
+          for (final l in chunk) {
+            batch.set(db.collection('learners').doc(l.id), l.toMap());
+            batch.delete(db.collection('exited_learners').doc(l.id));
+          }
+          return batch.commit();
+        });
+        succeededRestored.addAll(chunk);
+        succeededPrevExited.addAll(prevChunk);
+      } catch (err) {
+        for (final l in chunk) {
+          failures.add(
+            BulkLearnerFailure(
+              learnerId: l.id,
+              learnerName: l.name,
+              reason: err.toString(),
+            ),
+          );
+        }
+      }
+    }
+
+    if (succeededRestored.isNotEmpty) {
+      final restoredIds = {for (final l in succeededRestored) l.id};
+      state = state.copyWith(
+        graduatedLearners: state.graduatedLearners
+            .where((g) => !restoredIds.contains(g.id))
+            .toList(),
+        transferredLearners: state.transferredLearners
+            .where((t) => !restoredIds.contains(t.id))
+            .toList(),
+        learners: [
+          ...succeededRestored,
+          ...state.learners.where((l) => !restoredIds.contains(l.id)),
+        ],
+        cachedActiveLearnersCount: _adjustedActiveLearnersCount(
+          succeededRestored.length,
+        ),
+      );
+      await _recordAudit(
+        action: 'bulk_restored',
+        entityType: 'learner',
+        entityId: 'batch_${DateTime.now().millisecondsSinceEpoch}',
+        targetLabel: '${succeededRestored.length} learners re-enrolled',
+        detail:
+            'Re-enrolled ${succeededRestored.length} learners from exited_learners (${_compactAdmissionSummary(succeededRestored)}) · Reason: $cleanReason',
+      );
+    }
+
+    final summaryParts = <String>[
+      '${succeededRestored.length} re-enrolled',
+      if (skipped > 0) '$skipped skipped',
+      if (failures.isNotEmpty)
+        '${failures.length} failed (${failures.first.learnerName}: ${failures.first.reason})',
+    ];
+    return BulkLearnerActionResult(
+      action: BulkLearnerActionType.reenroll,
+      updatedCount: succeededRestored.length,
+      skippedCount: skipped,
+      failures: failures,
+      summaryMessage: summaryParts.join(' · '),
+      undoSnapshot: succeededPrevExited.isEmpty
+          ? null
+          : BulkLearnerUndoSnapshot(
+              action: BulkLearnerActionType.reenroll,
+              previousActiveLearners: const [],
+              previousExitedRecords: succeededPrevExited,
+              affectedIds: succeededPrevExited.map((r) => r.id).toList(),
+              summaryLabel: '${succeededPrevExited.length} re-enrolled',
+            ),
+    );
+  }
+
+  /// Reverts a just-executed bulk learner action using its exact pre-batch
+  /// snapshot in chunked writes with one summary audit entry.
+  Future<BulkLearnerActionResult> undoBulkLearnerAction(
+    BulkLearnerUndoSnapshot snapshot,
+  ) async {
+    final failures = <BulkLearnerFailure>[];
+    var restoredCount = 0;
+
+    if (snapshot.action == BulkLearnerActionType.promote) {
+      const chunkSize = 350;
+      final restored = <LearnerEntity>[];
+      for (var i = 0; i < snapshot.previousActiveLearners.length; i += chunkSize) {
+        final end = (i + chunkSize) > snapshot.previousActiveLearners.length
+            ? snapshot.previousActiveLearners.length
+            : i + chunkSize;
+        final chunk = snapshot.previousActiveLearners.sublist(i, end);
+        try {
+          await _writeFirestore((db) {
+            final batch = db.batch();
+            for (final l in chunk) {
+              batch.set(db.collection('learners').doc(l.id), l.toMap());
+            }
+            return batch.commit();
+          });
+          restored.addAll(chunk);
+        } catch (err) {
+          for (final l in chunk) {
+            failures.add(
+              BulkLearnerFailure(
+                learnerId: l.id,
+                learnerName: l.name,
+                reason: err.toString(),
+              ),
+            );
+          }
+        }
+      }
+      if (restored.isNotEmpty) {
+        final map = {for (final l in restored) l.id: l};
+        state = state.copyWith(
+          learners: state.learners.map((l) => map[l.id] ?? l).toList(),
+        );
+        restoredCount = restored.length;
+      }
+    } else if (snapshot.action == BulkLearnerActionType.graduate ||
+        snapshot.action == BulkLearnerActionType.transfer) {
+      const chunkSize = 180;
+      final restored = <LearnerEntity>[];
+      for (var i = 0; i < snapshot.previousActiveLearners.length; i += chunkSize) {
+        final end = (i + chunkSize) > snapshot.previousActiveLearners.length
+            ? snapshot.previousActiveLearners.length
+            : i + chunkSize;
+        final chunk = snapshot.previousActiveLearners.sublist(i, end);
+        try {
+          await _writeFirestore((db) {
+            final batch = db.batch();
+            for (final l in chunk) {
+              batch.set(db.collection('learners').doc(l.id), l.toMap());
+              batch.delete(db.collection('exited_learners').doc(l.id));
+            }
+            return batch.commit();
+          });
+          restored.addAll(chunk);
+        } catch (err) {
+          for (final l in chunk) {
+            failures.add(
+              BulkLearnerFailure(
+                learnerId: l.id,
+                learnerName: l.name,
+                reason: err.toString(),
+              ),
+            );
+          }
+        }
+      }
+      if (restored.isNotEmpty) {
+        final ids = {for (final l in restored) l.id};
+        state = state.copyWith(
+          graduatedLearners: state.graduatedLearners
+              .where((g) => !ids.contains(g.id))
+              .toList(),
+          transferredLearners: state.transferredLearners
+              .where((t) => !ids.contains(t.id))
+              .toList(),
+          learners: [
+            ...restored,
+            ...state.learners.where((l) => !ids.contains(l.id)),
+          ],
+          cachedActiveLearnersCount: _adjustedActiveLearnersCount(
+            restored.where((l) => !l.isExited).length,
+          ),
+        );
+        restoredCount = restored.length;
+      }
+    } else if (snapshot.action == BulkLearnerActionType.reenroll) {
+      const chunkSize = 180;
+      final restoredExited = <ExitedLearnerRecord>[];
+      for (var i = 0; i < snapshot.previousExitedRecords.length; i += chunkSize) {
+        final end = (i + chunkSize) > snapshot.previousExitedRecords.length
+            ? snapshot.previousExitedRecords.length
+            : i + chunkSize;
+        final chunk = snapshot.previousExitedRecords.sublist(i, end);
+        try {
+          await _writeFirestore((db) {
+            final batch = db.batch();
+            for (final r in chunk) {
+              batch.set(db.collection('exited_learners').doc(r.id), r.toMap());
+              batch.delete(db.collection('learners').doc(r.id));
+            }
+            return batch.commit();
+          });
+          restoredExited.addAll(chunk);
+        } catch (err) {
+          for (final r in chunk) {
+            failures.add(
+              BulkLearnerFailure(
+                learnerId: r.id,
+                learnerName: r.learner.name,
+                reason: err.toString(),
+              ),
+            );
+          }
+        }
+      }
+      if (restoredExited.isNotEmpty) {
+        final ids = {for (final r in restoredExited) r.id};
+        final grads = restoredExited.where((r) => r.isGraduated).toList();
+        final trans = restoredExited.where((r) => !r.isGraduated).toList();
+        state = state.copyWith(
+          learners: state.learners.where((l) => !ids.contains(l.id)).toList(),
+          graduatedLearners: [
+            ...grads,
+            ...state.graduatedLearners.where((g) => !ids.contains(g.id)),
+          ],
+          transferredLearners: [
+            ...trans,
+            ...state.transferredLearners.where((t) => !ids.contains(t.id)),
+          ],
+          cachedActiveLearnersCount: _adjustedActiveLearnersCount(
+            -restoredExited.length,
+          ),
+        );
+        restoredCount = restoredExited.length;
+      }
+    }
+
+    if (restoredCount > 0) {
+      await _recordAudit(
+        action: 'bulk_undone',
+        entityType: 'learner',
+        entityId: 'undo_${DateTime.now().millisecondsSinceEpoch}',
+        targetLabel: 'Undid ${snapshot.summaryLabel}',
+        detail: 'Reverted $restoredCount learner record(s) to previous state.',
+      );
+    }
+
+    return BulkLearnerActionResult(
+      action: snapshot.action,
+      updatedCount: restoredCount,
+      skippedCount: 0,
+      failures: failures,
+      summaryMessage: failures.isEmpty
+          ? 'Undid previous batch ($restoredCount learner(s) restored).'
+          : 'Restored $restoredCount learner(s); ${failures.length} failed.',
+    );
+  }
 }
+
+enum BulkLearnerActionType { promote, graduate, transfer, reenroll }
+
+class BulkLearnerFailure {
+  const BulkLearnerFailure({
+    required this.learnerId,
+    required this.learnerName,
+    required this.reason,
+  });
+
+  final String learnerId;
+  final String learnerName;
+  final String reason;
+}
+
+class BulkLearnerUndoSnapshot {
+  const BulkLearnerUndoSnapshot({
+    required this.action,
+    required this.previousActiveLearners,
+    required this.previousExitedRecords,
+    required this.affectedIds,
+    required this.summaryLabel,
+  });
+
+  final BulkLearnerActionType action;
+  final List<LearnerEntity> previousActiveLearners;
+  final List<ExitedLearnerRecord> previousExitedRecords;
+  final List<String> affectedIds;
+  final String summaryLabel;
+}
+
+class BulkLearnerActionResult {
+  const BulkLearnerActionResult({
+    required this.action,
+    required this.updatedCount,
+    required this.skippedCount,
+    required this.failures,
+    required this.summaryMessage,
+    this.undoSnapshot,
+  });
+
+  final BulkLearnerActionType action;
+  final int updatedCount;
+  final int skippedCount;
+  final List<BulkLearnerFailure> failures;
+  final String summaryMessage;
+  final BulkLearnerUndoSnapshot? undoSnapshot;
+}
+

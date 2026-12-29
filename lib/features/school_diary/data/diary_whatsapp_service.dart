@@ -202,6 +202,66 @@ class DiaryWhatsAppController extends StateNotifier<DiaryWhatsAppState> {
       }
     }
   }
+
+  /// Retries multiple diary WhatsApp notifications with bounded concurrency
+  /// so class broadcasts can be retried cleanly without flooding the API.
+  Future<
+      ({
+        int sentCount,
+        int skippedCount,
+        List<String> failedEntryIds,
+        String? firstError,
+      })> retryDiaryEntriesBatch({
+    required List<({String entryId, String learnerId, String classroomId})>
+        items,
+    required bool isLiveSynced,
+  }) async {
+    if (!isLiveSynced || !_ref.read(firebaseReadyProvider)) {
+      throw StateError(
+        'Connect to live Firebase with deployed Cloud Functions to send WhatsApp messages.',
+      );
+    }
+    var sentCount = 0;
+    var skippedCount = 0;
+    final failedEntryIds = <String>[];
+    String? firstError;
+
+    const batchWidth = 3;
+    for (var i = 0; i < items.length; i += batchWidth) {
+      final end = (i + batchWidth) > items.length ? items.length : (i + batchWidth);
+      final chunk = items.sublist(i, end);
+      await Future.wait(
+        chunk.map((item) async {
+          try {
+            final res = await retryDiaryEntry(
+              entryId: item.entryId,
+              learnerId: item.learnerId,
+              classroomId: item.classroomId,
+              isLiveSynced: isLiveSynced,
+            );
+            if (res.status == DiaryWhatsAppStatus.sent) {
+              sentCount++;
+            } else if (res.status == DiaryWhatsAppStatus.skipped) {
+              skippedCount++;
+            } else {
+              failedEntryIds.add(item.entryId);
+              firstError ??= res.errorMessage ?? 'WhatsApp delivery failed.';
+            }
+          } catch (e) {
+            failedEntryIds.add(item.entryId);
+            firstError ??= e.toString();
+          }
+        }),
+      );
+    }
+
+    return (
+      sentCount: sentCount,
+      skippedCount: skippedCount,
+      failedEntryIds: failedEntryIds,
+      firstError: firstError,
+    );
+  }
 }
 
 final diaryWhatsAppControllerProvider =

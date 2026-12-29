@@ -7,6 +7,7 @@ import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/bulk_selection_bar.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../data/diary_whatsapp_service.dart';
@@ -34,6 +35,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
   bool _showWhatsAppGuide = false;
   String? _loadedClassroomId;
   String? _loadedDate;
+  final Set<String> _selectedEntryIds = {};
 
   @override
   void initState() {
@@ -77,6 +79,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
         '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
     setState(() {
       _selectedDate = formatted;
+      _selectedEntryIds.clear();
       _hasLoadedSelectedLogs =
           _loadedClassroomId == _selectedClassroomId &&
           _loadedDate == formatted;
@@ -356,6 +359,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                         if (v == null) return;
                         setState(() {
                           _selectedClassroomId = v;
+                          _selectedEntryIds.clear();
                           _hasLoadedSelectedLogs =
                               _loadedClassroomId == v &&
                               _loadedDate == _selectedDate;
@@ -409,15 +413,20 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                       ),
                     ),
                   ],
-                  onChanged: (v) =>
-                      setState(() => _selectedCompetency = v ?? 'all'),
+                  onChanged: (v) => setState(() {
+                    _selectedCompetency = v ?? 'all';
+                    _selectedEntryIds.clear();
+                  }),
                 ),
               ),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: ScholaSegmentedSwitch<String>(
                   selected: _ackFilter,
-                  onChanged: (v) => setState(() => _ackFilter = v),
+                  onChanged: (v) => setState(() {
+                    _ackFilter = v;
+                    _selectedEntryIds.clear();
+                  }),
                   options: const [
                     ScholaSegmentOption(value: 'all', label: 'All'),
                     ScholaSegmentOption(
@@ -497,8 +506,120 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                       )
                     : null),
           )
-        else
+        else ...[
+          if (!isParent) ...[
+            Builder(
+              builder: (_) {
+                final visibleIds = filtered.map((e) => e.id).toSet();
+                final selectedEntries = filtered
+                    .where((e) => _selectedEntryIds.contains(e.id))
+                    .toList();
+                final failedOrSkippedIds = filtered
+                    .where((e) {
+                      final st = waState.logsByEntryId[e.id]?.status;
+                      return st == DiaryWhatsAppStatus.failed ||
+                          st == DiaryWhatsAppStatus.skipped;
+                    })
+                    .map((e) => e.id)
+                    .toSet();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      BulkSelectionBar(
+                        isBusy: isBusy,
+                        visibleCount: filtered.length,
+                        selectedCount: selectedEntries.length,
+                        itemLabelPlural:
+                            filtered.length == 1 ? 'note' : 'notes',
+                        onToggleSelectAllVisible: () => setState(() {
+                          if (selectedEntries.length >= visibleIds.length) {
+                            _selectedEntryIds.removeAll(visibleIds);
+                          } else {
+                            _selectedEntryIds.addAll(visibleIds);
+                          }
+                        }),
+                        onClearSelection: () =>
+                            setState(() => _selectedEntryIds.clear()),
+                        actions: [
+                          if (failedOrSkippedIds.isNotEmpty)
+                            TextButton.icon(
+                              onPressed: isBusy
+                                  ? null
+                                  : () => setState(() {
+                                      _selectedEntryIds
+                                        ..clear()
+                                        ..addAll(failedOrSkippedIds);
+                                    }),
+                              icon: const Icon(
+                                Icons.warning_amber_outlined,
+                                size: 15,
+                              ),
+                              label: Text(
+                                'Select Failed (${failedOrSkippedIds.length})',
+                              ),
+                            ),
+                          FilledButton.icon(
+                            onPressed: isBusy
+                                ? null
+                                : () => _handleBatchRetryWhatsApp(
+                                      context,
+                                      entries: selectedEntries,
+                                      waState: waState,
+                                      isLiveSynced: ecs.isLiveSynced,
+                                    ),
+                            icon: const Icon(Icons.replay_outlined, size: 15),
+                            label: const Text('Retry WhatsApp'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: isBusy
+                                ? null
+                                : () => _confirmBatchDeleteDiaryEntries(
+                                      context,
+                                      selectedEntries,
+                                    ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: p.danger,
+                            ),
+                            icon: const Icon(Icons.delete_outline, size: 15),
+                            label: const Text('Delete Selected'),
+                          ),
+                        ],
+                      ),
+                      if (failedOrSkippedIds.isNotEmpty &&
+                          selectedEntries.isEmpty) ...[
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: isBusy
+                                ? null
+                                : () => setState(() {
+                                    _selectedEntryIds
+                                      ..clear()
+                                      ..addAll(failedOrSkippedIds);
+                                  }),
+                            icon: Icon(
+                              Icons.replay_outlined,
+                              size: 15,
+                              color: p.warning,
+                            ),
+                            label: Text(
+                              'Select ${failedOrSkippedIds.length} failed/skipped WhatsApp ${failedOrSkippedIds.length == 1 ? 'note' : 'notes'} to retry together',
+                              style: TextStyle(fontSize: 12, color: p.warning),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
           ...filtered.map((entry) {
+            final isSelected = !isParent && _selectedEntryIds.contains(entry.id);
             final learner = ecs.findAnyLearnerById(entry.learnerId);
             final teacher =
                 ecs.teachers.where((t) => t.id == entry.teacherId).firstOrNull;
@@ -514,6 +635,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
             return ScholaCard(
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(16),
+              borderColor: isSelected ? p.primary : p.border,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -521,6 +643,26 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (!isParent)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: Checkbox(
+                              value: isSelected,
+                              onChanged: isBusy
+                                  ? null
+                                  : (checked) => setState(() {
+                                      if (checked ?? false) {
+                                        _selectedEntryIds.add(entry.id);
+                                      } else {
+                                        _selectedEntryIds.remove(entry.id);
+                                      }
+                                    }),
+                            ),
+                          ),
+                        ),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -733,6 +875,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
               ),
             );
           }),
+        ],
             ],
           ),
         ),
@@ -1040,6 +1183,167 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
         message: 'Removed diary note from ${entry.effectiveAcademicYear}.',
       );
     });
+  }
+
+  Future<void> _handleBatchRetryWhatsApp(
+    BuildContext context, {
+    required List<DiaryEntryEntity> entries,
+    required DiaryWhatsAppState waState,
+    required bool isLiveSynced,
+  }) async {
+    final candidates = entries
+        .where(
+          (e) =>
+              waState.logsByEntryId[e.id]?.status != DiaryWhatsAppStatus.sent,
+        )
+        .toList();
+    final alreadySentSkipped = entries.length - candidates.length;
+    if (candidates.isEmpty) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.info,
+        message: 'All selected entries were already sent via WhatsApp.',
+      );
+      return;
+    }
+
+    await runLockedAction(() async {
+      final res = await ref
+          .read(diaryWhatsAppControllerProvider.notifier)
+          .retryDiaryEntriesBatch(
+            items: [
+              for (final e in candidates)
+                (
+                  entryId: e.id,
+                  learnerId: e.learnerId,
+                  classroomId: e.classroomId,
+                ),
+            ],
+            isLiveSynced: isLiveSynced,
+          );
+      if (!mounted) return;
+      setState(() {
+        _selectedEntryIds
+          ..clear()
+          ..addAll(res.failedEntryIds);
+      });
+      if (!context.mounted) return;
+      final totalSkipped = alreadySentSkipped + res.skippedCount;
+      final parts = <String>[
+        '${res.sentCount} sent',
+        if (totalSkipped > 0) '$totalSkipped skipped',
+        if (res.failedEntryIds.isNotEmpty)
+          '${res.failedEntryIds.length} failed${res.firstError != null ? ' (${res.firstError})' : ''}',
+      ];
+      showActionSnackBar(
+        context,
+        kind: res.failedEntryIds.isNotEmpty
+            ? (res.sentCount > 0
+                ? ActionFeedbackKind.warning
+                : ActionFeedbackKind.error)
+            : (res.sentCount > 0
+                ? ActionFeedbackKind.success
+                : ActionFeedbackKind.info),
+        duration: const Duration(seconds: 6),
+        message: 'WhatsApp retry complete: ${parts.join(' · ')}.',
+      );
+    }, blockingMessage: 'Retrying WhatsApp messages...');
+  }
+
+  Future<void> _confirmBatchDeleteDiaryEntries(
+    BuildContext context,
+    List<DiaryEntryEntity> entries,
+  ) async {
+    if (entries.isEmpty) return;
+    final p = context.schola;
+    final confirmCtrl = TextEditingController();
+    final needsTypedConfirm = entries.length >= 5;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (_, setModalState) {
+          final canDelete = !needsTypedConfirm ||
+              confirmCtrl.text.trim() == '${entries.length}';
+          return AlertDialog(
+            title: Text('Delete ${entries.length} Diary Notes?'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'This permanently removes ${entries.length} selected diary ${entries.length == 1 ? 'note' : 'notes'}. This cannot be undone.',
+                    style: TextStyle(fontSize: 13, color: p.textSecondary),
+                  ),
+                  if (needsTypedConfirm) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: confirmCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setModalState(() {}),
+                      decoration: InputDecoration(
+                        labelText: 'Type ${entries.length} to confirm *',
+                        hintText: '${entries.length}',
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: p.danger),
+                onPressed: canDelete
+                    ? () => Navigator.of(dialogCtx).pop(true)
+                    : null,
+                child: Text('Delete ${entries.length}'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    confirmCtrl.dispose();
+    if (confirmed != true || !context.mounted) return;
+
+    await runLockedAction(() async {
+      final notifier = ref.read(schoolEcsProvider.notifier);
+      var deleted = 0;
+      final failedIds = <String>[];
+      for (final entry in entries) {
+        try {
+          await notifier.deleteDiaryEntry(
+            entry.id,
+            academicYear: entry.effectiveAcademicYear,
+          );
+          deleted++;
+        } catch (_) {
+          failedIds.add(entry.id);
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _selectedEntryIds
+          ..clear()
+          ..addAll(failedIds);
+      });
+      if (!context.mounted) return;
+      showActionSnackBar(
+        context,
+        kind: failedIds.isEmpty
+            ? ActionFeedbackKind.info
+            : ActionFeedbackKind.warning,
+        message: failedIds.isEmpty
+            ? 'Deleted $deleted diary ${deleted == 1 ? 'note' : 'notes'}.'
+            : 'Deleted $deleted note(s); ${failedIds.length} failed.',
+      );
+    }, blockingMessage: 'Deleting diary notes...');
   }
 
   Future<void> _handleParentSignOff(

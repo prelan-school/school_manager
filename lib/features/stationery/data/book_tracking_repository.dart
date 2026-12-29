@@ -636,6 +636,93 @@ class BookTrackingNotifier extends StateNotifier<BookTrackingState> {
     }
   }
 
+  /// Updates multiple book assignments in small parallel transaction chunks,
+  /// skipping items already in [nextStatus] (unless changing condition) and
+  /// preserving `book_sku_locks` uniqueness on every update.
+  Future<BulkBookUpdateResult> bulkUpdateAssignmentStatus({
+    required List<BookAssignmentEntity> assignments,
+    required BookAssignmentStatus nextStatus,
+    BookReturnCondition? condition,
+    String? notes,
+  }) async {
+    final cleanNotes = (notes ?? '').trim();
+    if (cleanNotes.length > 400) {
+      throw const BookTrackingException(
+        'Notes must be 400 characters or fewer.',
+      );
+    }
+
+    final uniqueById = <String, BookAssignmentEntity>{
+      for (final a in assignments) a.id: a,
+    };
+    final toUpdate = <BookAssignmentEntity>[];
+    var skipped = 0;
+
+    for (final item in uniqueById.values) {
+      final sameStatus = item.status == nextStatus;
+      final sameCondition =
+          nextStatus != BookAssignmentStatus.returned ||
+          condition == null ||
+          item.condition == condition;
+      final sameNotes = cleanNotes.isEmpty || item.notes == cleanNotes;
+      if (sameStatus && sameCondition && sameNotes) {
+        skipped++;
+        continue;
+      }
+      toUpdate.add(item);
+    }
+
+    var updated = 0;
+    final failures = <({String id, String sku, String reason})>[];
+    const chunkWidth = 8;
+
+    for (var i = 0; i < toUpdate.length; i += chunkWidth) {
+      final end = (i + chunkWidth) > toUpdate.length
+          ? toUpdate.length
+          : (i + chunkWidth);
+      final chunk = toUpdate.sublist(i, end);
+      await Future.wait(
+        chunk.map((item) async {
+          try {
+            await updateAssignmentStatus(
+              assignment: item,
+              nextStatus: nextStatus,
+              condition: nextStatus == BookAssignmentStatus.returned
+                  ? condition
+                  : null,
+              notes: cleanNotes.isNotEmpty ? cleanNotes : item.notes,
+            );
+            updated++;
+          } catch (e) {
+            failures.add((
+              id: item.id,
+              sku: item.sku,
+              reason: e.toString(),
+            ));
+          }
+        }),
+      );
+    }
+
+    final statusVerb = switch (nextStatus) {
+      BookAssignmentStatus.returned => 'marked returned',
+      BookAssignmentStatus.lost => 'marked lost',
+      BookAssignmentStatus.given => 'restored to given',
+    };
+    final parts = <String>[
+      '$updated $statusVerb',
+      if (skipped > 0) '$skipped skipped',
+      if (failures.isNotEmpty)
+        '${failures.length} failed (${failures.first.sku}: ${failures.first.reason})',
+    ];
+    return BulkBookUpdateResult(
+      updatedCount: updated,
+      skippedCount: skipped,
+      failures: failures,
+      summaryMessage: parts.join(' · '),
+    );
+  }
+
   Future<void> deleteAssignment(BookAssignmentEntity assignment) async {
     if (!_useFirestore || _db == null) {
       _demoAssignments.removeWhere((a) => a.id == assignment.id);
@@ -710,3 +797,17 @@ final bookTrackingProvider =
         currentUser: currentUser,
       );
     });
+
+class BulkBookUpdateResult {
+  const BulkBookUpdateResult({
+    required this.updatedCount,
+    required this.skippedCount,
+    required this.failures,
+    required this.summaryMessage,
+  });
+
+  final int updatedCount;
+  final int skippedCount;
+  final List<({String id, String sku, String reason})> failures;
+  final String summaryMessage;
+}

@@ -11,10 +11,12 @@ import '../../../core/i18n/i18n.dart';
 import '../../../core/platform/web_io.dart';
 import '../../../core/utils/csv.dart';
 import '../../../core/utils/print_report.dart';
+import '../../../core/widgets/bulk_selection_bar.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/learner.dart';
 import '../domain/learner_longitudinal_system.dart';
+import 'widgets/bulk_learner_action_dialog.dart';
 
 class LearnersDirectoryPage extends ConsumerStatefulWidget {
   const LearnersDirectoryPage({super.key});
@@ -36,6 +38,7 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
   bool _pageDataLoading = false;
   final Set<String> _loadedEnrolledClassIds = {};
   final Set<String> _loadedExitedScopes = {};
+  final Set<String> _selectedLearnerIds = {};
 
   @override
   void initState() {
@@ -157,6 +160,85 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
     );
   }
 
+  void _exportLearnersCsv({
+    required List<LearnerEntity> learners,
+    required List<ExitedLearnerRecord> exitedRecords,
+    required Map<String, String> classNameById,
+    bool selectedOnly = false,
+  }) {
+    String className(String id) => classNameById[id] ?? id;
+    final date = DateTime.now().toIso8601String().substring(0, 10);
+    final suffix = selectedOnly ? '-selected' : '';
+    if (_cohort == 'enrolled') {
+      final csv = toCsv<LearnerEntity>(learners, [
+        CsvColumn('Admission No', (l) => l.admissionNo),
+        CsvColumn('Name', (l) => l.name),
+        CsvColumn('Class', (l) => className(l.classroomId)),
+        CsvColumn('Status', (l) => l.enrollmentStatus),
+        CsvColumn('Registered', (l) => l.registeredAt),
+        CsvColumn('Parent/Guardian', (l) => l.parentName),
+        CsvColumn('Parent Email', (l) => l.parentEmail),
+        CsvColumn('Guardian Phone', (l) => l.guardianPhone),
+      ]);
+      downloadTextFile('learners-enrolled$suffix-$date.csv', csv);
+    } else {
+      final csv = toCsv<ExitedLearnerRecord>(exitedRecords, [
+        CsvColumn('Admission No', (r) => r.learner.admissionNo),
+        CsvColumn('Name', (r) => r.learner.name),
+        CsvColumn('Cohort', (r) => r.exitType),
+        CsvColumn('Exit Year', (r) => r.exitYear),
+        CsvColumn(
+          'Last Class',
+          (r) => r.previousClassroomName ?? className(r.learner.classroomId),
+        ),
+        CsvColumn('Reason', (r) => r.exitReason),
+        CsvColumn('Destination School', (r) => r.destinationSchool ?? ''),
+        CsvColumn('Parent/Guardian', (r) => r.learner.parentName),
+        CsvColumn('Guardian Phone', (r) => r.learner.guardianPhone),
+      ]);
+      downloadTextFile(
+        'learners-$_cohort-${_exitedYear.toLowerCase()}$suffix-$date.csv',
+        csv,
+      );
+    }
+  }
+
+  Future<void> _runBulkLearnerAction(
+    BuildContext context,
+    SchoolEcsState ecs,
+    BulkLearnerActionType action,
+    List<LearnerEntity> selectedLearners,
+  ) async {
+    if (selectedLearners.isEmpty) return;
+    final notifier = ref.read(schoolEcsProvider.notifier);
+    final result = await showBulkLearnerActionDialog(
+      context: context,
+      ecs: ecs,
+      notifier: notifier,
+      action: action,
+      learners: selectedLearners,
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _selectedLearnerIds.clear();
+      // Keep only failed rows selected so the admin can retry in one click.
+      for (final failure in result.failures) {
+        _selectedLearnerIds.add(failure.learnerId);
+      }
+    });
+    if (!context.mounted) return;
+    showBulkLearnerResultSnackBar(
+      context: context,
+      notifier: notifier,
+      result: result,
+      onAfterUndo: () {
+        if (mounted) {
+          setState(() => _selectedLearnerIds.clear());
+        }
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(langProvider); // rebuild when the language changes
@@ -166,6 +248,7 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
           _classroomId = next;
           _cohort = 'enrolled';
           _currentPage = 0;
+          _selectedLearnerIds.clear();
         });
         ref.read(learnersFilterClassroomProvider.notifier).state = null;
         if (ref.read(schoolEcsProvider).isLiveSynced) {
@@ -270,6 +353,20 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
         ? (role == PortalRole.teacher ? 'All My Classes' : 'All Classrooms')
         : (classNameById[effectiveClassroomId] ?? effectiveClassroomId);
 
+    final isAdmin = role == PortalRole.admin;
+    final visibleIds = displayLearners.map((l) => l.id).toSet();
+    final effectiveSelectedLearners = isAdmin
+        ? displayLearners
+            .where((l) => _selectedLearnerIds.contains(l.id))
+            .toList()
+        : const <LearnerEntity>[];
+    final effectiveSelectedCount = effectiveSelectedLearners.length;
+    final effectiveSelectedExited = isAdmin
+        ? filteredExited
+            .where((r) => _selectedLearnerIds.contains(r.id))
+            .toList()
+        : const <ExitedLearnerRecord>[];
+
     final showPageOverlay = _pageDataLoading;
 
     return ScholaPageContainer(
@@ -299,53 +396,11 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
               OutlinedButton.icon(
                 onPressed: displayLearners.isEmpty
                     ? null
-                    : () {
-                        String className(String id) =>
-                            classNameById[id] ?? id;
-                        if (_cohort == 'enrolled') {
-                          final csv = toCsv<LearnerEntity>(displayLearners, [
-                            CsvColumn('Admission No', (l) => l.admissionNo),
-                            CsvColumn('Name', (l) => l.name),
-                            CsvColumn('Class', (l) => className(l.classroomId)),
-                            CsvColumn('Status', (l) => l.enrollmentStatus),
-                            CsvColumn('Registered', (l) => l.registeredAt),
-                            CsvColumn('Parent/Guardian', (l) => l.parentName),
-                            CsvColumn('Parent Email', (l) => l.parentEmail),
-                            CsvColumn('Guardian Phone', (l) => l.guardianPhone),
-                          ]);
-                          downloadTextFile(
-                            'learners-enrolled-${DateTime.now().toIso8601String().substring(0, 10)}.csv',
-                            csv,
-                          );
-                        } else {
-                          final csv = toCsv<ExitedLearnerRecord>(filteredExited, [
-                            CsvColumn('Admission No', (r) => r.learner.admissionNo),
-                            CsvColumn('Name', (r) => r.learner.name),
-                            CsvColumn('Cohort', (r) => r.exitType),
-                            CsvColumn('Exit Year', (r) => r.exitYear),
-                            CsvColumn(
-                              'Last Class',
-                              (r) =>
-                                  r.previousClassroomName ??
-                                  className(r.learner.classroomId),
-                            ),
-                            CsvColumn('Reason', (r) => r.exitReason),
-                            CsvColumn(
-                              'Destination School',
-                              (r) => r.destinationSchool ?? '',
-                            ),
-                            CsvColumn('Parent/Guardian', (r) => r.learner.parentName),
-                            CsvColumn(
-                              'Guardian Phone',
-                              (r) => r.learner.guardianPhone,
-                            ),
-                          ]);
-                          downloadTextFile(
-                            'learners-$_cohort-${_exitedYear.toLowerCase()}-${DateTime.now().toIso8601String().substring(0, 10)}.csv',
-                            csv,
-                          );
-                        }
-                      },
+                    : () => _exportLearnersCsv(
+                        learners: displayLearners,
+                        exitedRecords: filteredExited,
+                        classNameById: classNameById,
+                      ),
                 icon: const Icon(Icons.download_outlined, size: 15),
                 label: const Text('Export CSV'),
               ),
@@ -391,6 +446,7 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                             setState(() {
                               _search = '';
                               _currentPage = 0;
+                              _selectedLearnerIds.clear();
                             });
                           },
                         );
@@ -406,6 +462,7 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                         setState(() {
                           _search = v;
                           _currentPage = 0;
+                          _selectedLearnerIds.clear();
                         });
                       },
                     );
@@ -453,6 +510,7 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                           setState(() {
                             _classroomId = v;
                             _currentPage = 0;
+                            _selectedLearnerIds.clear();
                           });
                         }
                       },
@@ -491,6 +549,7 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                         setState(() {
                           _exitedYear = v;
                           _currentPage = 0;
+                          _selectedLearnerIds.clear();
                         });
                       }
                     },
@@ -534,6 +593,7 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
               onChanged: (next) => setState(() {
                 _cohort = next;
                 _currentPage = 0;
+                _selectedLearnerIds.clear();
               }),
               options: [
                 ScholaSegmentOption(
@@ -644,6 +704,79 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                 : null,
           )
         else ...[
+          if (isAdmin) ...[
+            BulkSelectionBar(
+              visibleCount: displayLearners.length,
+              selectedCount: effectiveSelectedCount,
+              itemLabelPlural: displayLearners.length == 1
+                  ? 'learner'
+                  : 'learners',
+              onToggleSelectAllVisible: () => setState(() {
+                if (effectiveSelectedCount >= visibleIds.length) {
+                  _selectedLearnerIds.removeAll(visibleIds);
+                } else {
+                  _selectedLearnerIds.addAll(visibleIds);
+                }
+              }),
+              onClearSelection: () =>
+                  setState(() => _selectedLearnerIds.clear()),
+              actions: [
+                if (_cohort == 'enrolled') ...[
+                  OutlinedButton.icon(
+                    onPressed: () => _runBulkLearnerAction(
+                      context,
+                      ecs,
+                      BulkLearnerActionType.promote,
+                      effectiveSelectedLearners,
+                    ),
+                    icon: const Icon(Icons.drive_file_move_outlined, size: 15),
+                    label: const Text('Promote / Move'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => _runBulkLearnerAction(
+                      context,
+                      ecs,
+                      BulkLearnerActionType.graduate,
+                      effectiveSelectedLearners,
+                    ),
+                    icon: const Icon(Icons.workspace_premium_outlined, size: 15),
+                    label: const Text('Graduate'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _runBulkLearnerAction(
+                      context,
+                      ecs,
+                      BulkLearnerActionType.transfer,
+                      effectiveSelectedLearners,
+                    ),
+                    icon: const Icon(Icons.swap_horiz_outlined, size: 15),
+                    label: const Text('Transfer'),
+                  ),
+                ] else
+                  FilledButton.icon(
+                    onPressed: () => _runBulkLearnerAction(
+                      context,
+                      ecs,
+                      BulkLearnerActionType.reenroll,
+                      effectiveSelectedLearners,
+                    ),
+                    icon: const Icon(Icons.restore_outlined, size: 15),
+                    label: const Text('Re-enroll'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: () => _exportLearnersCsv(
+                    learners: effectiveSelectedLearners,
+                    exitedRecords: effectiveSelectedExited,
+                    classNameById: classNameById,
+                    selectedOnly: true,
+                  ),
+                  icon: const Icon(Icons.download_outlined, size: 15),
+                  label: const Text('Export Selected'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           LayoutBuilder(
             builder: (context, constraints) {
               final twoCols = constraints.maxWidth >= 820;
@@ -700,17 +833,40 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
                           : p.indigoSoftBorder)
                       : (isActive ? p.successBorder : p.warningBorder);
 
+                  final isCardSelected =
+                      isAdmin && _selectedLearnerIds.contains(learner.id);
                   return SizedBox(
                     width: cardWidth,
                     child: ScholaCard(
                       padding: const EdgeInsets.all(18),
-                      borderColor: isSelectedChild ? p.primary : p.border,
+                      borderColor: (isSelectedChild || isCardSelected)
+                          ? p.primary
+                          : p.border,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              if (isAdmin) ...[
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: Checkbox(
+                                      value: isCardSelected,
+                                      onChanged: (checked) => setState(() {
+                                        if (checked ?? false) {
+                                          _selectedLearnerIds.add(learner.id);
+                                        } else {
+                                          _selectedLearnerIds.remove(learner.id);
+                                        }
+                                      }),
+                                    ),
+                                  ),
+                                ),
+                              ],
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,

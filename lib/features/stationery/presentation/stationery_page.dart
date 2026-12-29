@@ -5,6 +5,7 @@ import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/teacher_scope.dart';
 import '../../../core/widgets/action_feedback.dart';
+import '../../../core/widgets/bulk_selection_bar.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../learners/domain/learner.dart';
@@ -28,6 +29,8 @@ class _StationeryPageState extends ConsumerState<StationeryPage> {
   BookAssignmentStatus? _statusFilter;
   String? _lastParentChildLoaded;
   bool _loadingClassLearners = false;
+  bool _bulkUpdating = false;
+  final Set<String> _selectedAssignmentIds = {};
 
   final _searchCtrl = TextEditingController();
   final _titleSearchCtrl = TextEditingController();
@@ -139,6 +142,286 @@ class _StationeryPageState extends ConsumerState<StationeryPage> {
         await notifier.loadAssignmentsByStatus(_statusFilter);
         break;
     }
+    if (mounted) {
+      setState(() => _selectedAssignmentIds.clear());
+    }
+  }
+
+  Future<void> _openBulkBookStatusDialog({
+    required List<BookAssignmentEntity> selectedItems,
+    required BookAssignmentStatus targetStatus,
+  }) async {
+    if (selectedItems.isEmpty) return;
+
+    final noteCtrl = TextEditingController();
+    var selectedCondition = BookReturnCondition.good;
+    final includedIds = selectedItems.map((a) => a.id).toSet();
+    var showList = selectedItems.length <= 10;
+    var submitting = false;
+    String? error;
+
+    final (title, verb, hint) = switch (targetStatus) {
+      BookAssignmentStatus.returned => (
+        'Mark Books Returned',
+        'Mark Returned',
+        'e.g. End of Term 3 collection',
+      ),
+      BookAssignmentStatus.lost => (
+        'Mark Books Lost',
+        'Mark Lost',
+        'e.g. Reported missing during class audit',
+      ),
+      BookAssignmentStatus.given => (
+        'Restore Books to Given',
+        'Restore',
+        'e.g. Found and returned to learner',
+      ),
+    };
+
+    BulkBookUpdateResult? outcome;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (modalCtx, setModalState) {
+          final p = modalCtx.schola;
+          final includedItems =
+              selectedItems.where((a) => includedIds.contains(a.id)).toList();
+          return AlertDialog(
+            title: Text('$title (${includedItems.length} selected)'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (targetStatus == BookAssignmentStatus.returned) ...[
+                      DropdownButtonFormField<BookReturnCondition>(
+                        key: ValueKey(('bulk_book_cond', selectedCondition)),
+                        initialValue: selectedCondition,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Return Condition *',
+                        ),
+                        items: BookReturnCondition.values
+                            .map(
+                              (c) => DropdownMenuItem(
+                                value: c,
+                                child: Text(c.label),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: submitting
+                            ? null
+                            : (v) {
+                                if (v != null) {
+                                  setModalState(() => selectedCondition = v);
+                                }
+                              },
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    TextField(
+                      controller: noteCtrl,
+                      enabled: !submitting,
+                      maxLength: 400,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        labelText: targetStatus == BookAssignmentStatus.lost
+                            ? 'Reason / Note *'
+                            : 'Shared Note (optional)',
+                        hintText: hint,
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => setModalState(() => showList = !showList),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              showList ? Icons.expand_less : Icons.expand_more,
+                              size: 18,
+                              color: p.textSecondary,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Review copies (${includedItems.length} of ${selectedItems.length}) — uncheck exceptions',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (showList) ...[
+                      const SizedBox(height: 6),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 180),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: selectedItems.length,
+                            separatorBuilder: (_, __) =>
+                                Divider(height: 1, color: p.divider),
+                            itemBuilder: (_, idx) {
+                              final item = selectedItems[idx];
+                              final checked = includedIds.contains(item.id);
+                              return CheckboxListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                value: checked,
+                                onChanged: submitting
+                                    ? null
+                                    : (val) => setModalState(() {
+                                        if (val ?? false) {
+                                          includedIds.add(item.id);
+                                        } else {
+                                          includedIds.remove(item.id);
+                                        }
+                                        error = null;
+                                      }),
+                                title: Text(
+                                  '${item.title} (${item.sku})',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  '${item.learnerName} · ${item.status.label}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (error != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        error!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: p.danger,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: submitting
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: (submitting || includedItems.isEmpty)
+                    ? null
+                    : () async {
+                        final cleanNote = noteCtrl.text.trim();
+                        if (targetStatus == BookAssignmentStatus.lost &&
+                            cleanNote.isEmpty) {
+                          setModalState(
+                            () => error = 'Enter a short reason for marking lost.',
+                          );
+                          return;
+                        }
+                        setModalState(() {
+                          submitting = true;
+                          error = null;
+                        });
+                        if (mounted) setState(() => _bulkUpdating = true);
+                        try {
+                          outcome = await ref
+                              .read(bookTrackingProvider.notifier)
+                              .bulkUpdateAssignmentStatus(
+                                assignments: includedItems,
+                                nextStatus: targetStatus,
+                                condition:
+                                    targetStatus == BookAssignmentStatus.returned
+                                        ? selectedCondition
+                                        : null,
+                                notes: cleanNote,
+                              );
+                          if (dialogCtx.mounted) {
+                            Navigator.of(dialogCtx).pop();
+                          }
+                        } catch (e) {
+                          if (dialogCtx.mounted) {
+                            setModalState(() {
+                              submitting = false;
+                              error = e.toString();
+                            });
+                          }
+                        } finally {
+                          if (mounted) setState(() => _bulkUpdating = false);
+                        }
+                      },
+                child: Text(
+                  submitting ? 'Updating...' : '$verb (${includedItems.length})',
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    noteCtrl.dispose();
+
+    if (outcome == null || !mounted) return;
+    final res = outcome!;
+    setState(() {
+      _selectedAssignmentIds.clear();
+      for (final f in res.failures) {
+        _selectedAssignmentIds.add(f.id);
+      }
+    });
+    showActionSnackBar(
+      context,
+      kind: res.failures.isNotEmpty
+          ? (res.updatedCount > 0
+              ? ActionFeedbackKind.warning
+              : ActionFeedbackKind.error)
+          : (res.updatedCount > 0
+              ? ActionFeedbackKind.success
+              : ActionFeedbackKind.info),
+      duration: const Duration(seconds: 6),
+      message: res.summaryMessage,
+    );
   }
 
   Future<void> _confirmDeleteAssignment(BookAssignmentEntity item) async {
@@ -521,6 +804,77 @@ class _StationeryPageState extends ConsumerState<StationeryPage> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (!isParent) ...[
+                  Builder(
+                    builder: (_) {
+                      final visibleIds =
+                          filteredAssignments.map((a) => a.id).toSet();
+                      final selectedItems = filteredAssignments
+                          .where((a) => _selectedAssignmentIds.contains(a.id))
+                          .toList();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: BulkSelectionBar(
+                          isBusy: _bulkUpdating,
+                          visibleCount: filteredAssignments.length,
+                          selectedCount: selectedItems.length,
+                          itemLabelPlural: filteredAssignments.length == 1
+                              ? 'copy'
+                              : 'copies',
+                          onToggleSelectAllVisible: () => setState(() {
+                            if (selectedItems.length >= visibleIds.length) {
+                              _selectedAssignmentIds.removeAll(visibleIds);
+                            } else {
+                              _selectedAssignmentIds.addAll(visibleIds);
+                            }
+                          }),
+                          onClearSelection: () =>
+                              setState(() => _selectedAssignmentIds.clear()),
+                          actions: [
+                            FilledButton.icon(
+                              onPressed: _bulkUpdating
+                                  ? null
+                                  : () => _openBulkBookStatusDialog(
+                                        selectedItems: selectedItems,
+                                        targetStatus:
+                                            BookAssignmentStatus.returned,
+                                      ),
+                              icon: const Icon(
+                                Icons.assignment_returned_outlined,
+                                size: 15,
+                              ),
+                              label: const Text('Mark Returned'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _bulkUpdating
+                                  ? null
+                                  : () => _openBulkBookStatusDialog(
+                                        selectedItems: selectedItems,
+                                        targetStatus: BookAssignmentStatus.lost,
+                                      ),
+                              icon: const Icon(
+                                Icons.report_problem_outlined,
+                                size: 15,
+                              ),
+                              label: const Text('Mark Lost'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _bulkUpdating
+                                  ? null
+                                  : () => _openBulkBookStatusDialog(
+                                        selectedItems: selectedItems,
+                                        targetStatus:
+                                            BookAssignmentStatus.given,
+                                      ),
+                              icon: const Icon(Icons.undo, size: 15),
+                              label: const Text('Restore Given'),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ],
                 for (final item in filteredAssignments) ...[
                   _buildAssignmentCard(
                     p: p,
@@ -588,7 +942,10 @@ class _StationeryPageState extends ConsumerState<StationeryPage> {
             children: [
               ScholaSegmentedSwitch<_BooksLoadMode>(
                 selected: _loadMode,
-                onChanged: (next) => setState(() => _loadMode = next),
+                onChanged: (next) => setState(() {
+                  _loadMode = next;
+                  _selectedAssignmentIds.clear();
+                }),
                 options: [
                   const ScholaSegmentOption(
                     value: _BooksLoadMode.classroom,
@@ -650,6 +1007,7 @@ class _StationeryPageState extends ConsumerState<StationeryPage> {
                       setState(() {
                         _selectedClassroomId = v;
                         _selectedLearnerId = null;
+                        _selectedAssignmentIds.clear();
                       });
                       if (_loadMode == _BooksLoadMode.learner) {
                         _loadLearnersForSelectedClass(v);
@@ -692,7 +1050,10 @@ class _StationeryPageState extends ConsumerState<StationeryPage> {
                             ),
                           ),
                       ],
-                      onChanged: (v) => setState(() => _selectedLearnerId = v),
+                      onChanged: (v) => setState(() {
+                        _selectedLearnerId = v;
+                        _selectedAssignmentIds.clear();
+                      }),
                     ),
                   ),
                 ),
@@ -700,7 +1061,9 @@ class _StationeryPageState extends ConsumerState<StationeryPage> {
                 width: 260,
                 child: TextField(
                   controller: _searchCtrl,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => setState(() {
+                    _selectedAssignmentIds.clear();
+                  }),
                   decoration: const InputDecoration(
                     prefixIcon: Icon(Icons.search, size: 18),
                     hintText: 'Search title, SKU, or learner...',
@@ -757,7 +1120,10 @@ class _StationeryPageState extends ConsumerState<StationeryPage> {
           ChoiceChip(
             label: Text(label),
             selected: _statusFilter == value,
-            onSelected: (_) => setState(() => _statusFilter = value),
+            onSelected: (_) => setState(() {
+              _statusFilter = value;
+              _selectedAssignmentIds.clear();
+            }),
           ),
       ],
     );
@@ -798,8 +1164,10 @@ class _StationeryPageState extends ConsumerState<StationeryPage> {
         ? '${classroom.gradeLevel} — ${classroom.name}'
         : item.gradeLevel;
 
+    final isSelected = !isParent && _selectedAssignmentIds.contains(item.id);
     return ScholaCard(
       padding: const EdgeInsets.all(16),
+      borderColor: isSelected ? p.primary : p.border,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -811,9 +1179,34 @@ class _StationeryPageState extends ConsumerState<StationeryPage> {
             children: [
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 680),
-                child: Column(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (!isParent)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6, top: 1),
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: Checkbox(
+                            value: isSelected,
+                            onChanged: _bulkUpdating
+                                ? null
+                                : (checked) => setState(() {
+                                    if (checked ?? false) {
+                                      _selectedAssignmentIds.add(item.id);
+                                    } else {
+                                      _selectedAssignmentIds.remove(item.id);
+                                    }
+                                  }),
+                          ),
+                        ),
+                      ),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                     Text(
                       item.title,
                       style: TextStyle(
@@ -830,6 +1223,9 @@ class _StationeryPageState extends ConsumerState<StationeryPage> {
                         fontWeight: FontWeight.w600,
                         color: p.textSecondary,
                       ),
+                    ),
+                      ],
+                    ),
                     ),
                   ],
                 ),
