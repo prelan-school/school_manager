@@ -209,6 +209,25 @@ Future<void> showTimetableSlotEditorDialog(
   final ecs = ref.read(schoolEcsProvider);
   final notifier = ref.read(schoolEcsProvider.notifier);
   if (ecs.classrooms.isEmpty) {
+    showActionSnackBar(
+      context,
+      kind: ActionFeedbackKind.warning,
+      duration: const Duration(seconds: 5),
+      message: 'Create a class stream first before adding timetable periods.',
+      action: SnackBarAction(
+        label: 'New Class',
+        textColor: Colors.white,
+        onPressed: () {
+          if (context.mounted) {
+            showTimetableCreateClassDialog(
+              context,
+              ref,
+              onClassroomSelected: onClassroomSelected,
+            );
+          }
+        },
+      ),
+    );
     return;
   }
 

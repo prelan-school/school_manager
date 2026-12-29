@@ -23,7 +23,7 @@ class TimetablePage extends ConsumerStatefulWidget {
 }
 
 class _TimetablePageState extends ConsumerState<TimetablePage> {
-  String _classroomId = 'cls_5a';
+  String _classroomId = '';
   _TimetableViewMode _viewMode = _TimetableViewMode.classView;
   bool _initializedDefaultMode = false;
   String? _selectedTeacherId;
@@ -84,15 +84,19 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
     final notifier = ref.read(schoolEcsProvider.notifier);
     final scope = TeacherScope.resolve(ecs, role: role, user: user);
 
-    if (!ecs.classrooms.any((c) => c.id == _classroomId) &&
-        ecs.classrooms.isNotEmpty) {
-      _classroomId = ecs.classrooms.first.id;
+    if (!ecs.classrooms.any((c) => c.id == _classroomId)) {
+      _classroomId = ecs.classrooms.isNotEmpty ? ecs.classrooms.first.id : '';
     }
+    final hasActiveClassroom = ecs.classrooms.any((c) => c.id == _classroomId);
 
-    final mappedDays = notifier.scheduleDaysForClassroom(_classroomId);
-    final slots = ecs.activeYearTimetableSlots
-        .where((s) => s.classroomId == _classroomId)
-        .toList();
+    final mappedDays = hasActiveClassroom
+        ? notifier.scheduleDaysForClassroom(_classroomId)
+        : const <ScheduleDayEntity>[];
+    final slots = hasActiveClassroom
+        ? ecs.activeYearTimetableSlots
+            .where((s) => s.classroomId == _classroomId)
+            .toList()
+        : const <TimetableSlotEntity>[];
     final effectiveViewMode = isTeacher
         ? _TimetableViewMode.teacherMatrix
         : _viewMode;
@@ -136,7 +140,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                 actions: [
                   OutlinedButton.icon(
                     onPressed: () => _loadTimetableData(
-                      classroomId: isTeacher ? null : _classroomId,
+                      classroomId:
+                          (isTeacher || !hasActiveClassroom) ? null : _classroomId,
                       forceRefresh: true,
                     ),
                     icon: const Icon(Icons.refresh, size: 16),
@@ -248,16 +253,18 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                         label: const Text('New Class Stream'),
                       ),
                     Tooltip(
-                      message:
-                          (effectiveViewMode == _TimetableViewMode.classView &&
-                              mappedDays.isEmpty)
+                      message: ecs.classrooms.isEmpty
+                          ? 'Create a class stream first before adding periods'
+                          : (effectiveViewMode == _TimetableViewMode.classView &&
+                                mappedDays.isEmpty)
                           ? 'Map active school days for this class first'
                           : 'Add a lesson, assembly, break, or activity slot',
                       child: FilledButton.icon(
                         onPressed:
-                            (effectiveViewMode ==
-                                    _TimetableViewMode.classView &&
-                                mappedDays.isEmpty)
+                            (ecs.classrooms.isEmpty ||
+                                (effectiveViewMode ==
+                                        _TimetableViewMode.classView &&
+                                    mappedDays.isEmpty))
                             ? null
                             : () => showTimetableSlotEditorDialog(
                                 context,
@@ -310,10 +317,14 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                                 loadingMessage: 'Loading classrooms...',
                                 child: DropdownButtonFormField<String>(
                                   key: ValueKey(('dd_64', _classroomId)),
-                                  initialValue: _classroomId,
+                                  initialValue:
+                                      hasActiveClassroom ? _classroomId : null,
                                   isExpanded: true,
-                                  decoration: const InputDecoration(
+                                  decoration: InputDecoration(
                                     labelText: 'Active Classroom',
+                                    hintText: ecs.classrooms.isEmpty
+                                        ? 'No classrooms yet'
+                                        : null,
                                   ),
                                   items: ecs.classrooms
                                       .map(
@@ -429,7 +440,51 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                             setState(() => _classroomId = id),
                       )
                     else ...[
-                      if (mappedDays.isEmpty)
+                      if (ecs.classrooms.isEmpty)
+                        ScholaEmptyState(
+                          icon: Icons.meeting_room_outlined,
+                          title: 'No class streams yet',
+                          message:
+                              'Create at least one class stream before adding periods or mapping active school days.',
+                          action: isAdmin
+                              ? Wrap(
+                                  spacing: 10,
+                                  runSpacing: 8,
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    FilledButton.icon(
+                                      onPressed: () =>
+                                          showTimetableCreateClassDialog(
+                                            context,
+                                            ref,
+                                            onClassroomSelected: (id) =>
+                                                setState(
+                                                  () => _classroomId = id,
+                                                ),
+                                          ),
+                                      icon: const Icon(
+                                        Icons.meeting_room_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text('New Class Stream'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      onPressed: () =>
+                                          showTimetableManageDaysDialog(
+                                            context,
+                                            ref,
+                                          ),
+                                      icon: const Icon(
+                                        Icons.date_range_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Day Mapping'),
+                                    ),
+                                  ],
+                                )
+                              : null,
+                        )
+                      else if (mappedDays.isEmpty)
                         ScholaEmptyState(
                           icon: Icons.date_range_outlined,
                           title: 'No schedule days mapped',
