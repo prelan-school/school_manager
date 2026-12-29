@@ -17,7 +17,14 @@ class AdminAiService {
   const AdminAiService._();
 
   static const String _modelName = 'gemini-3.5-flash-lite';
+  static const String _vertexLocation = 'global';
   static bool _appCheckActivated = false;
+
+  static FirebaseAI _vertexBackend() => FirebaseAI.vertexAI(
+        appCheck: _appCheckActivated ? FirebaseAppCheck.instance : null,
+        auth: FirebaseAuth.instance,
+        location: _vertexLocation,
+      );
 
   static void setAppCheckActivated(bool active) {
     _appCheckActivated = active;
@@ -35,10 +42,7 @@ class AdminAiService {
         'Firebase is not connected (Demo Mode). Sign in with Firebase to generate live Gemini drafts.',
       );
     }
-    return FirebaseAI.googleAI(
-      appCheck: _appCheckActivated ? FirebaseAppCheck.instance : null,
-      auth: FirebaseAuth.instance,
-    ).generativeModel(
+    return _vertexBackend().generativeModel(
       model: _modelName,
       systemInstruction: Content.system(systemInstruction),
       generationConfig: GenerationConfig(
@@ -155,10 +159,7 @@ class AdminAiService {
     );
     final maskedSnapshot = pseudo.pseudonymize(snapshot);
 
-    final model = FirebaseAI.googleAI(
-      appCheck: _appCheckActivated ? FirebaseAppCheck.instance : null,
-      auth: FirebaseAuth.instance,
-    ).generativeModel(
+    final model = _vertexBackend().generativeModel(
       model: _modelName,
       systemInstruction: Content.system(
         'You are an executive school analytics engine for school administrators. '
