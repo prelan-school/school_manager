@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import '../../../features/auth/data/firebase_auth_repository.dart';
 import '../../../features/auth/domain/auth_user.dart';
@@ -72,11 +71,10 @@ class BookTrackingException implements Exception {
 
 class BookTrackingNotifier extends StateNotifier<BookTrackingState> {
   BookTrackingNotifier({
-    required bool useFirestore,
+    required this._useFirestore,
     FirebaseFirestore? firestore,
     AuthUser? currentUser,
-  }) : _useFirestore = useFirestore,
-       _db = firestore,
+  }) : _db = firestore,
        _user = currentUser,
        super(const BookTrackingState());
 
@@ -97,7 +95,9 @@ class BookTrackingNotifier extends StateNotifier<BookTrackingState> {
     return _user?.uid ?? 'staff';
   }
 
-  List<BookAssignmentEntity> _sortAssignments(List<BookAssignmentEntity> items) {
+  List<BookAssignmentEntity> _sortAssignments(
+    List<BookAssignmentEntity> items,
+  ) {
     final copy = [...items];
     copy.sort((a, b) {
       final ad = a.receivedDate ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -251,7 +251,9 @@ class BookTrackingNotifier extends StateNotifier<BookTrackingState> {
       throw const BookTrackingException('Enter a valid book title.');
     }
     if (title.length > 160) {
-      throw const BookTrackingException('Book title must be 160 characters or fewer.');
+      throw const BookTrackingException(
+        'Book title must be 160 characters or fewer.',
+      );
     }
     if (cleanGrade.isEmpty) {
       throw const BookTrackingException('Select a target grade.');
@@ -276,7 +278,9 @@ class BookTrackingNotifier extends StateNotifier<BookTrackingState> {
         normalizedTitle: normalizedTitle,
         gradeLevel: cleanGrade,
         learningArea: cleanArea,
-        subjectId: subjectId?.trim().isNotEmpty == true ? subjectId!.trim() : null,
+        subjectId: subjectId?.trim().isNotEmpty == true
+            ? subjectId!.trim()
+            : null,
         createdAt: now,
         updatedAt: now,
         createdBy: _actorLabel,
@@ -422,7 +426,9 @@ class BookTrackingNotifier extends StateNotifier<BookTrackingState> {
       throw const BookTrackingException('SKU must be 80 characters or fewer.');
     }
     if (cleanNotes.length > 400) {
-      throw const BookTrackingException('Notes must be 400 characters or fewer.');
+      throw const BookTrackingException(
+        'Notes must be 400 characters or fewer.',
+      );
     }
 
     if (!_useFirestore || _db == null) {
@@ -520,7 +526,9 @@ class BookTrackingNotifier extends StateNotifier<BookTrackingState> {
   }) async {
     final cleanNotes = (notes ?? assignment.notes).trim();
     if (cleanNotes.length > 400) {
-      throw const BookTrackingException('Notes must be 400 characters or fewer.');
+      throw const BookTrackingException(
+        'Notes must be 400 characters or fewer.',
+      );
     }
 
     if (!_useFirestore || _db == null) {
@@ -569,7 +577,9 @@ class BookTrackingNotifier extends StateNotifier<BookTrackingState> {
       final snap = await tx.get(assignmentRef);
       final lockSnap = await tx.get(lockRef);
       if (!snap.exists) {
-        throw const BookTrackingException('This book assignment no longer exists.');
+        throw const BookTrackingException(
+          'This book assignment no longer exists.',
+        );
       }
       final currentData = snap.data() ?? {};
       final currentStatus = BookAssignmentStatus.fromKey(

@@ -50,10 +50,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     required this.useFirestore,
     FirebaseFirestore? firestore,
     AuthUser? currentUser,
-    Future<List<AttendanceRecordEntity>> Function()? parentRollCallFetcher,
+    this._parentRollCallFetcher,
   }) : _db = firestore,
        _currentUser = currentUser,
-       _parentRollCallFetcher = parentRollCallFetcher,
        super(
          useFirestore
              ? emptySchoolEcsState.copyWith(
@@ -1588,18 +1587,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           .where('date', isGreaterThanOrEqualTo: recentAttCutoff)
           .snapshots()
           .listen((snap) {
-        if (!mounted) return;
-        _clearStreamError('Diary live sync');
-        if (snap.docChanges.isEmpty) return;
-        final nextDiary = _applySnapshotDocChanges(
-          state.diaryEntries,
-          snap.docChanges,
-          (id, data) => DiaryEntryEntity.fromMap(id, data),
-          (e) => e.id,
-          sortBy: (a, b) => b.date.compareTo(a.date),
-        );
-        state = state.copyWith(diaryEntries: nextDiary);
-      }, onError: (err) => _recordStreamError('Diary live sync', err)),
+            if (!mounted) return;
+            _clearStreamError('Diary live sync');
+            if (snap.docChanges.isEmpty) return;
+            final nextDiary = _applySnapshotDocChanges(
+              state.diaryEntries,
+              snap.docChanges,
+              (id, data) => DiaryEntryEntity.fromMap(id, data),
+              (e) => e.id,
+              sortBy: (a, b) => b.date.compareTo(a.date),
+            );
+            state = state.copyWith(diaryEntries: nextDiary);
+          }, onError: (err) => _recordStreamError('Diary live sync', err)),
     );
     _subscriptions.add(
       db
@@ -1865,8 +1864,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         final snaps = await coreFuture;
         String? fetchedSchoolName;
         try {
-          final profileDoc =
-              await db.collection('school_settings').doc('profile').get();
+          final profileDoc = await db
+              .collection('school_settings')
+              .doc('profile')
+              .get();
           final rawName = (profileDoc.data()?['schoolName'] as String?)?.trim();
           if (rawName != null && rawName.isNotEmpty) {
             fetchedSchoolName = rawName;
@@ -1993,14 +1994,11 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     state = state.copyWith(schoolName: clean);
     _refCache.saveFromState(state);
     await _writeFirestore(
-      (db) => db.collection('school_settings').doc('profile').set(
-        {
-          'schoolName': clean,
-          'updatedAt': _nowIso(),
-          'updatedBy': _actorName,
-        },
-        SetOptions(merge: true),
-      ),
+      (db) => db.collection('school_settings').doc('profile').set({
+        'schoolName': clean,
+        'updatedAt': _nowIso(),
+        'updatedBy': _actorName,
+      }, SetOptions(merge: true)),
     );
     await _recordAudit(
       action: 'updated',
@@ -2210,8 +2208,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           excludedCount = 0;
         }
         if (!mounted) return;
-        final activeCount =
-            totalCount > excludedCount ? totalCount - excludedCount : 0;
+        final activeCount = totalCount > excludedCount
+            ? totalCount - excludedCount
+            : 0;
         state = state.copyWith(cachedActiveLearnersCount: activeCount);
         _refCache.saveFromState(state, overrideLearnersCount: activeCount);
       },
@@ -2238,13 +2237,18 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         final activeDoc = await db.collection('learners').doc(cleanId).get();
         if (!mounted) return;
         if (activeDoc.exists && activeDoc.data() != null) {
-          final fetched = LearnerEntity.fromMap(activeDoc.id, activeDoc.data()!);
+          final fetched = LearnerEntity.fromMap(
+            activeDoc.id,
+            activeDoc.data()!,
+          );
           final merged = _mergeById(state.learners, [fetched], (l) => l.id);
           state = state.copyWith(learners: merged);
           return;
         }
-        final exitedDoc =
-            await db.collection('exited_learners').doc(cleanId).get();
+        final exitedDoc = await db
+            .collection('exited_learners')
+            .doc(cleanId)
+            .get();
         if (!mounted) return;
         if (exitedDoc.exists && exitedDoc.data() != null) {
           final rec = ExitedLearnerRecord.fromMap(
@@ -2255,19 +2259,15 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           );
           if (rec.isTransferred) {
             state = state.copyWith(
-              transferredLearners: _mergeById(
-                state.transferredLearners,
-                [rec],
-                (r) => r.id,
-              ),
+              transferredLearners: _mergeById(state.transferredLearners, [
+                rec,
+              ], (r) => r.id),
             );
           } else {
             state = state.copyWith(
-              graduatedLearners: _mergeById(
-                state.graduatedLearners,
-                [rec],
-                (r) => r.id,
-              ),
+              graduatedLearners: _mergeById(state.graduatedLearners, [
+                rec,
+              ], (r) => r.id),
             );
           }
         }
@@ -2287,12 +2287,11 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       return Future.value();
     }
     final cleanType = (exitType ?? '').trim().toLowerCase();
-    final isScopedType =
-        cleanType == 'graduated' || cleanType == 'transferred';
+    final isScopedType = cleanType == 'graduated' || cleanType == 'transferred';
     final cleanYear =
         (year != null && year.trim().isNotEmpty && year.trim() != 'ALL')
-            ? year.trim()
-            : null;
+        ? year.trim()
+        : null;
     final scope = !isScopedType
         ? 'exited_learners:ALL'
         : 'exited_learners:$cleanType:${cleanYear ?? 'ALL'}';
@@ -2337,7 +2336,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         if (cleanType == 'transferred') {
           final merged = _mergeById(
             state.transferredLearners
-                .where((r) => cleanYear == null ? false : r.exitYear != cleanYear)
+                .where(
+                  (r) => cleanYear == null ? false : r.exitYear != cleanYear,
+                )
                 .toList(),
             transFetched,
             (r) => r.id,
@@ -2346,7 +2347,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         } else {
           final merged = _mergeById(
             state.graduatedLearners
-                .where((r) => cleanYear == null ? false : r.exitYear != cleanYear)
+                .where(
+                  (r) => cleanYear == null ? false : r.exitYear != cleanYear,
+                )
                 .toList(),
             gradFetched,
             (r) => r.id,
@@ -2440,7 +2443,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         ? classroomId
         : null;
 
-    if (cleanSubstrand != null && (explicitIds == null || explicitIds.isEmpty)) {
+    if (cleanSubstrand != null &&
+        (explicitIds == null || explicitIds.isEmpty)) {
       final scope = cleanClass == null
           ? 'assessments:sub:$cleanSubstrand'
           : '${_scopeKey('assessments', cleanClass, targetYear)}:sub:$cleanSubstrand';
@@ -2511,7 +2515,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
               .expand((s) => s.docs)
               .map((d) => AssessmentEntryEntity.fromMap(d.id, d.data()))
               .where(
-                (a) => cleanSubstrand == null || a.substrandId == cleanSubstrand,
+                (a) =>
+                    cleanSubstrand == null || a.substrandId == cleanSubstrand,
               )
               .toList();
           final idSet = explicitIds.toSet();
@@ -2667,8 +2672,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final scope = cleanClass == null && cleanDate == null
         ? 'diary:ALL'
         : cleanDate != null
-            ? '${_scopeKey('diary', cleanClass, targetYear)}:$cleanDate'
-            : _scopeKey('diary', cleanClass, targetYear);
+        ? '${_scopeKey('diary', cleanClass, targetYear)}:$cleanDate'
+        : _scopeKey('diary', cleanClass, targetYear);
     return _loadScope(
       scope: scope,
       allScope: 'diary:ALL',
@@ -2755,12 +2760,12 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
             _historyQuery(db, 'attendance_records').get(),
           ]);
           if (!mounted) return;
-          final rollCallRecords = results[0]
-              .docs
-              .expand((d) => ClassRollCall.fromMap(d.id, d.data()).expandToRecords())
+          final rollCallRecords = results[0].docs
+              .expand(
+                (d) => ClassRollCall.fromMap(d.id, d.data()).expandToRecords(),
+              )
               .toList();
-          final legacyRecords = results[1]
-              .docs
+          final legacyRecords = results[1].docs
               .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
               .toList();
           final merged = _mergeById(
@@ -2786,13 +2791,13 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
               .get(),
         ]);
         if (!mounted) return;
-        final rollCallRecords = results[0]
-            .docs
-            .expand((d) => ClassRollCall.fromMap(d.id, d.data()).expandToRecords())
+        final rollCallRecords = results[0].docs
+            .expand(
+              (d) => ClassRollCall.fromMap(d.id, d.data()).expandToRecords(),
+            )
             .where((e) => cutoff == null || e.date.compareTo(cutoff) >= 0)
             .toList();
-        final legacyRecords = results[1]
-            .docs
+        final legacyRecords = results[1].docs
             .map((d) => AttendanceRecordEntity.fromMap(d.id, d.data()))
             .where((e) => cutoff == null || e.date.compareTo(cutoff) >= 0)
             .toList();
@@ -4684,8 +4689,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           a.effectiveAcademicYear == resolvedYear,
     );
 
-    final existingAssessment =
-        existingIdx >= 0 ? state.assessments[existingIdx] : null;
+    final existingAssessment = existingIdx >= 0
+        ? state.assessments[existingIdx]
+        : null;
     late final AssessmentEntryEntity updatedEntry;
     late final List<AssessmentEntryEntity> nextAssessments;
 
@@ -5211,7 +5217,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         action: 'updated',
         entityType: 'attendance_record',
         entityId: enriched.id,
-        targetLabel: '${learner?.name ?? enriched.learnerId} · ${enriched.date}',
+        targetLabel:
+            '${learner?.name ?? enriched.learnerId} · ${enriched.date}',
         detail:
             'Changed ${existingRecord.status.label} -> ${enriched.status.label} by ${teacher?.name ?? enriched.teacherId}${enriched.remark.isNotEmpty ? ' (${enriched.remark})' : ''}',
         academicYear: targetYear,
@@ -5281,10 +5288,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       updatedAt: _nowIso(),
     );
     await _writeFirestore(
-      (db) => db
-          .collection('roll_calls')
-          .doc(rollCall.docId)
-          .set(rollCall.toMap()),
+      (db) =>
+          db.collection('roll_calls').doc(rollCall.docId).set(rollCall.toMap()),
       offlineFallbackOps: () => [
         OfflineWriteOp(
           id: 'rc_${rollCall.docId}',
@@ -5414,10 +5419,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       updatedAt: _nowIso(),
     );
     await _writeFirestore(
-      (db) => db
-          .collection('roll_calls')
-          .doc(rollCall.docId)
-          .set(rollCall.toMap()),
+      (db) =>
+          db.collection('roll_calls').doc(rollCall.docId).set(rollCall.toMap()),
       offlineFallbackOps: () => [
         OfflineWriteOp(
           id: 'rc_${rollCall.docId}',
@@ -5574,8 +5577,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final targetIds = mapAllClassrooms
         ? state.classrooms.map((c) => c.id).toSet()
         : (onlyClassroomId != null && onlyClassroomId.trim().isNotEmpty)
-            ? {onlyClassroomId.trim()}
-            : <String>{};
+        ? {onlyClassroomId.trim()}
+        : <String>{};
 
     final nextDays = [...state.scheduleDays];
     final dirtyDays = <ScheduleDayEntity>[];
@@ -5963,7 +5966,9 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     }
 
     if (toCreate.isNotEmpty) {
-      state = state.copyWith(timetableSlots: [...state.timetableSlots, ...toCreate]);
+      state = state.copyWith(
+        timetableSlots: [...state.timetableSlots, ...toCreate],
+      );
       await _writeFirestore((db) {
         final batch = db.batch();
         for (final s in toCreate) {
@@ -5977,7 +5982,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
   /// Copies timetable slots (and optionally missing active days) from one
   /// classroom to another for the active academic year.
-  Future<({int copied, int skipped, int daysMapped})> copyTimetableFromClassroom({
+  Future<({int copied, int skipped, int daysMapped})>
+  copyTimetableFromClassroom({
     required String sourceClassroomId,
     required String targetClassroomId,
     bool copyMappedDays = true,
@@ -5987,7 +5993,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       return (copied: 0, skipped: 0, daysMapped: 0);
     }
     final targetYear = _resolveYear();
-    final targetRoom = state.classrooms
+    final targetRoom =
+        state.classrooms
             .where((c) => c.id == targetClassroomId)
             .firstOrNull
             ?.roomCode ??
@@ -6022,7 +6029,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final toCreate = <TimetableSlotEntity>[];
     var skipped = 0;
     final stamp = DateTime.now().microsecondsSinceEpoch;
-    final sourceRoom = state.classrooms
+    final sourceRoom =
+        state.classrooms
             .where((c) => c.id == sourceClassroomId)
             .firstOrNull
             ?.roomCode ??
@@ -6030,8 +6038,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
     for (var i = 0; i < sourceSlots.length; i++) {
       final src = sourceSlots[i];
-      final resolvedRoom = src.isTeachingBlock &&
-              (src.room.trim().isEmpty || src.room.trim() == sourceRoom.trim()) &&
+      final resolvedRoom =
+          src.isTeachingBlock &&
+              (src.room.trim().isEmpty ||
+                  src.room.trim() == sourceRoom.trim()) &&
               targetRoom.trim().isNotEmpty
           ? targetRoom.trim()
           : src.room.trim();
@@ -6528,7 +6538,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final profileDelta = activeExisting == null
         ? 0
         : ((activeExisting.isExited ? 0 : -1) +
-            (updatedFields.isExited ? 0 : 1));
+              (updatedFields.isExited ? 0 : 1));
     state = state.copyWith(
       learners: state.learners.map((l) {
         if (l.id != learnerId) return l;
@@ -6784,8 +6794,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
         ? (academicYear ?? state.activeAcademicYear).trim()
         : '${DateTime.now().year}';
     final prefix = 'ADM-$year-';
-    final pattern = RegExp('^ADM-${RegExp.escape(year)}-(\\d+)\$',
-        caseSensitive: false);
+    final pattern = RegExp(
+      '^ADM-${RegExp.escape(year)}-(\\d+)\$',
+      caseSensitive: false,
+    );
     var maxSeq = 0;
     void inspect(String adm) {
       final m = pattern.firstMatch(adm.trim());
@@ -6811,10 +6823,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     var seq = maxSeq > 0
         ? maxSeq + 1
         : state.learners.length +
-            state.graduatedLearners.length +
-            state.transferredLearners.length +
-            state.archivedLearners.length +
-            1;
+              state.graduatedLearners.length +
+              state.transferredLearners.length +
+              state.archivedLearners.length +
+              1;
     var candidate = '$prefix${seq.toString().padLeft(3, '0')}';
     while (UniquenessRegistry.checkLearnerAdm(state, candidate) != null) {
       seq++;
@@ -6847,8 +6859,8 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     final exists = existing != null;
     final next = exists
         ? state.learners
-            .map((l) => l.id == effectiveLearner.id ? effectiveLearner : l)
-            .toList()
+              .map((l) => l.id == effectiveLearner.id ? effectiveLearner : l)
+              .toList()
         : [effectiveLearner, ...state.learners];
     final upsertDelta = existing == null
         ? (effectiveLearner.isExited ? 0 : 1)
