@@ -155,7 +155,17 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
                         final cls = liveEcs.classrooms
                             .where((c) => c.id == _classroomId)
                             .firstOrNull;
-                        if (cls == null) return;
+                        if (cls == null) {
+                          if (context.mounted) {
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.info,
+                              message:
+                                  'Create or select a class stream first before printing a class timetable.',
+                            );
+                          }
+                          return;
+                        }
                         await notifier.ensureTimetableLoaded(
                           classroomId: cls.id,
                         );

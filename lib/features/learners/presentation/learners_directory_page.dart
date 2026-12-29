@@ -11,6 +11,7 @@ import '../../../core/i18n/i18n.dart';
 import '../../../core/platform/web_io.dart';
 import '../../../core/utils/csv.dart';
 import '../../../core/utils/print_report.dart';
+import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/bulk_selection_bar.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../auth/data/firebase_auth_repository.dart';
@@ -180,7 +181,15 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
         CsvColumn('Parent Email', (l) => l.parentEmail),
         CsvColumn('Guardian Phone', (l) => l.guardianPhone),
       ]);
-      downloadTextFile('learners-enrolled$suffix-$date.csv', csv);
+      final filename = 'learners-enrolled$suffix-$date.csv';
+      downloadTextFile(filename, csv);
+      if (mounted) {
+        showActionSnackBar(
+          context,
+          kind: ActionFeedbackKind.success,
+          message: 'Exported ${learners.length} learner(s) to $filename.',
+        );
+      }
     } else {
       final csv = toCsv<ExitedLearnerRecord>(exitedRecords, [
         CsvColumn('Admission No', (r) => r.learner.admissionNo),
@@ -196,10 +205,16 @@ class _LearnersDirectoryPageState extends ConsumerState<LearnersDirectoryPage> {
         CsvColumn('Parent/Guardian', (r) => r.learner.parentName),
         CsvColumn('Guardian Phone', (r) => r.learner.guardianPhone),
       ]);
-      downloadTextFile(
-        'learners-$_cohort-${_exitedYear.toLowerCase()}$suffix-$date.csv',
-        csv,
-      );
+      final filename =
+          'learners-$_cohort-${_exitedYear.toLowerCase()}$suffix-$date.csv';
+      downloadTextFile(filename, csv);
+      if (mounted) {
+        showActionSnackBar(
+          context,
+          kind: ActionFeedbackKind.success,
+          message: 'Exported ${exitedRecords.length} record(s) to $filename.',
+        );
+      }
     }
   }
 

@@ -346,6 +346,11 @@ Future<void> showSchemeSubstrandDialog(
       ? state.strands.where(scope.canViewSchemeStrand).toList()
       : state.strands;
   if (visibleStrands.isEmpty) {
+    showActionSnackBar(
+      context,
+      kind: ActionFeedbackKind.warning,
+      message: 'Create a strand first before adding sub-strands.',
+    );
     return;
   }
 
