@@ -129,7 +129,7 @@ Future<void> main() async {
     if (!kIsWeb || _recaptchaSiteKey.isNotEmpty || isLocalWeb) {
       try {
         await FirebaseAppCheck.instance.activate(
-          webProvider: ReCaptchaV3Provider(
+          webProvider: ReCaptchaEnterpriseProvider(
             _recaptchaSiteKey.isNotEmpty
                 ? _recaptchaSiteKey
                 : 'debug-recaptcha-placeholder',
