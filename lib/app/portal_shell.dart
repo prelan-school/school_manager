@@ -9,6 +9,7 @@ import '../core/ecs/ecs_providers.dart';
 import '../core/i18n/i18n.dart';
 import '../core/ecs/school_entity.dart';
 import '../core/ecs/teacher_scope.dart';
+import '../core/ui/app_icons.dart';
 import '../core/widgets/action_feedback.dart';
 import '../core/widgets/data_entry_templates_dialog.dart'
     deferred as data_entry_templates;
@@ -388,10 +389,12 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   color: isDark ? Colors.white : const Color(0xFF09090B),
                   borderRadius: BorderRadius.circular(9),
                 ),
-                child: Icon(
-                  Icons.school_outlined,
-                  color: isDark ? const Color(0xFF09090B) : Colors.white,
-                  size: 18,
+                child: Center(
+                  child: AppIcon(
+                    AppIcons.school,
+                    color: isDark ? const Color(0xFF09090B) : Colors.white,
+                    size: 18,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -433,11 +436,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       tooltip: 'Open Navigation Menu',
                       visualDensity: VisualDensity.compact,
                       onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-                      icon: Icon(Icons.menu, size: 20, color: p.textPrimary),
+                      icon: AppIcon(AppIcons.menu, size: 20, color: p.textPrimary),
                     ),
                     if (isSm) ...[
                       brandLink,
-                      Icon(Icons.chevron_right, size: 16, color: p.textMuted),
+                      AppIcon(AppIcons.chevronRight, size: 16, color: p.textMuted),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
@@ -465,10 +468,10 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       visualDensity: VisualDensity.compact,
                       onPressed: () =>
                           setState(() => _sidebarCollapsed = !_sidebarCollapsed),
-                      icon: Icon(
+                      icon: AppIcon(
                         _sidebarCollapsed
-                            ? Icons.menu_open
-                            : Icons.view_sidebar_outlined,
+                            ? AppIcons.sidebarOpen
+                            : AppIcons.sidebar,
                         size: 19,
                         color: p.textSecondary,
                       ),
@@ -492,7 +495,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         ),
                       ),
                     ),
-                    Icon(Icons.chevron_right, size: 16, color: p.textMuted),
+                    AppIcon(AppIcons.chevronRight, size: 16, color: p.textMuted),
                     Expanded(
                       child: Text(
                         _tr(activeItem.labelFor(role)),
@@ -531,7 +534,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.search, size: 16, color: p.textMuted),
+                              AppIcon(AppIcons.search, size: 16, color: p.textMuted),
                               if (isSm && showPersistentSidebar) ...[
                                 const SizedBox(width: 8),
                                 Text(
@@ -590,7 +593,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                             value: 'take_register',
                             child: Row(
                               children: [
-                                Icon(Icons.fact_check_outlined, size: 17),
+                                AppIcon(AppIcons.register, size: 17),
                                 SizedBox(width: 8),
                                 Text('Take Register'),
                               ],
@@ -600,7 +603,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                             value: 'log_absence',
                             child: Row(
                               children: [
-                                Icon(Icons.person_off_outlined, size: 17),
+                                AppIcon(AppIcons.userOff, size: 17),
                                 SizedBox(width: 8),
                                 Text('Log Absence'),
                               ],
@@ -610,7 +613,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                             value: 'absence_streaks',
                             child: Row(
                               children: [
-                                Icon(Icons.event_busy_outlined, size: 17),
+                                AppIcon(AppIcons.eventBusy, size: 17),
                                 SizedBox(width: 8),
                                 Text('3+ Day Absences'),
                               ],
@@ -621,7 +624,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               value: 'enroll_learner',
                               child: Row(
                                 children: [
-                                  Icon(Icons.person_add_outlined, size: 17),
+                                  AppIcon(AppIcons.userAdd, size: 17),
                                   SizedBox(width: 8),
                                   Text('Add Learner'),
                                 ],
@@ -641,8 +644,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                Icons.bolt_outlined,
+                              AppIcon(
+                                AppIcons.bolt,
                                 size: 16,
                                 color: p.primary,
                               ),
@@ -657,9 +660,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                   ),
                                 ),
                                 const SizedBox(width: 2),
-                                Icon(
-                                  Icons.arrow_drop_down,
-                                  size: 18,
+                                AppIcon(
+                                  AppIcons.chevronDown,
+                                  size: 16,
                                   color: p.textSecondary,
                                 ),
                               ],
@@ -681,10 +684,12 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     ),
                     icon: Tooltip(
                       message: isCompactBar ? 'Menu & Settings' : 'Settings',
-                      child: Icon(
+                      child: AppIcon(
                         isCompactBar
-                            ? Icons.more_vert
-                            : Icons.settings_outlined,
+                            ? AppIcons.moreVertical
+                            : AppIcons.settings,
+                        size: 19,
+                        color: p.textSecondary,
                       ),
                     ),
                     onSelected: (value) {
@@ -702,8 +707,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               mainAxisSize: MainAxisSize.max,
                               spacing: 8,
                               children: [
-                                Icon(
-                                  Icons.search,
+                                AppIcon(
+                                  AppIcons.search,
                                   size: 16,
                                   color: p.textSecondary,
                                 ),
@@ -734,8 +739,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                 mainAxisSize: MainAxisSize.max,
                                 spacing: 8,
                                 children: [
-                                  Icon(
-                                    Icons.fact_check_outlined,
+                                  AppIcon(
+                                    AppIcons.register,
                                     size: 16,
                                     color: p.primary,
                                   ),
@@ -764,8 +769,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                 mainAxisSize: MainAxisSize.max,
                                 spacing: 8,
                                 children: [
-                                  Icon(
-                                    Icons.person_off_outlined,
+                                  AppIcon(
+                                    AppIcons.userOff,
                                     size: 16,
                                     color: p.primary,
                                   ),
@@ -794,8 +799,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                 mainAxisSize: MainAxisSize.max,
                                 spacing: 8,
                                 children: [
-                                  Icon(
-                                    Icons.event_busy_outlined,
+                                  AppIcon(
+                                    AppIcons.eventBusy,
                                     size: 16,
                                     color: p.warning,
                                   ),
@@ -825,8 +830,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                   mainAxisSize: MainAxisSize.max,
                                   spacing: 8,
                                   children: [
-                                    Icon(
-                                      Icons.person_add_outlined,
+                                    AppIcon(
+                                      AppIcons.userAdd,
                                       size: 16,
                                       color: p.primary,
                                     ),
@@ -862,8 +867,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                             mainAxisSize: MainAxisSize.max,
                             spacing: 8,
                             children: [
-                              Icon(
-                                Icons.menu_book_outlined,
+                              AppIcon(
+                                AppIcons.bookOpen,
                                 size: 16,
                                 color: p.textSecondary,
                               ),
@@ -906,8 +911,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           mainAxisSize: MainAxisSize.max,
                           spacing: 8,
                           children: [
-                            Icon(
-                              Icons.download_outlined,
+                            AppIcon(
+                              AppIcons.download,
                               size: 16,
                               color: p.textSecondary,
                             ),
@@ -942,13 +947,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           mainAxisSize: MainAxisSize.max,
                           spacing: 8,
                           children: [
-                            Icon(
-                              isDark
-                                  ? Icons.light_mode_outlined
-                                  : Icons.dark_mode_outlined,
+                            AppIcon(
+                              isDark ? AppIcons.sun : AppIcons.moon,
                               size: 17,
                               color: isDark
-                                  ? Color(0xFFF59E0B)
+                                  ? const Color(0xFFF59E0B)
                                   : p.textSecondary,
                             ),
 
@@ -982,8 +985,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         mainAxisSize: MainAxisSize.max,
                         spacing: 8,
                         children: [
-                          Icon(
-                            Icons.key_outlined,
+                          AppIcon(
+                            AppIcons.key,
                             size: 15,
                             color: p.textSecondary,
                           ),
@@ -1023,10 +1026,12 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                             color: p.dangerBorder,
                                           ),
                                         ),
-                                        child: Icon(
-                                          Icons.logout_outlined,
-                                          size: 18,
-                                          color: p.danger,
+                                        child: Center(
+                                          child: AppIcon(
+                                            AppIcons.logout,
+                                            size: 18,
+                                            color: p.danger,
+                                          ),
                                         ),
                                       ),
                                       const SizedBox(width: 12),
@@ -1082,7 +1087,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         mainAxisSize: MainAxisSize.max,
                         spacing: 8,
                         children: [
-                          Icon(Icons.logout, size: 15, color: p.textSecondary),
+                          AppIcon(
+                            AppIcons.logout,
+                            size: 15,
+                            color: p.textSecondary,
+                          ),
                           Text(
                             _tr('Sign Out'),
                             style: TextStyle(
@@ -1200,7 +1209,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               value: '__manage__',
               child: Row(
                 children: [
-                  Icon(Icons.settings_outlined, size: 16),
+                  AppIcon(AppIcons.settings, size: 16, color: p.textSecondary),
                   SizedBox(width: 8),
                   Text('Manage Academic Years'),
                 ],
@@ -1258,7 +1267,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 ),
               ],
               const SizedBox(width: 3),
-              Icon(Icons.keyboard_arrow_down, size: 16, color: p.textSecondary),
+              AppIcon(AppIcons.chevronDown, size: 16, color: p.textSecondary),
             ],
           ),
         ),
@@ -1335,10 +1344,12 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         ),
                       ],
                     ),
-                    child: Icon(
-                      Icons.school_outlined,
-                      color: isDark ? const Color(0xFF09090B) : Colors.white,
-                      size: 20,
+                    child: Center(
+                      child: AppIcon(
+                        AppIcons.school,
+                        color: isDark ? const Color(0xFF09090B) : Colors.white,
+                        size: 20,
+                      ),
                     ),
                   ),
                 )
@@ -1372,12 +1383,14 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               ),
                             ],
                           ),
-                          child: Icon(
-                            Icons.school_outlined,
-                            color: isDark
-                                ? const Color(0xFF09090B)
-                                : Colors.white,
-                            size: 20,
+                          child: Center(
+                            child: AppIcon(
+                              AppIcons.school,
+                              color: isDark
+                                  ? const Color(0xFF09090B)
+                                  : Colors.white,
+                              size: 20,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -1438,7 +1451,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                   tooltip: 'Close Menu',
                   visualDensity: VisualDensity.compact,
                   onPressed: () => Navigator.pop(context),
-                  icon: Icon(Icons.close, size: 19, color: p.textSecondary),
+                  icon: AppIcon(
+                    AppIcons.close,
+                    size: 19,
+                    color: p.textSecondary,
+                  ),
                 ),
             ],
           ),
@@ -1586,8 +1603,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                 ? MainAxisAlignment.center
                                 : MainAxisAlignment.start,
                             children: [
-                              Icon(
-                                item.icon,
+                              AppIcon(
+                                item.appIcon,
                                 size: isChild ? 16 : 18,
                                 color: selected ? activeFg : p.textSecondary,
                               ),
@@ -1653,10 +1670,10 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                             : p.surfaceMuted,
                                         borderRadius: BorderRadius.circular(6),
                                       ),
-                                      child: Icon(
+                                      child: AppIcon(
                                         expanded
-                                            ? Icons.keyboard_arrow_up
-                                            : Icons.keyboard_arrow_down,
+                                            ? AppIcons.chevronUp
+                                            : AppIcons.chevronDown,
                                         size: 16,
                                         color: selected
                                             ? activeFg
@@ -1782,7 +1799,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         Navigator.pop(context);
                         _handleSignOut(context, user, firebaseReady);
                       },
-                      icon: Icon(Icons.logout, size: 15),
+                      icon: AppIcon(
+                        AppIcons.logout,
+                        size: 15,
+                        color: p.textSecondary,
+                      ),
                       label: Text(_tr('Sign Out')),
                     ),
                   ),
@@ -1853,7 +1874,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.key_outlined, size: 16, color: p.primary),
+                    AppIcon(AppIcons.key, size: 16, color: p.primary),
                     SizedBox(width: 8),
                     Flexible(
                       child: Text(
@@ -2058,15 +2079,15 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     final activeBg = isDark ? Colors.white : const Color(0xFF09090B);
     final activeFg = isDark ? const Color(0xFF09090B) : Colors.white;
 
-    final List<({IconData icon, String label, String? path})> navEntries;
+    final List<({AppIconData icon, String label, String? path})> navEntries;
     final int selectedIndex;
 
     if (role == PortalRole.parent) {
       selectedIndex = widget.currentPath.startsWith('/learners') ? 1 : 0;
       navEntries = [
-        (icon: Icons.home_outlined, label: _tr('School Events'), path: '/'),
+        (icon: AppIcons.home, label: _tr('School Events'), path: '/'),
         (
-          icon: Icons.people_outline,
+          icon: AppIcons.learners,
           label: _tr('Child Details'),
           path: '/learners',
         ),
@@ -2080,11 +2101,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
       );
       selectedIndex = quickIdx >= 0 ? quickIdx : 4;
       navEntries = const [
-        (icon: Icons.home_outlined, label: 'Home', path: '/'),
-        (icon: Icons.schedule_outlined, label: 'Timetable', path: '/timetable'),
-        (icon: Icons.fact_check_outlined, label: 'Register', path: '/register'),
-        (icon: Icons.people_outline, label: 'Learners', path: '/learners'),
-        (icon: Icons.grid_view_outlined, label: 'More', path: null),
+        (icon: AppIcons.home, label: 'Home', path: '/'),
+        (icon: AppIcons.timetable, label: 'Timetable', path: '/timetable'),
+        (icon: AppIcons.register, label: 'Register', path: '/register'),
+        (icon: AppIcons.learners, label: 'Learners', path: '/learners'),
+        (icon: AppIcons.grid, label: 'More', path: null),
       ];
     }
 
@@ -2138,9 +2159,9 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
+                          AppIcon(
                             navEntries[i].icon,
-                            size: 19,
+                            size: 20,
                             color: i == selectedIndex
                                 ? activeFg
                                 : p.textSecondary,

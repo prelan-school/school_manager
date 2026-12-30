@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/ecs/ecs_providers.dart';
 import '../core/ecs/school_entity.dart';
 import '../core/ecs/teacher_scope.dart';
+import '../core/ui/app_icons.dart';
 import '../core/widgets/action_feedback.dart';
 import '../core/widgets/blocking_lottie_overlay.dart';
 import '../features/auth/data/firebase_auth_repository.dart';
@@ -185,7 +186,11 @@ void showPortalGroupedMenuSheet(
                       ],
                     ),
                     IconButton(
-                      icon: Icon(Icons.close, size: 20, color: p.textSecondary),
+                      icon: AppIcon(
+                        AppIcons.close,
+                        size: 20,
+                        color: p.textSecondary,
+                      ),
                       onPressed: () => Navigator.pop(sheetCtx),
                     ),
                   ],
@@ -258,12 +263,14 @@ void showPortalGroupedMenuSheet(
                                             ),
                                             border: Border.all(color: p.border),
                                           ),
-                                          child: Icon(
-                                            item.icon,
-                                            size: 16,
-                                            color: itemSelected
-                                                ? p.primary
-                                                : p.textSecondary,
+                                          child: Center(
+                                            child: AppIcon(
+                                              item.appIcon,
+                                              size: 16,
+                                              color: itemSelected
+                                                  ? p.primary
+                                                  : p.textSecondary,
+                                            ),
                                           ),
                                         ),
                                         SizedBox(width: 10),
@@ -495,7 +502,7 @@ void showPortalQuickJumpDialog(
             return AlertDialog(
               title: Row(
                 children: [
-                  Icon(Icons.bolt, color: p.primary, size: 20),
+                  AppIcon(AppIcons.bolt, color: p.primary, size: 20),
                   SizedBox(width: 8),
                   Text('Quick Jump', style: TextStyle(fontSize: 16)),
                 ],
@@ -512,11 +519,26 @@ void showPortalQuickJumpDialog(
                       decoration: InputDecoration(
                         hintText:
                             'Search actions, pages, learner, or stream...',
-                        prefixIcon: Icon(Icons.search, size: 18),
+                        prefixIcon: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: AppIcon(
+                            AppIcons.search,
+                            size: 18,
+                            color: p.textMuted,
+                          ),
+                        ),
+                        prefixIconConstraints: const BoxConstraints(
+                          minWidth: 42,
+                          minHeight: 42,
+                        ),
                         suffixIcon: searchCtrl.text.isNotEmpty
                             ? IconButton(
                                 tooltip: 'Clear search',
-                                icon: Icon(Icons.close, size: 16),
+                                icon: AppIcon(
+                                  AppIcons.close,
+                                  size: 16,
+                                  color: p.textSecondary,
+                                ),
                                 onPressed: () {
                                   debounce?.cancel();
                                   searchCtrl.clear();
@@ -615,8 +637,8 @@ void showPortalQuickJumpDialog(
                                   contentPadding: EdgeInsets.symmetric(
                                     horizontal: 8,
                                   ),
-                                  leading: Icon(
-                                    item.icon,
+                                  leading: AppIcon(
+                                    item.appIcon,
                                     size: 18,
                                     color: p.primary,
                                   ),
@@ -775,8 +797,8 @@ void showPortalQuickJumpDialog(
                                   contentPadding: EdgeInsets.symmetric(
                                     horizontal: 8,
                                   ),
-                                  leading: Icon(
-                                    Icons.class_outlined,
+                                  leading: AppIcon(
+                                    AppIcons.classrooms,
                                     size: 18,
                                     color: p.textSecondary,
                                   ),

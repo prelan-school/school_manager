@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import '../core/ui/app_icons.dart';
 
 /// App-wide Light / Dark mode state matching the Web portal theme toggle.
 final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.light);
@@ -887,6 +888,7 @@ class ScholaBadge extends StatelessWidget {
     required this.background,
     this.borderColor,
     this.icon,
+    this.appIcon,
   });
 
   final String label;
@@ -894,6 +896,7 @@ class ScholaBadge extends StatelessWidget {
   final Color background;
   final Color? borderColor;
   final IconData? icon;
+  final AppIconData? appIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -907,7 +910,10 @@ class ScholaBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[
+          if (appIcon != null) ...[
+            AppIcon(appIcon!, size: 12.5, color: foreground),
+            const SizedBox(width: 4),
+          ] else if (icon != null) ...[
             Icon(icon, size: 12, color: foreground),
             const SizedBox(width: 4),
           ],
@@ -932,13 +938,18 @@ class ScholaBadge extends StatelessWidget {
 class ScholaEmptyState extends StatelessWidget {
   const ScholaEmptyState({
     super.key,
-    required this.icon,
+    this.icon,
+    this.appIcon,
     required this.title,
     required this.message,
     this.action,
-  });
+  }) : assert(
+         icon != null || appIcon != null,
+         'Provide either icon or appIcon.',
+       );
 
-  final IconData icon;
+  final IconData? icon;
+  final AppIconData? appIcon;
   final String title;
   final String message;
   final Widget? action;
@@ -963,7 +974,9 @@ class ScholaEmptyState extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: p.primarySoftBorder),
                 ),
-                child: Icon(icon, size: 22, color: p.primary),
+                child: appIcon != null
+                    ? Center(child: AppIcon(appIcon!, size: 22, color: p.primary))
+                    : Icon(icon, size: 22, color: p.primary),
               ),
               const SizedBox(height: 12),
               Text(
