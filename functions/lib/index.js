@@ -55,7 +55,7 @@ const whatsappGraphVersion = (0, params_1.defineString)("WHATSAPP_GRAPH_VERSION"
     default: "v27.0",
 });
 const whatsappAllowedOrigins = (0, params_1.defineString)("WHATSAPP_ALLOWED_ORIGINS", {
-    default: "",
+    default: "https://portal.prelanschools.com",
 });
 function resolveAllowedOrigin(origin) {
     if (!origin)

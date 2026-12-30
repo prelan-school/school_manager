@@ -17,6 +17,7 @@ import 'assessment_entry_dialog.dart';
 import 'widgets/assessment_audit_and_log_tabs.dart';
 import 'widgets/assessment_mastery_style.dart';
 import 'widgets/assessment_student_book_tab.dart';
+import 'widgets/assessment_term_reports_tab.dart';
 
 class AssessmentBooksPage extends ConsumerStatefulWidget {
   const AssessmentBooksPage({super.key});
@@ -270,6 +271,11 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
               label: 'Scores List',
               icon: Icons.search,
             ),
+            ScholaSegmentOption<int>(
+              value: 4,
+              label: 'Term Reports',
+              icon: Icons.assignment_outlined,
+            ),
           ]
         : const [
             ScholaSegmentOption<int>(
@@ -291,6 +297,11 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
               value: 3,
               label: 'Scores List',
               icon: Icons.search,
+            ),
+            ScholaSegmentOption<int>(
+              value: 4,
+              label: 'Term Reports',
+              icon: Icons.assignment_outlined,
             ),
           ];
 
@@ -543,6 +554,19 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
                       _loadAssessmentBooksData(classroomId: cid),
                 );
               }
+              if (_activeTab == 4) {
+                return AssessmentTermReportsTab(
+                  p: p,
+                  ecs: ecs,
+                  scope: scope,
+                  visibleClassrooms: visibleClassrooms,
+                  isParent: isParent,
+                  parentLearners: parentLearners,
+                  selectedClassroomId: _selectedClassroomId,
+                  onClassroomSelected: (v) =>
+                      setState(() => _selectedClassroomId = v),
+                );
+              }
               return AssessmentEvaluationsLogTab(
                 p: p,
                 ecs: ecs,
@@ -599,6 +623,8 @@ class _AssessmentBooksPageState extends ConsumerState<AssessmentBooksPage>
         return 'Loading scheme assessment audit...';
       case 3:
         return 'Loading evaluations search log...';
+      case 4:
+        return 'Loading end-of-term report cards...';
       default:
         return 'Loading assessments view...';
     }

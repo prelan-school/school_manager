@@ -33,7 +33,7 @@ const whatsappGraphVersion = defineString("WHATSAPP_GRAPH_VERSION", {
   default: "v27.0",
 });
 const whatsappAllowedOrigins = defineString("WHATSAPP_ALLOWED_ORIGINS", {
-  default: "",
+  default: "https://portal.prelanschools.com",
 });
 
 type DeliveryStatus = "pending" | "sent" | "failed" | "skipped";

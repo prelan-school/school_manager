@@ -72,6 +72,15 @@ const kPortalNavItems = [
     group: PortalNavGroup.today,
     roles: [PortalRole.admin, PortalRole.teacher],
   ),
+  PortalNavItem(
+    path: '/announcements',
+    label: 'Announcements',
+    subtitle: 'Circulars and school notices',
+    parentLabel: 'Notices & Circulars',
+    icon: Icons.campaign_outlined,
+    group: PortalNavGroup.today,
+    roles: [PortalRole.admin, PortalRole.teacher, PortalRole.parent],
+  ),
   // ── LEARNER PROGRESS ───────────────────────────────────
   PortalNavItem(
     path: '/learners',
@@ -104,6 +113,15 @@ const kPortalNavItems = [
     subtitle: 'Books issued, returned, and lost',
     parentLabel: 'Stationery & Books',
     icon: Icons.menu_book_outlined,
+    group: PortalNavGroup.learners,
+    roles: [PortalRole.admin, PortalRole.teacher, PortalRole.parent],
+  ),
+  PortalNavItem(
+    path: '/documents',
+    label: 'Documents & Certificates',
+    subtitle: 'Admission letters and leaving certs',
+    parentLabel: 'My Documents',
+    icon: Icons.folder_shared_outlined,
     group: PortalNavGroup.learners,
     roles: [PortalRole.admin, PortalRole.teacher, PortalRole.parent],
   ),
@@ -148,6 +166,15 @@ const kPortalNavItems = [
     icon: Icons.family_restroom_outlined,
     group: PortalNavGroup.admin,
     roles: [PortalRole.admin],
+  ),
+  PortalNavItem(
+    path: '/fees',
+    label: 'Fees & M-Pesa',
+    subtitle: 'Structures, invoices, and receipts',
+    parentLabel: 'My Fees & Receipts',
+    icon: Icons.payments_outlined,
+    group: PortalNavGroup.admin,
+    roles: [PortalRole.admin, PortalRole.parent],
   ),
   PortalNavItem(
     path: '/setup',

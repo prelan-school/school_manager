@@ -15,6 +15,7 @@ import '../../../core/widgets/analytics_charts.dart';
 import '../../../core/widgets/deferred_route_view.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
+import '../../../features/announcements/presentation/widgets/pinned_announcements_banner.dart';
 import '../../../features/assessment_books/domain/assessment_entry.dart';
 import '../../../features/auth/data/firebase_auth_repository.dart';
 import '../../../features/auth/domain/auth_user.dart';
@@ -513,6 +514,8 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
             ),
           ),
         ],
+
+        const PinnedAnnouncementsBanner(),
 
         // 2. KPI Summary Strip (4 columns desktop, 2 columns tablet/mobile)
         const SizedBox(height: 14),
