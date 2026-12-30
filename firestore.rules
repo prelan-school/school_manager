@@ -1031,5 +1031,533 @@ service cloud.firestore {
         );
       allow delete: if isValidId(assignmentId) && isAdmin();
     }
+
+    // =========================================================================
+    // Phase 1: End-of-Term Report Cards & Broadcast Announcements
+    // =========================================================================
+    function isValidTermReport(data) {
+      return data.keys().hasAll([
+          'academicYear',
+          'term',
+          'learnerId',
+          'learnerName',
+          'admissionNo',
+          'classroomId',
+          'classroomName',
+          'published',
+          'presentDays',
+          'absentDays',
+          'lateDays',
+          'totalDays',
+          'overallAverageScore',
+          'proficientRate',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'academicYear',
+          'term',
+          'learnerId',
+          'learnerName',
+          'admissionNo',
+          'classroomId',
+          'classroomName',
+          'closingDate',
+          'openingDate',
+          'teacherComment',
+          'headteacherComment',
+          'published',
+          'presentDays',
+          'absentDays',
+          'lateDays',
+          'totalDays',
+          'overallAverageScore',
+          'proficientRate',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && isValidYearId(data.academicYear)
+        && data.term in ['Term 1', 'Term 2', 'Term 3']
+        && data.learnerId is string && data.learnerId.size() >= 1 && data.learnerId.size() <= 128
+        && data.learnerName is string && data.learnerName.size() >= 1 && data.learnerName.size() <= 160
+        && data.admissionNo is string && data.admissionNo.size() <= 64
+        && data.classroomId is string && data.classroomId.size() >= 1 && data.classroomId.size() <= 128
+        && data.classroomName is string && data.classroomName.size() >= 1 && data.classroomName.size() <= 120
+        && data.published is bool
+        && data.presentDays is int && data.presentDays >= 0 && data.presentDays <= 400
+        && data.absentDays is int && data.absentDays >= 0 && data.absentDays <= 400
+        && data.lateDays is int && data.lateDays >= 0 && data.lateDays <= 400
+        && data.totalDays is int && data.totalDays >= 0 && data.totalDays <= 400
+        && data.overallAverageScore is number && data.overallAverageScore >= 0 && data.overallAverageScore <= 100
+        && data.proficientRate is number && data.proficientRate >= 0 && data.proficientRate <= 100
+        && (!('closingDate' in data) || data.closingDate == null || (data.closingDate is string && data.closingDate.size() <= 32))
+        && (!('openingDate' in data) || data.openingDate == null || (data.openingDate is string && data.openingDate.size() <= 32))
+        && (!('teacherComment' in data) || data.teacherComment == null || (data.teacherComment is string && data.teacherComment.size() <= 1000))
+        && (!('headteacherComment' in data) || data.headteacherComment == null || (data.headteacherComment is string && data.headteacherComment.size() <= 1000))
+        && (!('updatedBy' in data) || data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() <= 160))
+        && data.updatedAt is timestamp;
+    }
+
+    match /term_reports/{reportId} {
+      allow get, list: if isStaff()
+        || (resource.data.published == true && isParentOf(resource.data.learnerId));
+      allow create, update: if isValidId(reportId)
+        && isStaff()
+        && isValidTermReport(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll([
+          'title',
+          'body',
+          'audience',
+          'pinned',
+          'requiresAck',
+          'authorUid',
+          'authorName',
+          'authorRole',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'body',
+          'audience',
+          'targetGrade',
+          'targetClassroomId',
+          'pinned',
+          'requiresAck',
+          'authorUid',
+          'authorName',
+          'authorRole',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 4000
+        && data.audience in ['all', 'staff', 'grade', 'classroom']
+        && (!('targetGrade' in data) || data.targetGrade == null || (data.targetGrade is string && data.targetGrade.size() <= 64))
+        && (!('targetClassroomId' in data) || data.targetClassroomId == null || (data.targetClassroomId is string && data.targetClassroomId.size() <= 128))
+        && data.pinned is bool
+        && data.requiresAck is bool
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.authorRole in ['admin', 'teacher']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncementAck(data, uid) {
+      return data.keys().hasAll(['uid', 'userName', 'userRole', 'acknowledgedAt'])
+        && data.keys().hasOnly(['uid', 'userName', 'userRole', 'acknowledgedAt'])
+        && data.uid == uid
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && data.userRole in ['admin', 'teacher', 'parent']
+        && data.acknowledgedAt == request.time;
+    }
+
+    match /announcements/{announcementId} {
+      allow get, list: if isStaff()
+        || (signedIn() && resource.data.audience in ['all', 'grade', 'classroom']);
+      allow create: if isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (hasRole('teacher')
+            && incoming().audience == 'classroom'
+            && 'targetClassroomId' in incoming()
+            && incoming().targetClassroomId is string
+            && incoming().targetClassroomId.size() > 0)
+        );
+      allow update: if isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (hasRole('teacher') && existing().authorUid == request.auth.uid && incoming().audience == 'classroom')
+        );
+      allow delete: if isValidId(announcementId)
+        && (isAdmin() || (hasRole('teacher') && existing().authorUid == request.auth.uid));
+
+      match /acks/{uid} {
+        allow get: if isValidId(announcementId) && (isStaff() || (signedIn() && request.auth.uid == uid));
+        allow list: if isValidId(announcementId) && isStaff();
+        allow create, update: if isValidId(announcementId)
+          && signedIn()
+          && request.auth.uid == uid
+          && isValidAnnouncementAck(incoming(), uid);
+        allow delete: if isValidId(announcementId) && isAdmin();
+      }
+    }
+
+    // =========================================================================
+    // Fees & M-Pesa Billing (manual/CSV ledger; Daraja server-side ready)
+    // =========================================================================
+    function isValidFeeStructure(data) {
+      return data.keys().hasAll([
+          'academicYear',
+          'term',
+          'gradeLevel',
+          'lines',
+          'totalAmount',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'academicYear',
+          'term',
+          'gradeLevel',
+          'lines',
+          'totalAmount',
+          'notes',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && isValidYearId(data.academicYear)
+        && data.term in ['Term 1', 'Term 2', 'Term 3']
+        && data.gradeLevel is string && data.gradeLevel.size() >= 1 && data.gradeLevel.size() <= 64
+        && data.lines is list && data.lines.size() <= 20
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500))
+        && (!('updatedBy' in data) || data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() <= 160))
+        && data.updatedAt is timestamp;
+    }
+
+    match /fee_structures/{structureId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(structureId)
+        && isAdmin()
+        && isValidFeeStructure(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(structureId) && isAdmin();
+    }
+
+    function isValidFeeInvoice(data) {
+      return data.keys().hasAll([
+          'academicYear',
+          'term',
+          'learnerId',
+          'learnerName',
+          'admissionNo',
+          'classroomId',
+          'classroomName',
+          'gradeLevel',
+          'guardianPhone',
+          'lines',
+          'totalDue',
+          'amountPaid',
+          'balance',
+          'status',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'academicYear',
+          'term',
+          'learnerId',
+          'learnerName',
+          'admissionNo',
+          'classroomId',
+          'classroomName',
+          'gradeLevel',
+          'guardianPhone',
+          'lines',
+          'totalDue',
+          'amountPaid',
+          'balance',
+          'status',
+          'dueDate',
+          'notes',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && isValidYearId(data.academicYear)
+        && data.term in ['Term 1', 'Term 2', 'Term 3']
+        && data.learnerId is string && data.learnerId.size() >= 1 && data.learnerId.size() <= 128
+        && data.learnerName is string && data.learnerName.size() >= 1 && data.learnerName.size() <= 160
+        && data.admissionNo is string && data.admissionNo.size() <= 64
+        && data.classroomId is string && data.classroomId.size() <= 128
+        && data.classroomName is string && data.classroomName.size() >= 1 && data.classroomName.size() <= 120
+        && data.gradeLevel is string && data.gradeLevel.size() <= 64
+        && data.guardianPhone is string && data.guardianPhone.size() <= 40
+        && data.lines is list && data.lines.size() <= 25
+        && data.totalDue is number && data.totalDue >= 0 && data.totalDue <= 10000000
+        && data.amountPaid is number && data.amountPaid >= 0 && data.amountPaid <= 10000000
+        && data.balance is number && data.balance >= -10000000 && data.balance <= 10000000
+        && data.status in ['unpaid', 'partial', 'paid']
+        && (!('dueDate' in data) || data.dueDate == null || (data.dueDate is string && data.dueDate.size() <= 32))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500))
+        && (!('updatedBy' in data) || data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() <= 160))
+        && data.updatedAt is timestamp;
+    }
+
+    match /fee_invoices/{invoiceId} {
+      allow get, list: if isAdmin() || isParentOf(resource.data.learnerId);
+      allow create, update: if isValidId(invoiceId)
+        && isAdmin()
+        && isValidFeeInvoice(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(invoiceId)
+        && isAdmin()
+        && existing().amountPaid == 0;
+    }
+
+    function isValidFeePayment(data) {
+      return data.keys().hasAll([
+          'invoiceId',
+          'learnerId',
+          'learnerName',
+          'admissionNo',
+          'academicYear',
+          'term',
+          'amount',
+          'method',
+          'referenceCode',
+          'paidDate',
+          'receiptNo',
+          'recordedBy',
+          'status',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'invoiceId',
+          'learnerId',
+          'learnerName',
+          'admissionNo',
+          'academicYear',
+          'term',
+          'amount',
+          'method',
+          'referenceCode',
+          'payerPhone',
+          'payerName',
+          'paidDate',
+          'notes',
+          'receiptNo',
+          'recordedBy',
+          'status',
+          'createdAt'
+        ])
+        && data.invoiceId is string && data.invoiceId.size() >= 1 && data.invoiceId.size() <= 160
+        && data.learnerId is string && data.learnerId.size() >= 1 && data.learnerId.size() <= 128
+        && data.learnerName is string && data.learnerName.size() >= 1 && data.learnerName.size() <= 160
+        && data.admissionNo is string && data.admissionNo.size() <= 64
+        && isValidYearId(data.academicYear)
+        && data.term in ['Term 1', 'Term 2', 'Term 3']
+        && data.amount is number && data.amount > 0 && data.amount <= 10000000
+        && data.method in ['mpesa', 'bank', 'cash']
+        && data.referenceCode is string && data.referenceCode.size() >= 1 && data.referenceCode.size() <= 64
+        && (!('payerPhone' in data) || data.payerPhone == null || (data.payerPhone is string && data.payerPhone.size() <= 40))
+        && (!('payerName' in data) || data.payerName == null || (data.payerName is string && data.payerName.size() <= 120))
+        && data.paidDate is string && data.paidDate.size() >= 8 && data.paidDate.size() <= 32
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 300))
+        && data.receiptNo is string && data.receiptNo.size() >= 1 && data.receiptNo.size() <= 64
+        && data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 160
+        && data.status == 'confirmed'
+        && data.createdAt is timestamp;
+    }
+
+    match /fee_payments/{paymentId} {
+      allow get, list: if isAdmin() || isParentOf(resource.data.learnerId);
+      allow create: if isValidId(paymentId)
+        && isAdmin()
+        && isValidFeePayment(incoming())
+        && incoming().createdAt == request.time;
+      // Append-only payment ledger: confirmed payments cannot be altered or deleted.
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // Transport, Bus Boarding & Authorized Pickup
+    // =========================================================================
+    function isValidBusRoute(data) {
+      return data.keys().hasAll([
+          'name',
+          'vehiclePlate',
+          'driverName',
+          'driverPhone',
+          'stops',
+          'active',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name',
+          'vehiclePlate',
+          'driverName',
+          'driverPhone',
+          'matronName',
+          'matronPhone',
+          'stops',
+          'locationId',
+          'active',
+          'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.vehiclePlate is string && data.vehiclePlate.size() <= 32
+        && data.driverName is string && data.driverName.size() <= 120
+        && data.driverPhone is string && data.driverPhone.size() <= 40
+        && (!('matronName' in data) || data.matronName == null || (data.matronName is string && data.matronName.size() <= 120))
+        && (!('matronPhone' in data) || data.matronPhone == null || (data.matronPhone is string && data.matronPhone.size() <= 40))
+        && data.stops is list && data.stops.size() <= 30
+        && (!('locationId' in data) || data.locationId == null || (data.locationId is string && data.locationId.size() <= 128))
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    match /bus_routes/{routeId} {
+      allow get, list: if isStaff() || signedIn();
+      allow create, update: if isValidId(routeId)
+        && isAdmin()
+        && isValidBusRoute(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(routeId) && isAdmin();
+    }
+
+    function isValidBusBoardingLog(data) {
+      return data.keys().hasAll([
+          'date',
+          'routeId',
+          'routeName',
+          'morning',
+          'evening',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'date',
+          'routeId',
+          'routeName',
+          'morning',
+          'evening',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.date is string && data.date.size() == 10
+        && data.routeId is string && data.routeId.size() >= 1 && data.routeId.size() <= 128
+        && data.routeName is string && data.routeName.size() >= 1 && data.routeName.size() <= 120
+        && data.morning is map && data.morning.size() <= 200
+        && data.evening is map && data.evening.size() <= 200
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    match /bus_boarding_logs/{logId} {
+      allow get, list: if isStaff();
+      allow create, update: if isValidId(logId)
+        && isStaff()
+        && isValidBusBoardingLog(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    function isValidPickupContact(data) {
+      return data.keys().hasAll([
+          'learnerId',
+          'learnerName',
+          'fullName',
+          'relationship',
+          'phone',
+          'active',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'learnerId',
+          'learnerName',
+          'fullName',
+          'relationship',
+          'phone',
+          'idNote',
+          'active',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.learnerId is string && data.learnerId.size() >= 1 && data.learnerId.size() <= 128
+        && data.learnerName is string && data.learnerName.size() >= 1 && data.learnerName.size() <= 160
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.relationship is string && data.relationship.size() >= 1 && data.relationship.size() <= 64
+        && data.phone is string && data.phone.size() >= 4 && data.phone.size() <= 40
+        && (!('idNote' in data) || data.idNote == null || (data.idNote is string && data.idNote.size() <= 64))
+        && data.active is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    match /pickup_contacts/{contactId} {
+      allow get, list: if isStaff() || isParentOf(resource.data.learnerId);
+      allow create, update: if isValidId(contactId)
+        && isStaff()
+        && isValidPickupContact(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(contactId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Certificates & Parent Document Vault
+    // =========================================================================
+    function isValidIssuedDocument(data) {
+      return data.keys().hasAll([
+          'docType',
+          'referenceNo',
+          'title',
+          'learnerId',
+          'learnerName',
+          'admissionNo',
+          'classroomName',
+          'academicYear',
+          'issueDate',
+          'issuedBy',
+          'payload',
+          'issuedAt'
+        ])
+        && data.keys().hasOnly([
+          'docType',
+          'referenceNo',
+          'title',
+          'learnerId',
+          'learnerName',
+          'admissionNo',
+          'classroomName',
+          'academicYear',
+          'issueDate',
+          'issuedBy',
+          'summary',
+          'payload',
+          'issuedAt'
+        ])
+        && data.docType in [
+          'admission_letter',
+          'leaving_certificate',
+          'transfer_certificate',
+          'fee_receipt',
+          'report_card'
+        ]
+        && data.referenceNo is string && data.referenceNo.size() >= 1 && data.referenceNo.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.learnerId is string && data.learnerId.size() >= 1 && data.learnerId.size() <= 128
+        && data.learnerName is string && data.learnerName.size() >= 1 && data.learnerName.size() <= 160
+        && data.admissionNo is string && data.admissionNo.size() <= 64
+        && data.classroomName is string && data.classroomName.size() >= 1 && data.classroomName.size() <= 120
+        && isValidYearId(data.academicYear)
+        && data.issueDate is string && data.issueDate.size() >= 8 && data.issueDate.size() <= 32
+        && data.issuedBy is string && data.issuedBy.size() >= 1 && data.issuedBy.size() <= 160
+        && (!('summary' in data) || data.summary == null || (data.summary is string && data.summary.size() <= 400))
+        && data.payload is map && data.payload.size() <= 25
+        && data.issuedAt is timestamp;
+    }
+
+    match /issued_documents/{docId} {
+      allow get, list: if isStaff() || isParentOf(resource.data.learnerId);
+      allow create: if isValidId(docId)
+        && isAdmin()
+        && isValidIssuedDocument(incoming())
+        && incoming().issuedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(docId) && isAdmin();
+    }
   }
 }

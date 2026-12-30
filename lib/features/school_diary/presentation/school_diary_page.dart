@@ -32,7 +32,6 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
   bool _initialLoading = false;
   bool _pageDataLoading = false;
   bool _hasLoadedSelectedLogs = false;
-  bool _showWhatsAppGuide = false;
   String? _loadedClassroomId;
   String? _loadedDate;
   final Set<String> _selectedEntryIds = {};
@@ -312,10 +311,6 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
           ],
         ),
         const SizedBox(height: 16),
-        if (role == PortalRole.admin) ...[
-          _buildWhatsAppTemplateGuideBanner(p),
-          const SizedBox(height: 12),
-        ],
         ScholaCard(
           padding: const EdgeInsets.all(14),
           child: Wrap(
@@ -895,68 +890,6 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
       default:
         return 'Loading all diary notes...';
     }
-  }
-
-  Widget _buildWhatsAppTemplateGuideBanner(ScholaPalette p) {
-    return ScholaCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(6),
-            onTap: () =>
-                setState(() => _showWhatsAppGuide = !_showWhatsAppGuide),
-            child: Row(
-              children: [
-                Icon(Icons.chat_outlined, size: 16, color: p.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'WhatsApp auto-send uses Meta template "school_diary_update" (en_US)',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                ),
-                Text(
-                  _showWhatsAppGuide ? 'Hide setup' : 'Template details',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: p.primary,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  _showWhatsAppGuide
-                      ? Icons.keyboard_arrow_up
-                      : Icons.keyboard_arrow_down,
-                  size: 18,
-                  color: p.primary,
-                ),
-              ],
-            ),
-          ),
-          if (_showWhatsAppGuide) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Approve a Utility template named school_diary_update (en_US) in Meta WhatsApp Manager with 6 body variables:\n'
-              '{{1}} School Name  |  {{2}} Learner (Class)  |  {{3}} Date\n'
-              '{{4}} Learning Area  |  {{5}} Homework Summary  |  {{6}} Teacher Note & Tags\n'
-              'API credentials are stored server-side in Firebase Functions Secrets (never in this app).',
-              style: TextStyle(
-                fontSize: 12,
-                color: p.textSecondary,
-                height: 1.45,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
   }
 
   Widget _buildWhatsAppStatusRow({
