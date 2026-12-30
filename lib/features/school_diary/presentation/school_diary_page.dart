@@ -509,14 +509,16 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                 final selectedEntries = filtered
                     .where((e) => _selectedEntryIds.contains(e.id))
                     .toList();
-                final failedOrSkippedIds = filtered
-                    .where((e) {
-                      final st = waState.logsByEntryId[e.id]?.status;
-                      return st == DiaryWhatsAppStatus.failed ||
-                          st == DiaryWhatsAppStatus.skipped;
-                    })
-                    .map((e) => e.id)
-                    .toSet();
+                final failedOrSkippedIds = kDiaryWhatsAppEnabled
+                    ? filtered
+                        .where((e) {
+                          final st = waState.logsByEntryId[e.id]?.status;
+                          return st == DiaryWhatsAppStatus.failed ||
+                              st == DiaryWhatsAppStatus.skipped;
+                        })
+                        .map((e) => e.id)
+                        .toSet()
+                    : <String>{};
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Column(
@@ -538,7 +540,8 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                         onClearSelection: () =>
                             setState(() => _selectedEntryIds.clear()),
                         actions: [
-                          if (failedOrSkippedIds.isNotEmpty)
+                          if (kDiaryWhatsAppEnabled &&
+                              failedOrSkippedIds.isNotEmpty)
                             TextButton.icon(
                               onPressed: isBusy
                                   ? null
@@ -555,18 +558,19 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                                 'Select Failed (${failedOrSkippedIds.length})',
                               ),
                             ),
-                          FilledButton.icon(
-                            onPressed: isBusy
-                                ? null
-                                : () => _handleBatchRetryWhatsApp(
-                                      context,
-                                      entries: selectedEntries,
-                                      waState: waState,
-                                      isLiveSynced: ecs.isLiveSynced,
-                                    ),
-                            icon: const Icon(Icons.replay_outlined, size: 15),
-                            label: const Text('Retry WhatsApp'),
-                          ),
+                          if (kDiaryWhatsAppEnabled)
+                            FilledButton.icon(
+                              onPressed: isBusy
+                                  ? null
+                                  : () => _handleBatchRetryWhatsApp(
+                                        context,
+                                        entries: selectedEntries,
+                                        waState: waState,
+                                        isLiveSynced: ecs.isLiveSynced,
+                                      ),
+                              icon: const Icon(Icons.replay_outlined, size: 15),
+                              label: const Text('Retry WhatsApp'),
+                            ),
                           OutlinedButton.icon(
                             onPressed: isBusy
                                 ? null
@@ -856,7 +860,7 @@ class _SchoolDiaryPageState extends ConsumerState<SchoolDiaryPage>
                     values: entry.customFields,
                     role: role,
                   ),
-                  if (!isParent) ...[
+                  if (!isParent && kDiaryWhatsAppEnabled) ...[
                     const SizedBox(height: 10),
                     _buildWhatsAppStatusRow(
                       context: context,

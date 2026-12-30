@@ -35,6 +35,9 @@ const whatsappGraphVersion = defineString("WHATSAPP_GRAPH_VERSION", {
 const whatsappAllowedOrigins = defineString("WHATSAPP_ALLOWED_ORIGINS", {
   default: "https://portal.prelanschools.com",
 });
+const whatsappEnabled = defineString("WHATSAPP_ENABLED", {
+  default: "false",
+});
 
 type DeliveryStatus = "pending" | "sent" | "failed" | "skipped";
 
@@ -279,6 +282,14 @@ async function sendDiaryEntryWhatsApp(
   entry: Record<string, unknown>,
   options: { allowRetry: boolean },
 ): Promise<DeliveryResult> {
+  if (whatsappEnabled.value().trim().toLowerCase() !== "true") {
+    return {
+      status: "skipped",
+      maskedPhone: null,
+      messageId: null,
+      errorMessage: "WhatsApp notifications are currently turned off.",
+    };
+  }
   const logRef = db.collection("diary_whatsapp_logs").doc(entryId);
   const learnerId = String(entry.learnerId ?? "").trim();
   const classroomId = String(entry.classroomId ?? "").trim();

@@ -57,6 +57,9 @@ const whatsappGraphVersion = (0, params_1.defineString)("WHATSAPP_GRAPH_VERSION"
 const whatsappAllowedOrigins = (0, params_1.defineString)("WHATSAPP_ALLOWED_ORIGINS", {
     default: "https://portal.prelanschools.com",
 });
+const whatsappEnabled = (0, params_1.defineString)("WHATSAPP_ENABLED", {
+    default: "false",
+});
 function resolveAllowedOrigin(origin) {
     if (!origin)
         return null;
@@ -239,6 +242,14 @@ function sanitizeMetaError(rawBody, httpStatus, context) {
     return combined.length > 420 ? `${combined.slice(0, 417)}...` : combined;
 }
 async function sendDiaryEntryWhatsApp(entryId, entry, options) {
+    if (whatsappEnabled.value().trim().toLowerCase() !== "true") {
+        return {
+            status: "skipped",
+            maskedPhone: null,
+            messageId: null,
+            errorMessage: "WhatsApp notifications are currently turned off.",
+        };
+    }
     const logRef = db.collection("diary_whatsapp_logs").doc(entryId);
     const learnerId = String(entry.learnerId ?? "").trim();
     const classroomId = String(entry.classroomId ?? "").trim();

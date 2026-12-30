@@ -7,6 +7,11 @@ import '../../../firebase_options.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../domain/diary_whatsapp_log.dart';
 
+/// Master UI toggle for WhatsApp diary notifications.
+/// Set back to `true` after Meta approves the WhatsApp display name
+/// and `WHATSAPP_ENABLED=true` is deployed on Cloud Functions.
+const bool kDiaryWhatsAppEnabled = false;
+
 class DiaryWhatsAppState {
   const DiaryWhatsAppState({
     this.logsByEntryId = const {},
@@ -49,6 +54,7 @@ class DiaryWhatsAppController extends StateNotifier<DiaryWhatsAppState> {
     required String classroomId,
     required Iterable<String> entryIds,
   }) async {
+    if (!kDiaryWhatsAppEnabled) return;
     final cleanClassId = classroomId.trim();
     final uniqueIds = entryIds
         .map((id) => id.trim())
