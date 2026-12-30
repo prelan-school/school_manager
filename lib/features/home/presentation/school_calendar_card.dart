@@ -530,15 +530,7 @@ class _SchoolCalendarCardState extends ConsumerState<SchoolCalendarCard> {
                         InkWell(
                           borderRadius: BorderRadius.circular(6),
                           onTap: () {
-                            final next = !_autoRotate;
-                            setState(() => _autoRotate = next);
-                            showActionSnackBar(
-                              context,
-                              kind: ActionFeedbackKind.info,
-                              message: next
-                                  ? 'Calendar event spotlight auto-switching resumed (5s).'
-                                  : 'Calendar event spotlight paused.',
-                            );
+                            setState(() => _autoRotate = !_autoRotate);
                           },
                           child: Container(
                             padding: const EdgeInsets.symmetric(

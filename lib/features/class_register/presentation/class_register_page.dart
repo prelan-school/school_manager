@@ -358,9 +358,14 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
                             return rec?.remark ?? '';
                           }),
                         ]);
-                        downloadTextFile(
-                          'class-register-$effectiveClassroomId-$activeDate.csv',
-                          csv,
+                        final filename =
+                            'class-register-$effectiveClassroomId-$activeDate.csv';
+                        downloadTextFile(filename, csv);
+                        showActionSnackBar(
+                          context,
+                          kind: ActionFeedbackKind.success,
+                          message:
+                              'Exported ${learners.length} row(s) to $filename.',
                         );
                       },
                 icon: const Icon(Icons.download_outlined, size: 15),

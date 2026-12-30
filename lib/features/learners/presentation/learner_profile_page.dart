@@ -64,10 +64,10 @@ class _LearnerProfilePageState extends ConsumerState<LearnerProfilePage>
     }
     try {
       final notifier = ref.read(schoolEcsProvider.notifier);
-      await Future.wait([
-        notifier.ensureLearnersLoaded(forceRefresh: forceRefresh),
-        notifier.ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
-      ]);
+      await notifier.ensureLearnerByIdLoaded(
+        learnerId,
+        forceRefresh: forceRefresh,
+      );
       final current = ref.read(schoolEcsProvider);
       final learner = current.findAnyLearnerById(learnerId);
       final clsId = learner?.classroomId;

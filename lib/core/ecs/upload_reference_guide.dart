@@ -989,7 +989,7 @@ String buildUploadSupportGuideHtml(
     '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
   );
   buf.writeln(
-    '<title>Schola Upload Support Guide &amp; Reference Codes (${_htmlEscape(state.activeAcademicYear)})</title>',
+    '<title>Upload Support Guide &amp; Reference Codes (${_htmlEscape(state.activeAcademicYear)})</title>',
   );
   buf.writeln('''<style>
   :root {
@@ -1246,10 +1246,10 @@ String buildUploadSupportGuideHtml(
   buf.writeln('<div class="hero-top">');
   buf.writeln('<div>');
   buf.writeln(
-    '<h1>Schola Upload Support Guide &amp; Live School Reference</h1>',
+    '<h1>Upload Support Guide &amp; Live School Reference</h1>',
   );
   buf.writeln(
-    '<p class="subtitle">Offline companion document for editing Schola spreadsheet templates (.csv / .tsv). Copy exact Subject codes, Classroom names, Strand &amp; Substrand codes, Resource &amp; Method codes, Teacher emails, Learner admission numbers, and accepted column formats.</p>',
+    '<p class="subtitle">Offline companion document for editing spreadsheet templates (.csv / .tsv). Copy exact Subject codes, Classroom names, Strand &amp; Substrand codes, Resource &amp; Method codes, Teacher emails, Learner admission numbers, and accepted column formats.</p>',
   );
   buf.writeln('</div>');
   buf.writeln(
@@ -1638,7 +1638,7 @@ String buildUploadSupportGuideHtml(
   );
   buf.writeln('</div>');
   buf.writeln(
-    '<p class="card-note">Exact header expectations, accepted aliases, enum values, and Scheme auto-inheritance behavior across all Schola spreadsheet uploads.</p>',
+    '<p class="card-note">Exact header expectations, accepted aliases, enum values, and Scheme auto-inheritance behavior across all spreadsheet uploads.</p>',
   );
   for (final spec in orderedTemplateSpecs) {
     buf.writeln(

@@ -15,7 +15,10 @@ import 'core/widgets/blocking_lottie_overlay.dart';
 import 'features/auth/data/firebase_auth_repository.dart';
 import 'firebase_options.dart';
 
-const String _recaptchaSiteKey = String.fromEnvironment('RECAPTCHA_SITE_KEY');
+const String _recaptchaSiteKey = String.fromEnvironment(
+  'RECAPTCHA_SITE_KEY',
+  defaultValue: '6Lf8aFMuAAAAAJaWDKk2bKZbqIsL8vSgT0Hj9YDD',
+);
 
 bool _isValidOptions(FirebaseOptions options) {
   return options.apiKey.trim().isNotEmpty &&
@@ -129,7 +132,7 @@ Future<void> main() async {
     if (!kIsWeb || _recaptchaSiteKey.isNotEmpty || isLocalWeb) {
       try {
         await FirebaseAppCheck.instance.activate(
-          webProvider: ReCaptchaV3Provider(
+          webProvider: ReCaptchaEnterpriseProvider(
             _recaptchaSiteKey.isNotEmpty
                 ? _recaptchaSiteKey
                 : 'debug-recaptcha-placeholder',
@@ -141,10 +144,12 @@ Future<void> main() async {
         AdminAiService.setAppCheckActivated(true);
         // Trigger initial token fetch so localhost debug token UUID logs in DevTools immediately.
         unawaited(
-          FirebaseAppCheck.instance.getToken(false).then<String?>(
-            (v) => v,
-            onError: (Object error, StackTrace stackTrace) => null,
-          ),
+          FirebaseAppCheck.instance
+              .getToken(false)
+              .then<String?>(
+                (v) => v,
+                onError: (Object error, StackTrace stackTrace) => null,
+              ),
         );
       } catch (_) {
         // Keep app startup resilient if App Check cannot activate in restricted browsers.
@@ -170,7 +175,7 @@ class ScholaEcsApp extends ConsumerWidget {
     final routerDelegate = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
     return MaterialApp.router(
-      title: 'Schola — School Platform',
+      title: 'School Portal',
       debugShowCheckedModeBanner: false,
       theme: ScholaTheme.light(),
       darkTheme: ScholaTheme.dark(),

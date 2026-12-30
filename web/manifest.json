@@ -1,6 +1,6 @@
 {
-  "name": "Schola — School Management App",
-  "short_name": "Schola",
+  "name": "School Management Portal",
+  "short_name": "School Portal",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#F8FAFC",

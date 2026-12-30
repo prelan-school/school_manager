@@ -10,6 +10,7 @@ String _esc(String raw) => raw
     .replaceAll("'", '&#39;');
 
 String _wrapPrintableHtml({
+  required String schoolName,
   required String title,
   required String subtitle,
   required String body,
@@ -118,11 +119,11 @@ String _wrapPrintableHtml({
       <h1>${_esc(title)}</h1>
       <div class="sub">${_esc(subtitle)}</div>
     </div>
-    <div class="meta">Schola School Portal</div>
+    <div class="meta">${_esc(schoolName)}</div>
   </div>
   $body
   <div class="footer">
-    <span>Generated from Schola Weekly Timetable</span>
+    <span>Generated from ${_esc(schoolName)} Weekly Timetable</span>
     <span>Use Print / Save as PDF in your browser dialog</span>
   </div>
 </body>
@@ -208,6 +209,7 @@ String buildClassTimetableHtml({
   ];
 
   return _wrapPrintableHtml(
+    schoolName: ecs.displaySchoolName,
     title: '${classroom.name} — Weekly Timetable',
     subtitle: subtitleParts.join(' · '),
     body: buf.toString(),
@@ -270,6 +272,7 @@ String buildTeacherTimetableHtml({
   buf.writeln('</tbody></table>');
 
   return _wrapPrintableHtml(
+    schoolName: ecs.displaySchoolName,
     title: '${teacher.name} — Teaching Timetable',
     subtitle:
         'Academic Year ${ecs.activeAcademicYear} · ${teachingSlots.length} teaching periods per week',
@@ -337,6 +340,7 @@ String buildMasterSchoolGridHtml({
   }
 
   return _wrapPrintableHtml(
+    schoolName: ecs.displaySchoolName,
     title: 'Master School Timetable',
     subtitle:
         'Academic Year ${ecs.activeAcademicYear} · ${sortedClasses.length} class streams',

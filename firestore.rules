@@ -47,7 +47,7 @@ service cloud.firestore {
       return isVerifiedEmail()
         && 'email' in request.auth.token
         && request.auth.token.email is string
-        && (request.auth.token.email.lower() == 'prelanadm@gmail.com' || request.auth.token.email.lower() == 'georgenjaumuigai@gmail.com');
+        && request.auth.token.email.lower() == 'prelanadm@gmail.com';
     }
 
     function hasRole(role) {
@@ -74,6 +74,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid',
           'email',
+          'phoneNumber',
           'displayName',
           'role',
           'requestedRole',
@@ -86,6 +87,7 @@ service cloud.firestore {
         ])
         && (!('uid' in data) || data.uid == null || (data.uid is string && data.uid.size() <= 128))
         && data.email is string && data.email.size() <= 254
+        && (!('phoneNumber' in data) || data.phoneNumber == null || (data.phoneNumber is string && data.phoneNumber.size() <= 32))
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && data.role in ['admin', 'teacher', 'parent']
         && (!('requestedRole' in data) || data.requestedRole == null || data.requestedRole in ['admin', 'teacher', 'parent'])
@@ -100,6 +102,7 @@ service cloud.firestore {
       return data.keys().hasAll(['email', 'displayName', 'role', 'linkedLearnerIds'])
         && data.keys().hasOnly([
           'email',
+          'phoneNumber',
           'displayName',
           'role',
           'teacherId',
@@ -109,6 +112,7 @@ service cloud.firestore {
           'updatedAt'
         ])
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && (!('phoneNumber' in data) || data.phoneNumber == null || (data.phoneNumber is string && data.phoneNumber.size() <= 32))
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && data.role in ['admin', 'teacher', 'parent']
         && data.linkedLearnerIds is list && data.linkedLearnerIds.size() <= 25
@@ -202,6 +206,23 @@ service cloud.firestore {
         && (!('academicYear' in data) || data.academicYear == null || isValidYearId(data.academicYear));
     }
 
+    function isValidRollCallPayload(data) {
+      return data.keys().hasAll(['year', 'classroomId', 'date', 'loggedById', 'statuses'])
+        && data.keys().hasOnly([
+          'year', 'classroomId', 'date', 'loggedById', 'gradeLevel',
+          'statuses', 'remarks', 'customFieldsByLearner', 'updatedAt'
+        ])
+        && isValidYearId(data.year)
+        && data.classroomId is string && data.classroomId.size() > 0 && data.classroomId.size() <= 128
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+        && data.loggedById is string && data.loggedById.size() > 0 && data.loggedById.size() <= 128
+        && data.statuses is map && data.statuses.size() <= 200
+        && (!('gradeLevel' in data) || data.gradeLevel == null || (data.gradeLevel is string && data.gradeLevel.size() <= 64))
+        && (!('remarks' in data) || data.remarks is map)
+        && (!('customFieldsByLearner' in data) || data.customFieldsByLearner is map)
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
     function isValidLessonPlanPayload(data) {
       return data.keys().hasAll(['teacherId', 'classroomId', 'subjectId', 'strandId', 'substrandId', 'title', 'scheduledDate'])
         && data.teacherId is string && data.teacherId.size() > 0 && data.teacherId.size() <= 128
@@ -291,7 +312,7 @@ service cloud.firestore {
       return isVerifiedEmail()
         && 'email' in request.auth.token
         && request.auth.token.email is string
-        && (request.auth.token.email.lower() == 'prelanadm@gmail.com' || request.auth.token.email.lower() == 'georgenjaumuigai@gmail.com');
+        && request.auth.token.email.lower() == 'prelanadm@gmail.com';
     }
 
     function callerInviteDocId() {
@@ -344,9 +365,15 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(uid) && signedIn() && isValidUserAccount(incoming()) && (
         isAdmin()
-        || (request.auth.uid == uid && isInitialAdminSignup() && incoming().role == 'admin')
         || (
           request.auth.uid == uid
+          && !incoming().email.lower().matches('.*@phone\\.school\\.invalid$')
+          && isInitialAdminSignup()
+          && incoming().role == 'admin'
+        )
+        || (
+          request.auth.uid == uid
+          && !incoming().email.lower().matches('.*@phone\\.school\\.invalid$')
           && hasMatchingVerifiedInvite()
           && incoming().email.lower() == request.auth.token.email.lower()
           && incoming().role == matchingInvite().role
@@ -554,6 +581,11 @@ service cloud.firestore {
       allow delete: if isValidId(entryId) && isAdmin();
     }
 
+    match /diary_whatsapp_logs/{entryId} {
+      allow get, list: if isStaff();
+      allow write: if false;
+    }
+
     match /assessment_entries/{entryId} {
       allow get, list: if isStaff() || isParentOf(resource.data.learnerId);
       allow create, update: if isValidId(entryId) && isStaff() && isValidAssessmentPayload(incoming());
@@ -581,6 +613,14 @@ service cloud.firestore {
       allow get, list: if isStaff() || isParentOf(resource.data.learnerId);
       allow create, update: if isValidId(recordId) && isStaff() && isValidAttendancePayload(incoming());
       allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    // Compact 1-doc-per-class-per-date roll calls: staff only.
+    // Parents fetch only their own child's rows via getParentAttendance Cloud Function.
+    match /roll_calls/{rollCallId} {
+      allow get, list: if isStaff();
+      allow create, update: if isValidId(rollCallId) && isStaff() && isValidRollCallPayload(incoming());
+      allow delete: if isValidId(rollCallId) && isAdmin();
     }
 
     match /school_events/{eventId} {
@@ -831,6 +871,165 @@ service cloud.firestore {
         allow get, list: if isValidYearId(year) && isAdmin();
         allow write: if false;
       }
+    }
+
+    // ── Stationery: Books ──────────────────────────────────
+    function isValidBookTitle(data) {
+      return data.keys().hasAll([
+          'title',
+          'normalizedTitle',
+          'gradeLevel',
+          'learningArea',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'normalizedTitle',
+          'gradeLevel',
+          'learningArea',
+          'subjectId',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.normalizedTitle is string && data.normalizedTitle.size() >= 1 && data.normalizedTitle.size() <= 160
+        && data.gradeLevel is string && data.gradeLevel.size() >= 1 && data.gradeLevel.size() <= 60
+        && data.learningArea is string && data.learningArea.size() >= 1 && data.learningArea.size() <= 120
+        && (!('subjectId' in data) || data.subjectId == null || (data.subjectId is string && data.subjectId.size() <= 128))
+        && (!('createdBy' in data) || data.createdBy == null || (data.createdBy is string && data.createdBy.size() <= 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookSkuLock(data) {
+      return data.keys().hasAll([
+          'sku',
+          'assignmentId',
+          'learnerId',
+          'titleId',
+          'status',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'sku',
+          'assignmentId',
+          'learnerId',
+          'titleId',
+          'status',
+          'updatedAt'
+        ])
+        && data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 80
+        && data.assignmentId is string && data.assignmentId.size() >= 1 && data.assignmentId.size() <= 128
+        && data.learnerId is string && data.learnerId.size() >= 1 && data.learnerId.size() <= 128
+        && data.titleId is string && data.titleId.size() >= 1 && data.titleId.size() <= 128
+        && data.status in ['given', 'lost']
+        && data.updatedAt == request.time;
+    }
+
+    function isValidBookAssignment(data) {
+      return data.keys().hasAll([
+          'titleId',
+          'title',
+          'gradeLevel',
+          'learningArea',
+          'sku',
+          'skuKey',
+          'learnerId',
+          'learnerName',
+          'admissionNo',
+          'classroomId',
+          'status',
+          'receivedDate',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'titleId',
+          'title',
+          'gradeLevel',
+          'learningArea',
+          'sku',
+          'skuKey',
+          'learnerId',
+          'learnerName',
+          'admissionNo',
+          'classroomId',
+          'status',
+          'receivedDate',
+          'returnedDate',
+          'condition',
+          'notes',
+          'issuedBy',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.titleId is string && data.titleId.size() >= 1 && data.titleId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.gradeLevel is string && data.gradeLevel.size() >= 1 && data.gradeLevel.size() <= 60
+        && data.learningArea is string && data.learningArea.size() >= 1 && data.learningArea.size() <= 120
+        && data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 80
+        && data.skuKey is string && isValidId(data.skuKey)
+        && data.learnerId is string && data.learnerId.size() >= 1 && data.learnerId.size() <= 128
+        && data.learnerName is string && data.learnerName.size() >= 1 && data.learnerName.size() <= 160
+        && data.admissionNo is string && data.admissionNo.size() <= 64
+        && data.classroomId is string && data.classroomId.size() <= 128
+        && data.status in ['given', 'returned', 'lost']
+        && data.receivedDate is timestamp
+        && (!('returnedDate' in data) || data.returnedDate == null || data.returnedDate is timestamp)
+        && (!('condition' in data) || data.condition == null || data.condition in ['good', 'worn', 'damaged'])
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 400))
+        && (!('issuedBy' in data) || data.issuedBy == null || (data.issuedBy is string && data.issuedBy.size() <= 160))
+        && (!('updatedBy' in data) || data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() <= 160))
+        && data.updatedAt is timestamp;
+    }
+
+    match /book_titles/{titleKey} {
+      allow get, list: if signedIn();
+      allow create: if isValidId(titleKey)
+        && isAdmin()
+        && isValidBookTitle(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(titleKey)
+        && isAdmin()
+        && isValidBookTitle(incoming())
+        && incoming().normalizedTitle == existing().normalizedTitle
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(titleKey) && isAdmin();
+    }
+
+    match /book_sku_locks/{skuKey} {
+      allow get: if isValidId(skuKey) && isStaff();
+      allow list: if isStaff();
+      allow create, update: if isValidId(skuKey)
+        && isStaff()
+        && isValidBookSkuLock(incoming());
+      allow delete: if isValidId(skuKey) && isStaff();
+    }
+
+    match /book_assignments/{assignmentId} {
+      allow get, list: if isStaff() || isParentOf(resource.data.learnerId);
+      allow create: if isValidId(assignmentId)
+        && isStaff()
+        && isValidBookAssignment(incoming())
+        && incoming().receivedDate == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(assignmentId)
+        && isStaff()
+        && isValidBookAssignment(incoming())
+        && incoming().receivedDate == existing().receivedDate
+        && incoming().skuKey == existing().skuKey
+        && incoming().learnerId == existing().learnerId
+        && incoming().titleId == existing().titleId
+        && incoming().updatedAt == request.time
+        && (
+          incoming().status != 'returned'
+          || existing().status == 'returned'
+          || incoming().returnedDate == request.time
+        );
+      allow delete: if isValidId(assignmentId) && isAdmin();
     }
   }
 }
