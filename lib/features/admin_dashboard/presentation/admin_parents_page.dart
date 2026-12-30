@@ -12,6 +12,7 @@ import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../learners/domain/learner.dart';
 import '../../learners/domain/learner_longitudinal_system.dart';
+import '../../transport/presentation/transport_tabs_panel.dart';
 
 class AdminParentsPage extends ConsumerStatefulWidget {
   const AdminParentsPage({super.key});
@@ -963,6 +964,8 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
             );
           }),
         ],
+        const SizedBox(height: 16),
+        const TransportTabsPanel(),
             ],
           ),
         ),

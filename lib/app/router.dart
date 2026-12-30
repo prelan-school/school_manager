@@ -10,6 +10,8 @@ import '../features/admin_dashboard/presentation/admin_parents_page.dart'
     deferred as admin_parents_page;
 import '../features/admin_dashboard/presentation/classroom_analytics_page.dart'
     deferred as classroom_analytics_page;
+import '../features/announcements/presentation/announcements_page.dart'
+    deferred as announcements_page;
 import '../features/assessment_books/presentation/assessment_books_page.dart'
     deferred as assessment_books_page;
 import '../features/auth/data/firebase_auth_repository.dart';
@@ -17,6 +19,9 @@ import '../features/auth/domain/auth_user.dart';
 import '../features/auth/presentation/login_page.dart';
 import '../features/class_register/presentation/class_register_page.dart'
     deferred as class_register_page;
+import '../features/documents/presentation/documents_page.dart'
+    deferred as documents_page;
+import '../features/fees/presentation/fees_page.dart' deferred as fees_page;
 import '../features/home/presentation/home_dashboard_page.dart';
 import '../features/learners/presentation/learner_profile_page.dart'
     deferred as learner_profile_page;
@@ -92,6 +97,10 @@ String? evaluatePortalRedirect({
   final isStaffOnlyRoute =
       location.startsWith('/schemes') || location.startsWith('/lessons');
   if (isStaffOnlyRoute && user.role == PortalRole.parent) {
+    return '/';
+  }
+
+  if (location.startsWith('/fees') && user.role == PortalRole.teacher) {
     return '/';
   }
 
@@ -264,6 +273,30 @@ class PortalRouterDelegate extends RouterDelegate<String>
         loadingLabel: 'Loading Class Register...',
         loadLibrary: class_register_page.loadLibrary,
         builder: (_) => class_register_page.ClassRegisterPage(),
+      );
+    }
+    if (path == '/announcements') {
+      return DeferredRouteView(
+        moduleKey: 'announcements',
+        loadingLabel: 'Loading Announcements & Circulars...',
+        loadLibrary: announcements_page.loadLibrary,
+        builder: (_) => announcements_page.AnnouncementsPage(),
+      );
+    }
+    if (path == '/fees') {
+      return DeferredRouteView(
+        moduleKey: 'fees',
+        loadingLabel: 'Loading Fees & M-Pesa Billing...',
+        loadLibrary: fees_page.loadLibrary,
+        builder: (_) => fees_page.FeesPage(),
+      );
+    }
+    if (path == '/documents') {
+      return DeferredRouteView(
+        moduleKey: 'documents',
+        loadingLabel: 'Loading Documents & Certificates...',
+        loadLibrary: documents_page.loadLibrary,
+        builder: (_) => documents_page.DocumentsPage(),
       );
     }
     if (path == '/coverage') {
