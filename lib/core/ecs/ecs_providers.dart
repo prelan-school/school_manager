@@ -1,7 +1,11 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:http/http.dart' as http;
 import '../../features/admin_dashboard/domain/syllabus_coverage_system.dart';
 import '../../features/auth/data/firebase_auth_repository.dart';
+import '../../features/class_register/domain/attendance_record.dart';
+import '../../firebase_options.dart';
 import 'ecs_seed_data.dart';
 import 'schola_ecs_repository.dart';
 export 'ecs_seed_data.dart';
@@ -15,10 +19,58 @@ final schoolEcsProvider =
       firebaseReady && currentUser != null && !currentUser.isDemoMode;
   final firestore =
       shouldSyncFirestore ? ref.watch(activeFirestoreProvider) : null;
+  final auth = shouldSyncFirestore ? ref.watch(activeFirebaseAuthProvider) : null;
   return SchoolEcsNotifier(
     useFirestore: shouldSyncFirestore,
     firestore: firestore,
     currentUser: currentUser,
+    parentRollCallFetcher: (shouldSyncFirestore && auth != null)
+        ? () async {
+            final user = auth.currentUser;
+            if (user == null) return const <AttendanceRecordEntity>[];
+            final idToken = await user.getIdToken();
+            if (idToken == null || idToken.trim().isEmpty) {
+              return const <AttendanceRecordEntity>[];
+            }
+            final projectId = auth.app.options.projectId.trim().isNotEmpty
+                ? auth.app.options.projectId.trim()
+                : DefaultFirebaseOptions.currentPlatform.projectId;
+            final uri = Uri.https(
+              'us-central1-$projectId.cloudfunctions.net',
+              '/getParentAttendance',
+            );
+            final resp = await http
+                .post(
+                  uri,
+                  headers: {
+                    'Authorization': 'Bearer $idToken',
+                    'Content-Type': 'application/json',
+                  },
+                  body: jsonEncode(const <String, dynamic>{}),
+                )
+                .timeout(const Duration(seconds: 20));
+            if (resp.statusCode < 200 || resp.statusCode >= 300) {
+              return const <AttendanceRecordEntity>[];
+            }
+            final decoded = jsonDecode(resp.body);
+            if (decoded is! Map<String, dynamic>) {
+              return const <AttendanceRecordEntity>[];
+            }
+            final rawList = decoded['records'];
+            if (rawList is! List) {
+              return const <AttendanceRecordEntity>[];
+            }
+            return [
+              for (final item in rawList)
+                if (item is Map)
+                  AttendanceRecordEntity.fromMap(
+                    (item['id'] as String?) ??
+                        'att_${item['learnerId']}_${item['date']}',
+                    Map<String, dynamic>.from(item),
+                  ),
+            ];
+          }
+        : null,
   );
 });
 

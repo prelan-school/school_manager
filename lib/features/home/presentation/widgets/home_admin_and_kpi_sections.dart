@@ -405,6 +405,14 @@ class HomeToolsDirectoryCard extends StatelessWidget {
               bg: p.warningSoftBg,
               route: '/assessments',
             ),
+            (
+              title: 'Stationery',
+              subtitle: 'Books assigned, returned & lost',
+              icon: Icons.menu_book_outlined,
+              accent: p.primary,
+              bg: p.primarySoftBg,
+              route: '/stationery',
+            ),
           ],
         ),
         if (role == PortalRole.admin)

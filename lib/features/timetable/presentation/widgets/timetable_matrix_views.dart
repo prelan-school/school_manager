@@ -71,7 +71,7 @@ class TimetableAllClassesMatrix extends ConsumerWidget {
                             ),
                           ),
                           Text(
-                            'Default period window: ${day.defaultTimeRange}',
+                            'Default start window: ${day.defaultTimeRange}',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: p.textMuted,
@@ -102,7 +102,7 @@ class TimetableAllClassesMatrix extends ConsumerWidget {
                             s.day.toLowerCase() == day.code.toLowerCase(),
                       )
                       .toList()
-                    ..sort((a, b) => a.period.compareTo(b.period));
+                    ..sort(TimetableSlotEntity.compareByTimeThenPeriod);
 
                   return ConstrainedBox(
                     constraints: const BoxConstraints(minWidth: 265, maxWidth: 340),
@@ -231,8 +231,8 @@ class TimetableAllClassesMatrix extends ConsumerWidget {
                                   padding: const EdgeInsets.symmetric(vertical: 3),
                                   child: Text(
                                     !sl.isTeachingBlock
-                                        ? 'P${sl.period} (${sl.timeRange}) · ${sl.displayTitle}${sl.room.trim().isNotEmpty ? ' · ${sl.room.trim()}' : ''}'
-                                        : 'P${sl.period} (${sl.timeRange}) · ${subj?.code ?? ''} · ${tch?.name ?? ''} · ${sl.room}',
+                                        ? '${sl.timePrefixLabel} · ${sl.displayTitle}${sl.room.trim().isNotEmpty ? ' · ${sl.room.trim()}' : ''}'
+                                        : '${sl.timePrefixLabel} · ${subj?.code ?? ''} · ${tch?.name ?? ''} · ${sl.room}',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: sl.isTeachingBlock

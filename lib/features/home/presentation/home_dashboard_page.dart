@@ -461,7 +461,7 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
         // Empty workspace setup prompt
         if (isAdmin &&
             ecsState.isLiveSynced &&
-            ecsState.activeLearners.isEmpty &&
+            ecsState.displayActiveLearnersCount == 0 &&
             ecsState.classrooms.isEmpty &&
             ecsState.subjects.isEmpty) ...[
           const SizedBox(height: 14),
@@ -732,11 +732,6 @@ class _HomeDashboardPageState extends ConsumerState<HomeDashboardPage>
                   selected: _teacherTab,
                   onChanged: (tab) {
                     setState(() => _teacherTab = tab);
-                    if (tab == TeacherDashboardTab.healthTools) {
-                      final notifier = ref.read(schoolEcsProvider.notifier);
-                      unawaited(notifier.ensureSchemesLoaded());
-                      unawaited(notifier.ensureAssessmentsLoaded());
-                    }
                   },
                   options: const [
                     ScholaSegmentOption(

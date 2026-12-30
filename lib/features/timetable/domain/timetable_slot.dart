@@ -114,6 +114,34 @@ class TimetableSlotEntity {
         : TimetableBlockTypes.defaultTitle(normalizedBlockType);
   }
 
+  /// Parses the starting minute-of-day from `HH:MM - HH:MM`, or null if unset.
+  int? get startMinutes {
+    final match = RegExp(r'(\d{1,2}):(\d{2})').firstMatch(timeRange);
+    if (match == null) return null;
+    final h = int.tryParse(match.group(1)!) ?? 0;
+    final m = int.tryParse(match.group(2)!) ?? 0;
+    return h * 60 + m;
+  }
+
+  /// Displays `P1 (08:00 - 08:45)` for lessons and just `09:45 - 10:30` for
+  /// breaks, lunch, assemblies, or other non-teaching blocks.
+  String get timePrefixLabel =>
+      isTeachingBlock ? 'P$period ($timeRange)' : timeRange;
+
+  static int compareByTimeThenPeriod(
+    TimetableSlotEntity a,
+    TimetableSlotEntity b,
+  ) {
+    final startA = a.startMinutes;
+    final startB = b.startMinutes;
+    if (startA != null && startB != null && startA != startB) {
+      return startA.compareTo(startB);
+    }
+    final periodCmp = a.period.compareTo(b.period);
+    if (periodCmp != 0) return periodCmp;
+    return a.timeRange.compareTo(b.timeRange);
+  }
+
   bool get hasSubstituteCover =>
       isTeachingBlock &&
       substituteTeacherId != null &&

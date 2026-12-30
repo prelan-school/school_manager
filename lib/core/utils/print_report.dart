@@ -75,9 +75,13 @@ String buildCbeTermReportHtml(
   SchoolEcsState ecs,
   LearnerCbeReport cbeReport, {
   LearnerLongitudinalReport? longitudinalReport,
-  String schoolName = 'Schola School',
+  String? schoolName,
   Set<String>? allowedSubjectIds,
 }) {
+  final resolvedSchoolName =
+      (schoolName != null && schoolName.trim().isNotEmpty)
+          ? schoolName.trim()
+          : ecs.displaySchoolName;
   final learner = ecs.findAnyLearnerById(cbeReport.learnerId);
   final classroom = learner == null
       ? null
@@ -475,7 +479,7 @@ String buildCbeTermReportHtml(
 <body>
   <header class="report-header">
     <div>
-      <div class="school-title">${_escHtml(schoolName)}</div>
+      <div class="school-title">${_escHtml(resolvedSchoolName)}</div>
       <div class="doc-subtitle">Competency-Based Education (CBE) Term Progress Report Card</div>
     </div>
     <div class="meta-right">
@@ -587,8 +591,12 @@ String buildLearnersRosterHtml(
   String? classroomLabel,
   String cohort = 'enrolled',
   List<ExitedLearnerRecord> exitedRecords = const [],
-  String schoolName = 'Schola School',
+  String? schoolName,
 }) {
+  final resolvedSchoolName =
+      (schoolName != null && schoolName.trim().isNotEmpty)
+          ? schoolName.trim()
+          : ecs.displaySchoolName;
   final printedDate = DateTime.now().toIso8601String().substring(0, 10);
   final classNameById = {for (final c in ecs.classrooms) c.id: c.name};
   final exitedById = {for (final r in exitedRecords) r.id: r};
@@ -631,7 +639,7 @@ String buildLearnersRosterHtml(
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>${_escHtml(cohortTitle)} - ${_escHtml(schoolName)}</title>
+<title>${_escHtml(cohortTitle)} - ${_escHtml(resolvedSchoolName)}</title>
 <style>
   * { box-sizing: border-box; }
   body {
@@ -690,7 +698,7 @@ String buildLearnersRosterHtml(
 <body>
   <header class="header">
     <div>
-      <div class="school">${_escHtml(schoolName)}</div>
+      <div class="school">${_escHtml(resolvedSchoolName)}</div>
       <div class="subtitle">${_escHtml(cohortTitle)}</div>
     </div>
     <div class="meta">
@@ -729,8 +737,12 @@ String buildClassRegisterReportHtml(
   List<LearnerEntity> learners,
   List<AttendanceRecordEntity> records, {
   bool showUniform = true,
-  String schoolName = 'Schola School',
+  String? schoolName,
 }) {
+  final resolvedSchoolName =
+      (schoolName != null && schoolName.trim().isNotEmpty)
+          ? schoolName.trim()
+          : ecs.displaySchoolName;
   final printedDate = DateTime.now().toIso8601String().substring(0, 10);
   final classTeacher = classroom?.classTeacherId == null
       ? null
@@ -871,7 +883,7 @@ String buildClassRegisterReportHtml(
 <body>
   <header class="header">
     <div>
-      <div class="school">${_escHtml(schoolName)}</div>
+      <div class="school">${_escHtml(resolvedSchoolName)}</div>
       <div class="subtitle">Daily Class Attendance Register &middot; ${_escHtml(classroom?.name ?? 'All Streams')}</div>
     </div>
     <div class="meta">

@@ -123,8 +123,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
 
     final width = MediaQuery.sizeOf(context).width;
     final showPersistentSidebar = width >= 1024;
-    final isMobile = width < 768;
-    final isSm = width >= 640;
+    final isMobile = width < 920;
+    final isSm = width >= 800;
 
     final pendingStarterPasswordUser =
         (firebaseReady && user != null && user.inviteStatus == 'pending')
@@ -287,6 +287,60 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     );
   }
 
+  void _openQuickJump(BuildContext context) {
+    runDeferredAction(
+      context,
+      moduleKey: 'portal_shell_dialogs',
+      loadLibrary: shell_dialogs.loadLibrary,
+      loadingMessage: 'Opening Quick Jump...',
+      action: (ctx) => shell_dialogs.showPortalQuickJumpDialog(
+        ctx,
+        ref,
+        currentPath: widget.currentPath,
+        tr: _tr,
+      ),
+    );
+  }
+
+  void _handleQuickAction(
+    BuildContext context,
+    String action, {
+    required PortalRole role,
+    required AuthUser? user,
+  }) {
+    final liveEcs = ref.read(schoolEcsProvider);
+    final liveScope = TeacherScope.resolve(
+      liveEcs,
+      role: role,
+      user: user,
+    );
+    switch (action) {
+      case 'take_register':
+        PortalNavigator.go(context, '/register');
+        break;
+      case 'log_absence':
+        runDeferredAction(
+          context,
+          moduleKey: 'home_dashboard_dialogs',
+          loadLibrary: home_dialogs.loadLibrary,
+          loadingMessage: 'Opening absence logger...',
+          action: (ctx) => home_dialogs.showQuickLogAbsenceDialog(
+            ctx,
+            ref,
+            liveEcs,
+            liveScope,
+            role,
+            user,
+          ),
+        );
+        break;
+      case 'enroll_learner':
+        ref.read(schoolSetupRequestedTabProvider.notifier).state = 4;
+        PortalNavigator.go(context, '/setup');
+        break;
+    }
+  }
+
   Widget _buildTopBar({
     required BuildContext context,
     required ScholaPalette p,
@@ -300,387 +354,498 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     required bool firebaseReady,
   }) {
     final hPad = isSm ? 20.0 : 14.0;
-    return Container(
-      decoration: BoxDecoration(
-        color: p.surface,
-        border: Border(bottom: BorderSide(color: p.border)),
-      ),
-      child: SafeArea(
-        bottom: false,
-        left: !showPersistentSidebar,
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 10),
+    final canQuickAct =
+        role == PortalRole.admin || role == PortalRole.teacher;
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        final isCompactBar = constraints.maxWidth < 520;
+        final brandLink = InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => PortalNavigator.go(context, '/'),
           child: Row(
-            spacing: 8,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              if (!showPersistentSidebar) ...[
-                IconButton(
-                  tooltip: 'Open Navigation Menu',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-                  icon: Icon(Icons.menu, size: 20, color: p.textPrimary),
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.white : const Color(0xFF09090B),
+                  borderRadius: BorderRadius.circular(9),
                 ),
-                InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => PortalNavigator.go(context, '/'),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? Colors.white
-                              : const Color(0xFF09090B),
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        child: Icon(
-                          Icons.school_outlined,
-                          color: isDark
-                              ? const Color(0xFF09090B)
-                              : Colors.white,
-                          size: 18,
-                        ),
-                      ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Schola',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.2,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
+                child: Icon(
+                  Icons.school_outlined,
+                  color: isDark ? const Color(0xFF09090B) : Colors.white,
+                  size: 18,
                 ),
-                if (isSm) ...[
-                  Icon(Icons.chevron_right, size: 16, color: p.textMuted),
-                  SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      _tr(activeItem.labelFor(role)),
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: p.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ] else ...[
-                IconButton(
-                  tooltip: _sidebarCollapsed
-                      ? 'Expand Navigation Sidebar'
-                      : 'Collapse Navigation Sidebar',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () =>
-                      setState(() => _sidebarCollapsed = !_sidebarCollapsed),
-                  icon: Icon(
-                    _sidebarCollapsed
-                        ? Icons.menu_open
-                        : Icons.view_sidebar_outlined,
-                    size: 19,
-                    color: p.textSecondary,
-                  ),
-                ),
-
-                Container(
-                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: p.surfaceMuted,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: p.border),
-                  ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 160),
                   child: Text(
-                    activeItem.group.label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: p.textSecondary,
-                    ),
-                  ),
-                ),
-
-                Icon(Icons.chevron_right, size: 16, color: p.textMuted),
-
-                Expanded(
-                  child: Text(
-                    _tr(activeItem.labelFor(role)),
+                    ecsState.displaySchoolName,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 15.5,
                       fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
                       color: p.textPrimary,
                     ),
                   ),
                 ),
-              ],
-              _buildYearSwitcherMenu(
-                context: context,
-                p: p,
-                ecsState: ecsState,
-                role: role,
-                isSm: isSm,
               ),
-              Tooltip(
-                message: 'Quick Jump (Ctrl+K)',
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(9999),
-                  onTap: () => runDeferredAction(
-                    context,
-                    moduleKey: 'portal_shell_dialogs',
-                    loadLibrary: shell_dialogs.loadLibrary,
-                    loadingMessage: 'Opening Quick Jump...',
-                    action: (ctx) => shell_dialogs.showPortalQuickJumpDialog(
-                      ctx,
-                      ref,
-                      currentPath: widget.currentPath,
-                      tr: _tr,
+            ],
+          ),
+        );
+
+        return Container(
+          decoration: BoxDecoration(
+            color: p.surface,
+            border: Border(bottom: BorderSide(color: p.border)),
+          ),
+          child: SafeArea(
+            bottom: false,
+            left: !showPersistentSidebar,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 10),
+              child: Row(
+                spacing: 8,
+                children: [
+                  if (!showPersistentSidebar) ...[
+                    IconButton(
+                      tooltip: 'Open Navigation Menu',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                      icon: Icon(Icons.menu, size: 20, color: p.textPrimary),
                     ),
+                    if (isSm) ...[
+                      brandLink,
+                      Icon(Icons.chevron_right, size: 16, color: p.textMuted),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _tr(activeItem.labelFor(role)),
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ] else
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: brandLink,
+                        ),
+                      ),
+                  ] else ...[
+                    IconButton(
+                      tooltip: _sidebarCollapsed
+                          ? 'Expand Navigation Sidebar'
+                          : 'Collapse Navigation Sidebar',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () =>
+                          setState(() => _sidebarCollapsed = !_sidebarCollapsed),
+                      icon: Icon(
+                        _sidebarCollapsed
+                            ? Icons.menu_open
+                            : Icons.view_sidebar_outlined,
+                        size: 19,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.surfaceMuted,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Text(
+                        activeItem.group.label,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right, size: 16, color: p.textMuted),
+                    Expanded(
+                      child: Text(
+                        _tr(activeItem.labelFor(role)),
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                  _buildYearSwitcherMenu(
+                    context: context,
+                    p: p,
+                    ecsState: ecsState,
+                    role: role,
+                    isSm: isSm,
                   ),
-                  child: Container(
-                    height: 38,
-                    padding: EdgeInsets.symmetric(horizontal: isSm ? 14 : 10),
-                    decoration: BoxDecoration(
-                      color: p.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(9999),
-                      border: Border.all(color: p.border),
+                  if (!isCompactBar) ...[
+                    Tooltip(
+                      message: 'Quick Jump (Ctrl+K)',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(9999),
+                        onTap: () => _openQuickJump(context),
+                        child: Container(
+                          height: 38,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isSm ? 14 : 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: p.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(9999),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.search, size: 16, color: p.textMuted),
+                              if (isSm && showPersistentSidebar) ...[
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Quick Jump',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: p.surfaceMuted,
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(color: p.border),
+                                  ),
+                                  child: Text(
+                                    'Ctrl K',
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textMuted,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.search, size: 16, color: p.textMuted),
-                        if (isSm) ...[
-                          const SizedBox(width: 8),
-                          Text(
-                            'Quick Jump',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
-                              color: p.textSecondary,
+                    if (canQuickAct)
+                      PopupMenuButton<String>(
+                        tooltip: 'Quick Actions',
+                        color: p.surface,
+                        elevation: 4,
+                        shadowColor: const Color(0x1A0F172A),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(color: p.border),
+                        ),
+                        onSelected: (action) => _handleQuickAction(
+                          context,
+                          action,
+                          role: role,
+                          user: user,
+                        ),
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: 'take_register',
+                            child: Row(
+                              children: [
+                                Icon(Icons.fact_check_outlined, size: 17),
+                                SizedBox(width: 8),
+                                Text('Take Register'),
+                              ],
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
+                          const PopupMenuItem(
+                            value: 'log_absence',
+                            child: Row(
+                              children: [
+                                Icon(Icons.person_off_outlined, size: 17),
+                                SizedBox(width: 8),
+                                Text('Log Absence'),
+                              ],
                             ),
-                            decoration: BoxDecoration(
-                              color: p.surfaceMuted,
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: p.border),
-                            ),
-                            child: Text(
-                              'Ctrl K',
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: p.textMuted,
+                          ),
+                          if (role == PortalRole.admin)
+                            const PopupMenuItem(
+                              value: 'enroll_learner',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.person_add_outlined, size: 17),
+                                  SizedBox(width: 8),
+                                  Text('Add Learner'),
+                                ],
                               ),
                             ),
+                        ],
+                        child: Container(
+                          height: 38,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isSm ? 12 : 10,
                           ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              if (role == PortalRole.admin || role == PortalRole.teacher)
-                PopupMenuButton<String>(
-                  tooltip: 'Quick Actions',
-                  color: p.surface,
-                  elevation: 4,
-                  shadowColor: const Color(0x1A0F172A),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(color: p.border),
-                  ),
-                  onSelected: (action) {
-                    final liveEcs = ref.read(schoolEcsProvider);
-                    final liveScope = TeacherScope.resolve(
-                      liveEcs,
-                      role: role,
-                      user: user,
-                    );
-                    switch (action) {
-                      case 'take_register':
-                        PortalNavigator.go(context, '/register');
-                        break;
-                      case 'log_absence':
-                        runDeferredAction(
-                          context,
-                          moduleKey: 'home_dashboard_dialogs',
-                          loadLibrary: home_dialogs.loadLibrary,
-                          loadingMessage: 'Opening absence logger...',
-                          action: (ctx) => home_dialogs.showQuickLogAbsenceDialog(
-                            ctx,
-                            ref,
-                            liveEcs,
-                            liveScope,
-                            role,
-                            user,
+                          decoration: BoxDecoration(
+                            color: p.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: p.border),
                           ),
-                        );
-                        break;
-                      case 'enroll_learner':
-                        ref
-                            .read(schoolSetupRequestedTabProvider.notifier)
-                            .state = 4;
-                        PortalNavigator.go(context, '/setup');
-                        break;
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(
-                      value: 'take_register',
-                      child: Row(
-                        children: [
-                          Icon(Icons.fact_check_outlined, size: 17),
-                          SizedBox(width: 8),
-                          Text('Take Register'),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuItem(
-                      value: 'log_absence',
-                      child: Row(
-                        children: [
-                          Icon(Icons.person_off_outlined, size: 17),
-                          SizedBox(width: 8),
-                          Text('Log Absence'),
-                        ],
-                      ),
-                    ),
-                    if (role == PortalRole.admin)
-                      const PopupMenuItem(
-                        value: 'enroll_learner',
-                        child: Row(
-                          children: [
-                            Icon(Icons.person_add_outlined, size: 17),
-                            SizedBox(width: 8),
-                            Text('Add Learner'),
-                          ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.bolt_outlined,
+                                size: 16,
+                                color: p.primary,
+                              ),
+                              if (isSm) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Quick Actions',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                Icon(
+                                  Icons.arrow_drop_down,
+                                  size: 18,
+                                  color: p.textSecondary,
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                   ],
-                  child: Container(
-                    height: 38,
-                    padding: EdgeInsets.symmetric(horizontal: isSm ? 12 : 10),
-                    decoration: BoxDecoration(
-                      color: p.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: p.border),
+                  PopupMenuButton<PortalMenuItem>(
+                    tooltip: isCompactBar
+                        ? 'Menu and Settings'
+                        : 'Settings and Account',
+                    color: p.surface,
+                    elevation: 4,
+                    shadowColor: const Color(0x1A0F172A),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(color: p.border),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.bolt_outlined, size: 16, color: p.primary),
-                        if (isSm) ...[
-                          const SizedBox(width: 6),
-                          Text(
-                            'Quick Actions',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: p.textPrimary,
+                    icon: Tooltip(
+                      message: isCompactBar ? 'Menu & Settings' : 'Settings',
+                      child: Icon(
+                        isCompactBar
+                            ? Icons.more_vert
+                            : Icons.settings_outlined,
+                      ),
+                    ),
+                    onSelected: (value) {
+                      value.onSelected();
+                    },
+                    itemBuilder: (_) {
+                      return <PopupMenuEntry<PortalMenuItem>>[
+                        if (isCompactBar) ...[
+                          PopupMenuItem<PortalMenuItem>(
+                            value: PortalMenuItem(
+                              'Quick Jump',
+                              () => _openQuickJump(context),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.max,
+                              spacing: 8,
+                              children: [
+                                Icon(
+                                  Icons.search,
+                                  size: 16,
+                                  color: p.textSecondary,
+                                ),
+                                Text(
+                                  'Quick Jump',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(width: 2),
-                          Icon(
-                            Icons.arrow_drop_down,
-                            size: 18,
-                            color: p.textSecondary,
-                          ),
+                          if (canQuickAct) ...[
+                            const PopupMenuDivider(),
+                            PopupMenuItem<PortalMenuItem>(
+                              value: PortalMenuItem(
+                                'Take Register',
+                                () => _handleQuickAction(
+                                  context,
+                                  'take_register',
+                                  role: role,
+                                  user: user,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.max,
+                                spacing: 8,
+                                children: [
+                                  Icon(
+                                    Icons.fact_check_outlined,
+                                    size: 16,
+                                    color: p.primary,
+                                  ),
+                                  Text(
+                                    'Take Register',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem<PortalMenuItem>(
+                              value: PortalMenuItem(
+                                'Log Absence',
+                                () => _handleQuickAction(
+                                  context,
+                                  'log_absence',
+                                  role: role,
+                                  user: user,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.max,
+                                spacing: 8,
+                                children: [
+                                  Icon(
+                                    Icons.person_off_outlined,
+                                    size: 16,
+                                    color: p.primary,
+                                  ),
+                                  Text(
+                                    'Log Absence',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (role == PortalRole.admin)
+                              PopupMenuItem<PortalMenuItem>(
+                                value: PortalMenuItem(
+                                  'Add Learner',
+                                  () => _handleQuickAction(
+                                    context,
+                                    'enroll_learner',
+                                    role: role,
+                                    user: user,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.max,
+                                  spacing: 8,
+                                  children: [
+                                    Icon(
+                                      Icons.person_add_outlined,
+                                      size: 16,
+                                      color: p.primary,
+                                    ),
+                                    Text(
+                                      'Add Learner',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: p.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                          const PopupMenuDivider(),
                         ],
-                      ],
-                    ),
-                  ),
-                ),
-
-              PopupMenuButton<PortalMenuItem>(
-                tooltip: 'Settings and Account',
-                color: p.surface,
-                elevation: 4,
-                shadowColor: const Color(0x1A0F172A),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: p.border),
-                ),
-                icon: Tooltip(
-                  message: 'Settings',
-                  child: Icon(Icons.settings_outlined),
-                ),
-                onSelected: (value) {
-                  value.onSelected();
-                },
-                itemBuilder: (context) {
-                  return <PopupMenuEntry<PortalMenuItem>>[
-                    PopupMenuItem<PortalMenuItem>(
-                      value: PortalMenuItem(
-                        'User Guide (Web & PDF)',
-                        () => runDeferredAction(
-                          context,
-                          moduleKey: 'user_guide_dialog',
-                          loadLibrary: user_guide_dialog.loadLibrary,
-                          loadingMessage: 'Opening User Guide...',
-                          action: (ctx) =>
-                              user_guide_dialog.showScholaUserGuideDialog(ctx),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.max,
-                        spacing: 8,
-                        children: [
-                          Icon(
-                            Icons.menu_book_outlined,
-                            size: 16,
-                            color: p.textSecondary,
-                          ),
-                          Text(
+                        PopupMenuItem<PortalMenuItem>(
+                          value: PortalMenuItem(
                             'User Guide (Web & PDF)',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: p.textSecondary,
+                            () => runDeferredAction(
+                              context,
+                              moduleKey: 'user_guide_dialog',
+                              loadLibrary: user_guide_dialog.loadLibrary,
+                              loadingMessage: 'Opening User Guide...',
+                              action: (ctx) =>
+                                  user_guide_dialog.showScholaUserGuideDialog(
+                                    ctx,
+                                  ),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.max,
+                            spacing: 8,
+                            children: [
+                              Icon(
+                                Icons.menu_book_outlined,
+                                size: 16,
+                                color: p.textSecondary,
+                              ),
+                              Text(
+                                'User Guide (Web & PDF)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                     if (role == PortalRole.admin ||
                         role == PortalRole.teacher) ...[
                       PopupMenuDivider(),
                       PopupMenuItem<PortalMenuItem>(
-                        value: PortalMenuItem(
-                          'Data Templates',
-                          () {
-                            final liveEcs = ref.read(schoolEcsProvider);
-                            final liveScope = TeacherScope.resolve(
-                              liveEcs,
-                              role: role,
-                              user: user,
-                            );
-                            runDeferredAction(
-                              context,
-                              moduleKey: 'data_entry_templates',
-                              loadLibrary: data_entry_templates.loadLibrary,
-                              loadingMessage: 'Opening data templates...',
-                              action: (ctx) => data_entry_templates
-                                  .showDataEntryTemplatesDialog(
-                                context: ctx,
-                                ecs: liveEcs,
-                                teacherScope: liveScope,
-                              ),
-                            );
-                          },
-                        ),
+                        value: PortalMenuItem('Data Templates', () {
+                          final liveEcs = ref.read(schoolEcsProvider);
+                          final liveScope = TeacherScope.resolve(
+                            liveEcs,
+                            role: role,
+                            user: user,
+                          );
+                          runDeferredAction(
+                            context,
+                            moduleKey: 'data_entry_templates',
+                            loadLibrary: data_entry_templates.loadLibrary,
+                            loadingMessage: 'Opening data templates...',
+                            action: (ctx) => data_entry_templates
+                                .showDataEntryTemplatesDialog(
+                                  context: ctx,
+                                  ecs: liveEcs,
+                                  teacherScope: liveScope,
+                                ),
+                          );
+                        }),
                         child: Row(
                           mainAxisSize: MainAxisSize.max,
                           spacing: 8,
@@ -880,6 +1045,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
           ),
         ),
       ),
+    );
+      },
     );
   }
 
@@ -1089,90 +1256,127 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                 ? MainAxisAlignment.center
                 : MainAxisAlignment.start,
             children: [
-              InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () {
-                  if (inDrawer) Navigator.pop(context);
-                  PortalNavigator.go(context, '/');
-                },
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: isDark ? Colors.white : const Color(0xFF09090B),
-                        borderRadius: BorderRadius.circular(11),
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                (isDark
-                                        ? Colors.white
-                                        : const Color(0xFF09090B))
-                                    .withValues(alpha: 0.15),
-                            blurRadius: 10,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: Icon(
-                        Icons.school_outlined,
-                        color: isDark ? const Color(0xFF09090B) : Colors.white,
-                        size: 20,
-                      ),
+              if (collapsed)
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () {
+                    if (inDrawer) Navigator.pop(context);
+                    PortalNavigator.go(context, '/');
+                  },
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: isDark ? Colors.white : const Color(0xFF09090B),
+                      borderRadius: BorderRadius.circular(11),
+                      boxShadow: [
+                        BoxShadow(
+                          color:
+                              (isDark ? Colors.white : const Color(0xFF09090B))
+                                  .withValues(alpha: 0.15),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
                     ),
-                    if (!collapsed) ...[
-                      const SizedBox(width: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            'Schola',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.4,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 1),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? const Color(0xFF1E1E22)
-                                  : const Color(0xFFF1F3F5),
-                              borderRadius: BorderRadius.circular(5),
-                              border: Border.all(
-                                color: isDark
-                                    ? const Color(0xFF2E2E34)
-                                    : const Color(0xFFE5E7EB),
+                    child: Icon(
+                      Icons.school_outlined,
+                      color: isDark ? const Color(0xFF09090B) : Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                )
+              else
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      if (inDrawer) Navigator.pop(context);
+                      PortalNavigator.go(context, '/');
+                    },
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF09090B),
+                            borderRadius: BorderRadius.circular(11),
+                            boxShadow: [
+                              BoxShadow(
+                                color:
+                                    (isDark
+                                            ? Colors.white
+                                            : const Color(0xFF09090B))
+                                        .withValues(alpha: 0.15),
+                                blurRadius: 10,
+                                offset: const Offset(0, 3),
                               ),
-                            ),
-                            child: Text(
-                              _roleTitle(role).toUpperCase(),
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.5,
-                                color: isDark
-                                    ? const Color(0xFFFAFAFA)
-                                    : const Color(0xFF0F172A),
-                              ),
-                            ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ],
-                  ],
+                          child: Icon(
+                            Icons.school_outlined,
+                            color: isDark
+                                ? const Color(0xFF09090B)
+                                : Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                ref.watch(schoolEcsProvider).displaySchoolName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 16.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? const Color(0xFF1E1E22)
+                                      : const Color(0xFFF1F3F5),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: isDark
+                                        ? const Color(0xFF2E2E34)
+                                        : const Color(0xFFE5E7EB),
+                                  ),
+                                ),
+                                child: Text(
+                                  _roleTitle(role).toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.5,
+                                    color: isDark
+                                        ? const Color(0xFFFAFAFA)
+                                        : const Color(0xFF0F172A),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-              if (!collapsed) const Spacer(),
               if (inDrawer)
                 IconButton(
                   tooltip: 'Close Menu',
@@ -1645,11 +1849,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                         moduleKey: 'portal_shell_dialogs',
                         loadLibrary: shell_dialogs.loadLibrary,
                         loadingMessage: 'Opening password setup...',
-                        action: (ctx) =>
-                            shell_dialogs.showPortalChangePasswordDialog(
-                              ctx,
-                              ref,
-                            ),
+                        action: (ctx) => shell_dialogs
+                            .showPortalChangePasswordDialog(ctx, ref),
                       ),
                       child: Text(
                         'Set Own Password',
@@ -1914,5 +2115,4 @@ class _PortalShellState extends ConsumerState<PortalShell> {
       ),
     );
   }
-
 }

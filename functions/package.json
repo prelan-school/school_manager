@@ -1,0 +1,24 @@
+{
+  "name": "school-portal-functions",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Server-side Firebase Cloud Functions for automatic WhatsApp diary delivery via Meta Cloud API",
+  "engines": {
+    "node": "22"
+  },
+  "main": "lib/index.js",
+  "scripts": {
+    "build": "tsc",
+    "build:watch": "tsc --watch",
+    "test": "node --test lib/whatsapp_helpers.test.js lib/roll_call_helpers.test.js lib/phone_auth_helpers.test.js",
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.2",
+    "firebase-functions": "^6.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2"
+  }
+}

@@ -10,6 +10,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../firebase_options.dart';
 import '../domain/auth_user.dart';
+import 'phone_auth_service.dart';
 
 /// Bootstrapped Default Admin email. Override at build time via:
 /// `flutter build web --dart-define=DEFAULT_ADMIN_EMAIL=you@school.edu`
@@ -688,6 +689,21 @@ class FirebaseAuthRepository implements AuthRepository {
         );
   }
 
+  /// One-shot fetch of user accounts, optionally scoped to a single [role]
+  /// using a single-field Firestore query (no composite index required).
+  Future<List<AuthUser>> fetchUsersByRole({PortalRole? role}) async {
+    Query<Map<String, dynamic>> query = _db.collection('users');
+    if (role != null) {
+      query = query.where('role', isEqualTo: role.key);
+    }
+    final snap = await query.get();
+    final users = snap.docs
+        .map((doc) => AuthUser.fromMap(doc.id, doc.data()))
+        .toList()
+      ..sort((a, b) => a.email.compareTo(b.email));
+    return users;
+  }
+
   Future<void> updateUserRole({
     required String uid,
     required PortalRole role,
@@ -844,6 +860,58 @@ class FirebaseAuthRepository implements AuthRepository {
       alreadyExistsInAuth: alreadyExists,
       linkSent: linkSent,
       linkError: linkError,
+    );
+  }
+
+  /// Creates or updates an invite-only Phone + Password invitation in
+  /// `user_invites/phone_{digits}`. Sends zero SMS messages at invite time;
+  /// the invited user verifies their number once via SMS on the login screen
+  /// to activate their account and choose a password.
+  Future<({String inviteDocId, String phoneNumber, String syntheticEmail})>
+      registerPhoneInviteByAdmin({
+    required String phone,
+    required String displayName,
+    required PortalRole role,
+    String? teacherId,
+    required List<String> linkedLearnerIds,
+    String? invitedBy,
+  }) async {
+    final digits = normalizeKenyaPhoneDigits(phone);
+    if (digits == null) {
+      throw const FormatException(
+        'Enter a valid phone number (for example 0712 401 218 or +254712401218).',
+      );
+    }
+
+    final e164Phone = phoneToE164(digits);
+    final syntheticEmail = phoneToSyntheticEmail(digits);
+    final inviteDocId = phoneToInviteDocId(digits);
+    final trimmedName = displayName.trim();
+    final cleanTeacherId = role == PortalRole.parent
+        ? null
+        : (teacherId?.trim().isEmpty ?? true)
+            ? null
+            : teacherId!.trim();
+    final cleanLearners = linkedLearnerIds.toSet().toList();
+
+    await _db.collection('user_invites').doc(inviteDocId).set({
+      'email': syntheticEmail,
+      'phoneNumber': e164Phone,
+      'displayName': trimmedName.isEmpty ? e164Phone : trimmedName,
+      'role': role.key,
+      if (cleanTeacherId != null) 'teacherId': cleanTeacherId,
+      'linkedLearnerIds': cleanLearners,
+      'invitedBy': (invitedBy != null && invitedBy.trim().isNotEmpty)
+          ? invitedBy.trim()
+          : 'School Administrator',
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+
+    return (
+      inviteDocId: inviteDocId,
+      phoneNumber: e164Phone,
+      syntheticEmail: syntheticEmail,
     );
   }
 

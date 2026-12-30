@@ -17,10 +17,40 @@ class AdminAiService {
   const AdminAiService._();
 
   static const String _modelName = 'gemini-3.5-flash-lite';
+  static const String _vertexLocation = 'global';
   static bool _appCheckActivated = false;
+
+  static FirebaseAI _vertexBackend() => FirebaseAI.vertexAI(
+        appCheck: _appCheckActivated ? FirebaseAppCheck.instance : null,
+        auth: FirebaseAuth.instance,
+        location: _vertexLocation,
+      );
 
   static void setAppCheckActivated(bool active) {
     _appCheckActivated = active;
+  }
+
+  static bool get isAppCheckActivated => _appCheckActivated;
+
+  static GenerativeModel createStructuredModel({
+    required String systemInstruction,
+    required Schema schema,
+    double temperature = 0.25,
+  }) {
+    if (Firebase.apps.isEmpty) {
+      throw StateError(
+        'Firebase is not connected (Demo Mode). Sign in with Firebase to generate live Gemini drafts.',
+      );
+    }
+    return _vertexBackend().generativeModel(
+      model: _modelName,
+      systemInstruction: Content.system(systemInstruction),
+      generationConfig: GenerationConfig(
+        responseMimeType: 'application/json',
+        responseSchema: schema,
+        temperature: temperature,
+      ),
+    );
   }
 
   static final Schema _briefingSchema = Schema.object(
@@ -129,10 +159,7 @@ class AdminAiService {
     );
     final maskedSnapshot = pseudo.pseudonymize(snapshot);
 
-    final model = FirebaseAI.googleAI(
-      appCheck: _appCheckActivated ? FirebaseAppCheck.instance : null,
-      auth: FirebaseAuth.instance,
-    ).generativeModel(
+    final model = _vertexBackend().generativeModel(
       model: _modelName,
       systemInstruction: Content.system(
         'You are an executive school analytics engine for school administrators. '

@@ -8,6 +8,7 @@ void showActionSnackBar(
   required ActionFeedbackKind kind,
   required String message,
   Duration duration = const Duration(seconds: 3),
+  SnackBarAction? action,
 }) {
   if (!context.mounted) {
     return;
@@ -32,6 +33,7 @@ void showActionSnackBar(
       behavior: SnackBarBehavior.floating,
       duration: duration,
       backgroundColor: bg,
+      action: action,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       content: Row(
         children: [

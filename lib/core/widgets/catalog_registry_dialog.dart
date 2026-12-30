@@ -4,7 +4,6 @@ import '../../app/app_theme.dart';
 import '../ecs/ecs_providers.dart';
 import '../ecs/school_entity.dart';
 import 'action_feedback.dart';
-import 'curriculum_tag_rubric_pickers.dart';
 import 'reusable_catalog_pickers.dart';
 
 /// Opens a full registration & management modal for reusable Learning Resources,
@@ -151,8 +150,9 @@ class _ReusableCatalogRegistryViewState
           m.description.toLowerCase().contains(q);
     }).toList();
 
-    final tagKind =
-        _tab >= 2 && _tab <= 4 ? CurriculumTagKind.values[_tab - 2] : null;
+    final tagKind = _tab >= 2 && _tab <= 4
+        ? CurriculumTagKind.values[_tab - 2]
+        : null;
     final tags = tagKind == null
         ? const <CurriculumTagEntity>[]
         : effectiveCurriculumTags(ecs.curriculumTags, tagKind);
@@ -180,10 +180,10 @@ class _ReusableCatalogRegistryViewState
     final codeSummary = _tab == 0
         ? resources.map((r) => r.code).join(', ')
         : _tab == 1
-            ? methods.map((m) => m.code).join(', ')
-            : _tab == 5
-                ? filteredRubrics.map((r) => r.code).join(', ')
-                : tags.map((t) => t.code).join('; ');
+        ? methods.map((m) => m.code).join(', ')
+        : _tab == 5
+        ? filteredRubrics.map((r) => r.code).join(', ')
+        : tags.map((t) => t.code).join('; ');
 
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -256,10 +256,10 @@ class _ReusableCatalogRegistryViewState
                 _tab == 0
                     ? 'Register Resource'
                     : _tab == 1
-                        ? 'Register Method'
-                        : _tab == 5
-                            ? 'Register Rubric'
-                            : 'Register ${tagKind?.label ?? 'Tag'}',
+                    ? 'Register Method'
+                    : _tab == 5
+                    ? 'Register Rubric'
+                    : 'Register ${tagKind?.label ?? 'Tag'}',
               ),
             ),
           ],
@@ -276,8 +276,8 @@ class _ReusableCatalogRegistryViewState
             _tab == 5
                 ? 'Spreadsheet rubric codes (rubric_ee..rubric_be): $codeSummary'
                 : _tab < 2
-                    ? 'Spreadsheet comma-separated codes: $codeSummary'
-                    : 'Spreadsheet codes (separate several with ";"): $codeSummary',
+                ? 'Spreadsheet comma-separated codes: $codeSummary'
+                : 'Spreadsheet codes (separate several with ";"): $codeSummary',
             style: TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
@@ -293,10 +293,10 @@ class _ReusableCatalogRegistryViewState
             labelText: _tab == 0
                 ? 'Search learning resources by code, name, or category'
                 : _tab == 1
-                    ? 'Search assessment methods by code or name'
-                    : _tab == 5
-                        ? 'Search rubric descriptors by code, level (EE/ME/AE/BE), title, or wording'
-                        : 'Search ${tagKind?.pluralLabel.toLowerCase() ?? 'tags'} by code or name',
+                ? 'Search assessment methods by code or name'
+                : _tab == 5
+                ? 'Search rubric descriptors by code, level (EE/ME/AE/BE), title, or wording'
+                : 'Search ${tagKind?.pluralLabel.toLowerCase() ?? 'tags'} by code or name',
             prefixIcon: const Icon(Icons.search, size: 18),
             suffixIcon: _search.isNotEmpty
                 ? IconButton(
@@ -388,10 +388,7 @@ class _ReusableCatalogRegistryViewState
                           const SizedBox(height: 4),
                           Text(
                             r.description,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: p.textMuted,
-                            ),
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
                           ),
                         ],
                       ],
@@ -437,11 +434,7 @@ class _ReusableCatalogRegistryViewState
           })
         else if (_tab == 1)
           ...filteredMethods.map((m) {
-            final usage = _countMethodUsage(
-              m,
-              ecs.substrands,
-              ecs.lessonPlans,
-            );
+            final usage = _countMethodUsage(m, ecs.substrands, ecs.lessonPlans);
             return ScholaCard(
               margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.all(12),
@@ -485,10 +478,7 @@ class _ReusableCatalogRegistryViewState
                           const SizedBox(height: 4),
                           Text(
                             m.description,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: p.textMuted,
-                            ),
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
                           ),
                         ],
                       ],
@@ -538,7 +528,11 @@ class _ReusableCatalogRegistryViewState
             final builtIn = isBuiltInRubricDescriptorId(r.id);
             final (lvlFg, lvlBg, lvlBorder) = switch (r.level) {
               RubricLevel.ee => (p.success, p.successSoftBg, p.successBorder),
-              RubricLevel.me => (p.primary, p.primarySoftBg, p.primarySoftBorder),
+              RubricLevel.me => (
+                p.primary,
+                p.primarySoftBg,
+                p.primarySoftBorder,
+              ),
               RubricLevel.ae => (p.warning, p.warningSoftBg, p.warningBorder),
               RubricLevel.be => (p.danger, p.dangerSoftBg, p.dangerBorder),
             };
@@ -634,7 +628,8 @@ class _ReusableCatalogRegistryViewState
                                 ? ActionFeedbackKind.info
                                 : ActionFeedbackKind.warning,
                             message:
-                                refusal ?? 'Removed rubric descriptor "${r.code}".',
+                                refusal ??
+                                'Removed rubric descriptor "${r.code}".',
                           );
                         }
                       },
@@ -702,10 +697,7 @@ class _ReusableCatalogRegistryViewState
                           const SizedBox(height: 4),
                           Text(
                             t.description,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: p.textMuted,
-                            ),
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
                           ),
                         ],
                       ],
@@ -739,7 +731,8 @@ class _ReusableCatalogRegistryViewState
                                 ? ActionFeedbackKind.info
                                 : ActionFeedbackKind.warning,
                             message:
-                                refusal ?? 'Removed ${t.kind.label.toLowerCase()} "${t.code}".',
+                                refusal ??
+                                'Removed ${t.kind.label.toLowerCase()} "${t.code}".',
                           );
                         }
                       },

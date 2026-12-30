@@ -6,13 +6,13 @@ import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/utils/auth_errors.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
-import '../../../core/widgets/data_entry_templates_dialog.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/uniqueness_engine.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../../core/widgets/unique_conflict_banner.dart';
 import '../../auth/data/firebase_auth_repository.dart';
+import '../../auth/data/phone_auth_service.dart';
 import '../../auth/domain/auth_user.dart';
 
 /// `fields` = custom fields & learner page layout; `users` = register staff,
@@ -53,6 +53,20 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
   EntityType? _filterEntityType;
   bool _showArchived = false;
   bool _initialLoading = true;
+  PortalRole _selectedUserRoleTab = PortalRole.teacher;
+  final Map<PortalRole, List<AuthUser>> _usersByRole = {};
+  final Set<PortalRole> _loadedUserRoles = {};
+  bool _usersLoading = false;
+  String? _usersLoadError;
+  final TextEditingController _userSearchCtrl = TextEditingController();
+  String _userSearchQuery = '';
+  bool _showAllUsers = false;
+
+  @override
+  void dispose() {
+    _userSearchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -68,6 +82,78 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     } finally {
       if (mounted) {
         setState(() => _initialLoading = false);
+      }
+    }
+  }
+
+  Iterable<AuthUser> get _allLoadedUsers =>
+      _usersByRole.values.expand((list) => list);
+
+  String _roleTabLabel(PortalRole role) {
+    final base = switch (role) {
+      PortalRole.teacher => 'Teachers',
+      PortalRole.parent => 'Parents / Guardians',
+      PortalRole.admin => 'Admins',
+    };
+    if (!_loadedUserRoles.contains(role)) return base;
+    return '$base (${_usersByRole[role]?.length ?? 0})';
+  }
+
+  String _roleLoadButtonLabel(PortalRole role) => switch (role) {
+    PortalRole.teacher => 'Load Teachers',
+    PortalRole.parent => 'Load Parents',
+    PortalRole.admin => 'Load Admins',
+  };
+
+  Future<List<AuthUser>> _loadUsersForRole(
+    PortalRole role, {
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh && _loadedUserRoles.contains(role)) {
+      return _usersByRole[role] ?? const <AuthUser>[];
+    }
+    if (mounted) {
+      setState(() {
+        _usersLoading = true;
+        _usersLoadError = null;
+      });
+    }
+    try {
+      final firebaseReady = ref.read(firebaseReadyProvider);
+      final currentUser = ref.read(currentUserProvider).value;
+      List<AuthUser> fetched;
+      if (!firebaseReady ||
+          currentUser?.role != PortalRole.admin ||
+          (currentUser?.isDemoMode ?? false)) {
+        fetched = ref
+            .read(localAuthAccountsProvider)
+            .map((a) => a.user)
+            .where((u) => u.role == role)
+            .toList()
+          ..sort((a, b) => a.email.compareTo(b.email));
+      } else {
+        fetched = await FirebaseAuthRepository(
+          ref.read(activeFirebaseAuthProvider),
+          ref.read(activeFirestoreProvider),
+        ).fetchUsersByRole(role: role);
+      }
+      if (mounted) {
+        setState(() {
+          _usersByRole[role] = fetched;
+          _loadedUserRoles.add(role);
+          _usersLoadError = null;
+          _showAllUsers = false;
+        });
+      }
+      return fetched;
+    } catch (e) {
+      if (mounted) {
+        setState(() => _usersLoadError = 'Unable to load users: $e');
+      }
+      return _usersByRole[role] ?? const <AuthUser>[];
+    } finally {
+      if (mounted) {
+        setState(() => _usersLoading = false);
       }
     }
   }
@@ -92,9 +178,10 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
       referenceFocusTemplateId: 'staff',
       onImport: (csv) async {
         final ecs = ref.read(schoolEcsProvider);
-        final existing = (ref.read(allUsersStreamProvider).value ?? const [])
-            .map((u) => u.email)
-            .toSet();
+        if (!_loadedUserRoles.contains(PortalRole.teacher)) {
+          await _loadUsersForRole(PortalRole.teacher);
+        }
+        final existing = _allLoadedUsers.map((u) => u.email).toSet();
         final plan = planStaffImport(ecs, csv, existingEmails: existing);
         final errors = [...plan.errors];
         var imported = 0;
@@ -132,6 +219,9 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
             errors.add('${t.email}: $e');
           }
         }
+        if (imported > 0 && _loadedUserRoles.contains(PortalRole.teacher)) {
+          await _loadUsersForRole(PortalRole.teacher, forceRefresh: true);
+        }
         return CsvImportOutcome(imported, errors);
       },
     );
@@ -141,14 +231,18 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     final ecs = ref.read(schoolEcsProvider);
     final firebaseReady = ref.read(firebaseReadyProvider);
     final emailCtrl = TextEditingController(text: existing?.email ?? '');
+    final phoneCtrl = TextEditingController();
     final nameCtrl = TextEditingController(text: existing?.displayName ?? '');
     final starterPassCtrl = TextEditingController(text: defaultSeedPassword);
+    var inviteByPhone = false;
     var obscureStarterPass = false;
     var role = existing?.role ?? PortalRole.parent;
     var teacherId =
         existing?.teacherId ?? ecs.teachers.firstOrNull?.id ?? 'tch_amara';
     final linkedIds =
         Set<String>.from(existing?.linkedLearnerIds ?? const <String>[]);
+    String? linkClassFilter = ecs.classrooms.firstOrNull?.id;
+    var loadingLinkLearners = false;
     String? error;
 
     await showDialog<void>(
@@ -156,6 +250,20 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final p = ctx.schola;
+          final liveEcs = ref.read(schoolEcsProvider);
+          final linkableLearners = [
+            ...liveEcs.activeLearners.where(
+              (l) =>
+                  linkClassFilter == null ||
+                  linkClassFilter == 'ALL' ||
+                  l.classroomId == linkClassFilter ||
+                  linkedIds.contains(l.id),
+            ),
+            for (final id in linkedIds)
+              if (liveEcs.findExitedLearnerById(id) != null &&
+                  !liveEcs.activeLearners.any((l) => l.id == id))
+                liveEcs.findExitedLearnerById(id)!.learner,
+          ];
           return AlertDialog(
             title: Text(
               existing == null
@@ -169,13 +277,50 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    TextField(
-                      controller: emailCtrl,
-                      enabled: existing == null,
-                      decoration: const InputDecoration(
-                        labelText: 'Email Address *',
+                    if (existing == null && firebaseReady) ...[
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: ScholaSegmentedSwitch<bool>(
+                          compact: true,
+                          selected: inviteByPhone,
+                          options: const [
+                            ScholaSegmentOption(
+                              value: false,
+                              label: 'Email',
+                              icon: Icons.mail_outline,
+                            ),
+                            ScholaSegmentOption(
+                              value: true,
+                              label: 'Phone',
+                              icon: Icons.phone_outlined,
+                            ),
+                          ],
+                          onChanged: (byPhone) => setModalState(() {
+                            inviteByPhone = byPhone;
+                            error = null;
+                          }),
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (existing == null && firebaseReady && inviteByPhone)
+                      TextField(
+                        controller: phoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'Phone Number *',
+                          hintText: '0712 401 218 or +254712401218',
+                          prefixIcon: Icon(Icons.phone_outlined, size: 18),
+                        ),
+                      )
+                    else
+                      TextField(
+                        controller: emailCtrl,
+                        enabled: existing == null,
+                        decoration: const InputDecoration(
+                          labelText: 'Email Address *',
+                        ),
+                      ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: nameCtrl,
@@ -188,12 +333,19 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(Icons.mail_outline,
-                              size: 18, color: p.textSecondary),
+                          Icon(
+                            inviteByPhone
+                                ? Icons.sms_outlined
+                                : Icons.mail_outline,
+                            size: 18,
+                            color: p.textSecondary,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'No password needed. As soon as you register this account, a link is emailed to the address above (like a password-reset email) so they can set their own password and start using their role.',
+                              inviteByPhone
+                                  ? 'No SMS is sent right now. When this user opens the login screen and chooses Phone -> "Activate / Reset Password with SMS", they will verify this number once and set their own password for daily logins.'
+                                  : 'No password needed. As soon as you register this account, a link is emailed to the address above (like a password-reset email) so they can set their own password and start using their role.',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: p.textSecondary,
@@ -301,36 +453,120 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                           color: p.textPrimary,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      ...[
-                        ...ecs.activeLearners,
-                        for (final id in linkedIds)
-                          if (ecs.findExitedLearnerById(id) != null &&
-                              !ecs.activeLearners.any((l) => l.id == id))
-                            ecs.findExitedLearnerById(id)!.learner,
-                      ].map(
-                        (l) => CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          title: Text(
-                            '${l.name} (${l.admissionNo})',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: p.textPrimary,
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey((
+                                'dd_link_cls',
+                                linkClassFilter,
+                                liveEcs.classrooms.length,
+                              )),
+                              initialValue: (linkClassFilter != null &&
+                                      (linkClassFilter == 'ALL' ||
+                                          liveEcs.classrooms.any(
+                                            (c) => c.id == linkClassFilter,
+                                          )))
+                                  ? linkClassFilter
+                                  : (liveEcs.classrooms.firstOrNull?.id ??
+                                        'ALL'),
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Class / Stream',
+                                isDense: true,
+                              ),
+                              items: [
+                                ...liveEcs.classrooms.map(
+                                  (c) => DropdownMenuItem(
+                                    value: c.id,
+                                    child: Text(
+                                      c.name,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                                const DropdownMenuItem(
+                                  value: 'ALL',
+                                  child: Text('All Classrooms'),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setModalState(() => linkClassFilter = v);
+                                }
+                              },
                             ),
                           ),
-                          value: linkedIds.contains(l.id),
-                          onChanged: (checked) {
-                            setModalState(() {
-                              if (checked ?? false) {
-                                linkedIds.add(l.id);
-                              } else {
-                                linkedIds.remove(l.id);
-                              }
-                            });
-                          },
-                        ),
+                          const SizedBox(width: 8),
+                          FilledButton.tonalIcon(
+                            onPressed: loadingLinkLearners
+                                ? null
+                                : () async {
+                                    setModalState(
+                                      () => loadingLinkLearners = true,
+                                    );
+                                    try {
+                                      final cls = linkClassFilter;
+                                      await ref
+                                          .read(schoolEcsProvider.notifier)
+                                          .ensureLearnersLoaded(
+                                            classroomId:
+                                                (cls == null || cls == 'ALL')
+                                                ? null
+                                                : cls,
+                                          );
+                                    } finally {
+                                      if (dialogCtx.mounted) {
+                                        setModalState(
+                                          () => loadingLinkLearners = false,
+                                        );
+                                      }
+                                    }
+                                  },
+                            icon: const Icon(
+                              Icons.download_for_offline_outlined,
+                              size: 16,
+                            ),
+                            label: Text(
+                              loadingLinkLearners ? 'Loading...' : 'Load Class',
+                            ),
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: 6),
+                      if (linkableLearners.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            'Select a class stream and click Load Class to pick children to link.',
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
+                          ),
+                        )
+                      else
+                        ...linkableLearners.map(
+                          (l) => CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            title: Text(
+                              '${l.name} (${l.admissionNo})',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            value: linkedIds.contains(l.id),
+                            onChanged: (checked) {
+                              setModalState(() {
+                                if (checked ?? false) {
+                                  linkedIds.add(l.id);
+                                } else {
+                                  linkedIds.remove(l.id);
+                                }
+                              });
+                            },
+                          ),
+                        ),
                     ],
                     if (!firebaseReady) ...[
                       const SizedBox(height: 8),
@@ -357,7 +593,21 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
               ),
               FilledButton(
                 onPressed: () async {
-                  if (!emailCtrl.text.contains('@') ||
+                  final usingPhoneInvite =
+                      existing == null && firebaseReady && inviteByPhone;
+                  String? normalizedPhoneDigits;
+                  if (usingPhoneInvite) {
+                    normalizedPhoneDigits =
+                        normalizeKenyaPhoneDigits(phoneCtrl.text);
+                    if (normalizedPhoneDigits == null ||
+                        nameCtrl.text.trim().isEmpty) {
+                      setModalState(
+                        () => error =
+                            'Enter a valid phone number (for example 0712 401 218) and display name.',
+                      );
+                      return;
+                    }
+                  } else if (!emailCtrl.text.contains('@') ||
                       nameCtrl.text.trim().isEmpty) {
                     setModalState(
                       () => error = 'Enter a valid email and display name.',
@@ -377,9 +627,10 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   if (existing != null &&
                       existing.role == PortalRole.admin &&
                       role != PortalRole.admin) {
-                    final users = ref.read(allUsersStreamProvider).value ??
-                        const <AuthUser>[];
-                    final hasOtherAdmin = users.any(
+                    final admins = _loadedUserRoles.contains(PortalRole.admin)
+                        ? (_usersByRole[PortalRole.admin] ?? const <AuthUser>[])
+                        : await _loadUsersForRole(PortalRole.admin);
+                    final hasOtherAdmin = admins.any(
                       (u) => u.uid != existing.uid && u.role == PortalRole.admin,
                     );
                     if (!hasOtherAdmin) {
@@ -390,30 +641,44 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                       return;
                     }
                   }
-                  // Already registered: send a fresh setup email instead of a dead end.
+                  // Already registered: handle duplicates cleanly.
                   if (existing == null && firebaseReady) {
-                    final typed = emailCtrl.text.trim().toLowerCase();
-                    final users = ref.read(allUsersStreamProvider).value ??
-                        const <AuthUser>[];
-                    if (users.any((u) => u.email.toLowerCase() == typed)) {
-                      try {
-                        await FirebaseAuthRepository(
-                          ref.read(activeFirebaseAuthProvider),
-                          ref.read(activeFirestoreProvider),
-                        ).sendPasswordResetEmail(typed);
-                        if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
-                        if (mounted) {
-                          showActionSnackBar(
-                            context,
-                            kind: ActionFeedbackKind.success,
-                            message:
-                                '$typed was already registered, so a fresh password setup email was sent.',
-                          );
-                        }
-                      } catch (e) {
-                        setModalState(() => error = describeAuthEmailError(e));
+                    if (usingPhoneInvite) {
+                      final synthEmail =
+                          phoneToSyntheticEmail(normalizedPhoneDigits!);
+                      if (_allLoadedUsers.any(
+                        (u) => u.email.toLowerCase() == synthEmail,
+                      )) {
+                        setModalState(
+                          () => error =
+                              'This phone number already has an account. The user can reset their password via "Activate / Reset Password with SMS" on the login screen.',
+                        );
+                        return;
                       }
-                      return;
+                    } else {
+                      final typed = emailCtrl.text.trim().toLowerCase();
+                      if (_allLoadedUsers.any(
+                        (u) => u.email.toLowerCase() == typed,
+                      )) {
+                        try {
+                          await FirebaseAuthRepository(
+                            ref.read(activeFirebaseAuthProvider),
+                            ref.read(activeFirestoreProvider),
+                          ).sendPasswordResetEmail(typed);
+                          if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                          if (mounted) {
+                            showActionSnackBar(
+                              context,
+                              kind: ActionFeedbackKind.success,
+                              message:
+                                  '$typed was already registered, so a fresh password setup email was sent.',
+                            );
+                          }
+                        } catch (e) {
+                          setModalState(() => error = describeAuthEmailError(e));
+                        }
+                        return;
+                      }
                     }
                   }
                   try {
@@ -427,7 +692,19 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                         ref.read(activeFirebaseAuthProvider),
                         ref.read(activeFirestoreProvider),
                       );
-                      if (existing == null) {
+                      if (existing == null && usingPhoneInvite) {
+                        final res = await repo.registerPhoneInviteByAdmin(
+                          phone: phoneCtrl.text,
+                          displayName: nameCtrl.text,
+                          role: role,
+                          teacherId: role == PortalRole.parent ? null : teacherId,
+                          linkedLearnerIds: role == PortalRole.parent
+                              ? linkedIds.toList()
+                              : const [],
+                        );
+                        feedbackMessage =
+                            'Invited ${res.phoneNumber} (${role.label}). Ask them to sign in via Phone -> "Activate / Reset Password with SMS" to set their password.';
+                      } else if (existing == null) {
                         final res = await repo.registerInvitedUserByAdmin(
                           email: emailCtrl.text,
                           displayName: nameCtrl.text,
@@ -484,6 +761,17 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                     if (dialogCtx.mounted) {
                       Navigator.of(dialogCtx).pop();
                     }
+                    final rolesToRefresh = <PortalRole>{
+                      if (_loadedUserRoles.contains(role) ||
+                          role == _selectedUserRoleTab)
+                        role,
+                      if (existing != null &&
+                          _loadedUserRoles.contains(existing.role))
+                        existing.role,
+                    };
+                    for (final r in rolesToRefresh) {
+                      await _loadUsersForRole(r, forceRefresh: true);
+                    }
                     if (mounted) {
                       showActionSnackBar(
                         context,
@@ -504,6 +792,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
       ),
     );
     emailCtrl.dispose();
+    phoneCtrl.dispose();
     nameCtrl.dispose();
     starterPassCtrl.dispose();
   }
@@ -848,7 +1137,6 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
     final isAdmin = role == PortalRole.admin;
     final ecs = ref.watch(schoolEcsProvider);
     final notifier = ref.read(schoolEcsProvider.notifier);
-    final usersAsync = ref.watch(allUsersStreamProvider);
 
     final activeCount = ecs.dynamicFields.where((f) => !f.archived).length;
     final archivedCount = ecs.dynamicFields.where((f) => f.archived).length;
@@ -863,10 +1151,7 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
 
     final showUsers = widget.view == SchemaStudioView.users;
     final showFields = !showUsers;
-    final showPageOverlay =
-        _initialLoading ||
-        ecs.hasAnyLoadingScope ||
-        (showUsers && usersAsync.isLoading && !usersAsync.hasValue);
+    final showPageOverlay = _initialLoading || (showUsers && _usersLoading);
 
     return ScholaPageContainer(
       children: [
@@ -905,15 +1190,6 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
                   : 'Read-only directory of custom fields and learner profile sections.'),
           actions: isAdmin
               ? [
-                  if (showUsers)
-                  OutlinedButton.icon(
-                    onPressed: () => showDataEntryTemplatesDialog(
-                      context: context,
-                      ecs: ecs,
-                    ),
-                    icon: const Icon(Icons.download_outlined, size: 16),
-                    label: const Text('Templates'),
-                  ),
                   if (showUsers)
                   OutlinedButton.icon(
                     onPressed: () => _importStaff(),
@@ -1345,206 +1621,424 @@ class _SchemaStudioPageState extends ConsumerState<SchemaStudioPage> {
         ],
         if (isAdmin && showUsers) ...[
           const SizedBox(height: 16),
-          ScholaCollapsibleSection(
-            icon: Icons.manage_accounts_outlined,
-            title: 'Accounts & Guardian-Child Mapping',
-            subtitle:
-                'Manage administrator, teacher, and parent accounts and link guardians to their children.',
-            badgeText: usersAsync.value != null
-                ? '${usersAsync.value!.length} accounts'
-                : null,
-            initiallyExpanded: true,
-            trailing: FilledButton.icon(
-              onPressed: () => _openUserLinkDialog(),
-              icon: const Icon(Icons.person_add_alt_1, size: 15),
-              label: const Text('Invite User'),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: usersAsync.when(
-                loading: () => const [
-                  Padding(
-                    padding: EdgeInsets.all(16),
-                    child: ScholaLottiePlaceholder(
-                      compact: true,
-                      title: 'Loading user accounts...',
-                      subtitle:
-                          'Fetching staff, administrator, and parent links...',
-                    ),
-                  ),
-                ],
-                error: (err, _) => [
-                  Text(
-                    'Unable to load users: $err',
-                    style: TextStyle(fontSize: 12, color: p.danger),
-                  ),
-                ],
-                data: (users) {
-                  if (users.isEmpty) {
-                    return [
-                      ScholaEmptyState(
-                        icon: Icons.people_outline,
-                        title: 'No user accounts yet',
-                        message:
-                            'Invite staff or guardian accounts and link children to their profiles.',
-                        action: FilledButton.icon(
-                          onPressed: () => _openUserLinkDialog(),
-                          icon: const Icon(Icons.person_add_alt_1, size: 16),
-                          label: const Text('Invite / Link User'),
+          Builder(
+            builder: (context) {
+              final roleLoaded =
+                  _loadedUserRoles.contains(_selectedUserRoleTab);
+              final roleUsers =
+                  _usersByRole[_selectedUserRoleTab] ?? const <AuthUser>[];
+              final q = _userSearchQuery.trim().toLowerCase();
+              final filteredUsers = q.isEmpty
+                  ? roleUsers
+                  : roleUsers.where((u) {
+                      return u.displayName.toLowerCase().contains(q) ||
+                          u.email.toLowerCase().contains(q);
+                    }).toList();
+              const maxInitialRows = 50;
+              final shownUsers =
+                  (_showAllUsers || filteredUsers.length <= maxInitialRows)
+                  ? filteredUsers
+                  : filteredUsers.take(maxInitialRows).toList();
+
+              return ScholaCollapsibleSection(
+                icon: Icons.manage_accounts_outlined,
+                title: 'Accounts & Guardian-Child Mapping',
+                subtitle:
+                    'Choose Teachers, Parents / Guardians, or Admins, then load only the group you need.',
+                badgeText: roleLoaded
+                    ? '${roleUsers.length} ${_selectedUserRoleTab == PortalRole.parent
+                        ? 'parents'
+                        : _selectedUserRoleTab == PortalRole.teacher
+                        ? 'teachers'
+                        : 'admins'}'
+                    : null,
+                initiallyExpanded: true,
+                trailing: FilledButton.icon(
+                  onPressed: () => _openUserLinkDialog(),
+                  icon: const Icon(Icons.person_add_alt_1, size: 15),
+                  label: const Text('Invite User'),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      alignment: WrapAlignment.spaceBetween,
+                      children: [
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: ScholaSegmentedSwitch<PortalRole>(
+                            compact: true,
+                            selected: _selectedUserRoleTab,
+                            onChanged: (nextRole) => setState(() {
+                              _selectedUserRoleTab = nextRole;
+                              _usersLoadError = null;
+                              _showAllUsers = false;
+                            }),
+                            options: [
+                              ScholaSegmentOption(
+                                value: PortalRole.teacher,
+                                label: _roleTabLabel(PortalRole.teacher),
+                                icon: Icons.school_outlined,
+                              ),
+                              ScholaSegmentOption(
+                                value: PortalRole.parent,
+                                label: _roleTabLabel(PortalRole.parent),
+                                icon: Icons.family_restroom_outlined,
+                              ),
+                              ScholaSegmentOption(
+                                value: PortalRole.admin,
+                                label: _roleTabLabel(PortalRole.admin),
+                                icon: Icons.admin_panel_settings_outlined,
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ];
-                  }
-                  return users.map((u) {
-                    final childNames = u.linkedLearnerIds
-                        .map(
-                          (id) => ecs.findAnyLearnerById(id)?.name ?? id,
-                        )
-                        .join(', ');
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: ScholaCard(
-                        padding: const EdgeInsets.all(12),
-                        radius: 10,
-                        color: p.surfaceSubtle,
-                        child: Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 4,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      Text(
-                                        u.displayName,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 13.5,
-                                          color: p.textPrimary,
-                                        ),
-                                      ),
-                                      ScholaBadge(
-                                        label: u.role.key,
-                                        foreground: p.primary,
-                                        background: p.primarySoftBg,
-                                      ),
-                                      if (u.inviteStatus == 'pending')
-                                        ScholaBadge(
-                                          label: 'Pending setup',
-                                          foreground: p.warning,
-                                          background: p.warningSoftBg,
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    '${u.email}${childNames.isNotEmpty ? ' · Children: $childNames' : ''}',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: p.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            if (firebaseReady)
-                              IconButton(
-                                tooltip: 'Send password reset link',
-                                icon: Icon(
-                                  Icons.mark_email_read_outlined,
-                                  size: 18,
-                                  color: p.primary,
-                                ),
-                                onPressed: () async {
-                                  try {
-                                    await FirebaseAuthRepository(
-                                      ref.read(activeFirebaseAuthProvider),
-                                      ref.read(activeFirestoreProvider),
-                                    ).sendPasswordResetEmail(u.email);
-                                    if (mounted) {
-                                      showActionSnackBar(
-                                        context,
-                                        kind: ActionFeedbackKind.success,
-                                        message:
-                                            'Reset link requested for ${u.email}.',
-                                      );
-                                    }
-                                  } catch (e) {
-                                    if (mounted) {
-                                      showActionSnackBar(
-                                        context,
-                                        kind: ActionFeedbackKind.error,
-                                        message: 'Unable to send link: ${describeAuthEmailError(e)}',
-                                      );
-                                    }
-                                  }
-                                },
-                              ),
-                            IconButton(
-                              tooltip: 'Edit guardian/staff links',
-                              icon: Icon(Icons.link, size: 18, color: p.primary),
-                              onPressed: () =>
-                                  _openUserLinkDialog(existing: u),
-                            ),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(maxWidth: 150),
-                                child: DropdownButtonFormField<PortalRole>(
-                                  key: ValueKey(('dd_42', u.role)),
-                                  initialValue: u.role,
-                                  isExpanded: true,
-                                  items: PortalRole.values
-                                      .map(
-                                        (r) => DropdownMenuItem(
-                                          value: r,
-                                          child: Text(
-                                            r.key,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                      )
-                                      .toList(),
-                                  onChanged: firebaseReady
-                                      ? (nextRole) async {
-                                          if (nextRole == null ||
-                                              nextRole == u.role) {
-                                            return;
-                                          }
-                                          await FirebaseAuthRepository(
-                                            ref.read(activeFirebaseAuthProvider),
-                                            ref.read(activeFirestoreProvider),
-                                          ).updateUserRole(
-                                            uid: u.uid,
-                                            role: nextRole,
-                                          );
-                                          if (mounted) {
-                                            showActionSnackBar(
-                                              context,
-                                              kind: ActionFeedbackKind.success,
-                                              message:
-                                                  'Updated ${u.displayName} role to ${nextRole.label}.',
-                                            );
-                                          }
-                                        }
+                            SizedBox(
+                              width: 220,
+                              child: TextField(
+                                controller: _userSearchCtrl,
+                                decoration: InputDecoration(
+                                  labelText: 'Search accounts',
+                                  hintText: 'Name or email',
+                                  isDense: true,
+                                  prefixIcon: const Icon(Icons.search, size: 18),
+                                  suffixIcon: _userSearchQuery.isNotEmpty
+                                      ? IconButton(
+                                          tooltip: 'Clear search',
+                                          icon: const Icon(Icons.close, size: 16),
+                                          onPressed: () {
+                                            _userSearchCtrl.clear();
+                                            setState(() {
+                                              _userSearchQuery = '';
+                                              _showAllUsers = false;
+                                            });
+                                          },
+                                        )
                                       : null,
                                 ),
+                                onChanged: (value) => setState(() {
+                                  _userSearchQuery = value;
+                                  _showAllUsers = false;
+                                }),
+                              ),
+                            ),
+                            FilledButton.icon(
+                              onPressed: _usersLoading
+                                  ? null
+                                  : () => _loadUsersForRole(
+                                      _selectedUserRoleTab,
+                                      forceRefresh: roleLoaded,
+                                    ),
+                              icon: Icon(
+                                roleLoaded
+                                    ? Icons.refresh_outlined
+                                    : Icons.download_for_offline_outlined,
+                                size: 16,
+                              ),
+                              label: Text(
+                                roleLoaded
+                                    ? 'Refresh'
+                                    : _roleLoadButtonLabel(_selectedUserRoleTab),
                               ),
                             ),
                           ],
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (_usersLoadError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          _usersLoadError!,
+                          style: TextStyle(fontSize: 12, color: p.danger),
+                        ),
                       ),
-                    );
-                  }).toList();
-                },
-              ),
-            ),
+                    if (!roleLoaded)
+                      ScholaEmptyState(
+                        icon: switch (_selectedUserRoleTab) {
+                          PortalRole.teacher => Icons.school_outlined,
+                          PortalRole.parent => Icons.family_restroom_outlined,
+                          PortalRole.admin =>
+                            Icons.admin_panel_settings_outlined,
+                        },
+                        title: switch (_selectedUserRoleTab) {
+                          PortalRole.teacher => 'Ready to load teacher accounts',
+                          PortalRole.parent =>
+                            'Ready to load parent and guardian accounts',
+                          PortalRole.admin => 'Ready to load administrator accounts',
+                        },
+                        message:
+                            'Only the account group you select is fetched from the server.',
+                        action: FilledButton.icon(
+                          onPressed: _usersLoading
+                              ? null
+                              : () => _loadUsersForRole(_selectedUserRoleTab),
+                          icon: const Icon(
+                            Icons.download_for_offline_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            _roleLoadButtonLabel(_selectedUserRoleTab),
+                          ),
+                        ),
+                      )
+                    else if (filteredUsers.isEmpty)
+                      ScholaEmptyState(
+                        icon: Icons.people_outline,
+                        title: q.isNotEmpty
+                            ? 'No matching accounts found'
+                            : 'No accounts in this group yet',
+                        message: q.isNotEmpty
+                            ? 'Try a different name or email, or clear the search.'
+                            : 'Invite staff or guardian accounts and link children to their profiles.',
+                        action: q.isNotEmpty
+                            ? null
+                            : FilledButton.icon(
+                                onPressed: () => _openUserLinkDialog(),
+                                icon: const Icon(Icons.person_add_alt_1, size: 16),
+                                label: const Text('Invite / Link User'),
+                              ),
+                      )
+                    else ...[
+                      if (filteredUsers.length > maxInitialRows)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Wrap(
+                            spacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                'Showing ${shownUsers.length} of ${filteredUsers.length} accounts',
+                                style: TextStyle(fontSize: 12, color: p.textMuted),
+                              ),
+                              TextButton(
+                                onPressed: () => setState(
+                                  () => _showAllUsers = !_showAllUsers,
+                                ),
+                                child: Text(
+                                  _showAllUsers ? 'Show first 50' : 'Show all',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ...shownUsers.map((u) {
+                        final childNames = u.linkedLearnerIds
+                            .map(
+                              (id) => ecs.findAnyLearnerById(id)?.name ?? id,
+                            )
+                            .join(', ');
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: ScholaCard(
+                            padding: const EdgeInsets.all(12),
+                            radius: 10,
+                            color: p.surfaceSubtle,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            u.displayName,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 13.5,
+                                              color: p.textPrimary,
+                                            ),
+                                          ),
+                                          ScholaBadge(
+                                            label: u.role.key,
+                                            foreground: p.primary,
+                                            background: p.primarySoftBg,
+                                          ),
+                                          if (u.inviteStatus == 'pending')
+                                            ScholaBadge(
+                                              label: 'Pending setup',
+                                              foreground: p.warning,
+                                              background: p.warningSoftBg,
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        '${u.email}${childNames.isNotEmpty ? ' · Children: $childNames' : ''}',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                if (firebaseReady)
+                                  IconButton(
+                                    tooltip: 'Send password reset link',
+                                    icon: Icon(
+                                      Icons.mark_email_read_outlined,
+                                      size: 18,
+                                      color: p.primary,
+                                    ),
+                                    onPressed: () async {
+                                      try {
+                                        await FirebaseAuthRepository(
+                                          ref.read(activeFirebaseAuthProvider),
+                                          ref.read(activeFirestoreProvider),
+                                        ).sendPasswordResetEmail(u.email);
+                                        if (mounted) {
+                                          showActionSnackBar(
+                                            context,
+                                            kind: ActionFeedbackKind.success,
+                                            message:
+                                                'Reset link requested for ${u.email}.',
+                                          );
+                                        }
+                                      } catch (e) {
+                                        if (mounted) {
+                                          showActionSnackBar(
+                                            context,
+                                            kind: ActionFeedbackKind.error,
+                                            message:
+                                                'Unable to send link: ${describeAuthEmailError(e)}',
+                                          );
+                                        }
+                                      }
+                                    },
+                                  ),
+                                IconButton(
+                                  tooltip: 'Edit guardian/staff links',
+                                  icon: Icon(
+                                    Icons.link,
+                                    size: 18,
+                                    color: p.primary,
+                                  ),
+                                  onPressed: () =>
+                                      _openUserLinkDialog(existing: u),
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 150,
+                                    ),
+                                    child: DropdownButtonFormField<PortalRole>(
+                                      key: ValueKey(('dd_42', u.uid, u.role)),
+                                      initialValue: u.role,
+                                      isExpanded: true,
+                                      items: PortalRole.values
+                                          .map(
+                                            (r) => DropdownMenuItem(
+                                              value: r,
+                                              child: Text(
+                                                r.key,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
+                                      onChanged: firebaseReady
+                                          ? (nextRole) async {
+                                              if (nextRole == null ||
+                                                  nextRole == u.role) {
+                                                return;
+                                              }
+                                              if (u.role == PortalRole.admin &&
+                                                  nextRole != PortalRole.admin) {
+                                                final admins = _loadedUserRoles
+                                                        .contains(
+                                                          PortalRole.admin,
+                                                        )
+                                                    ? (_usersByRole[
+                                                          PortalRole.admin
+                                                        ] ??
+                                                        const <AuthUser>[])
+                                                    : await _loadUsersForRole(
+                                                        PortalRole.admin,
+                                                      );
+                                                final hasOtherAdmin = admins.any(
+                                                  (a) =>
+                                                      a.uid != u.uid &&
+                                                      a.role ==
+                                                          PortalRole.admin,
+                                                );
+                                                if (!hasOtherAdmin) {
+                                                  if (mounted) {
+                                                    showActionSnackBar(
+                                                      context,
+                                                      kind: ActionFeedbackKind
+                                                          .warning,
+                                                      message:
+                                                          'At least one administrator account must remain.',
+                                                    );
+                                                  }
+                                                  return;
+                                                }
+                                              }
+                                              await FirebaseAuthRepository(
+                                                ref.read(
+                                                  activeFirebaseAuthProvider,
+                                                ),
+                                                ref.read(
+                                                  activeFirestoreProvider,
+                                                ),
+                                              ).updateUserRole(
+                                                uid: u.uid,
+                                                role: nextRole,
+                                              );
+                                              final prevRole = u.role;
+                                              await _loadUsersForRole(
+                                                prevRole,
+                                                forceRefresh: true,
+                                              );
+                                              if (_loadedUserRoles.contains(
+                                                nextRole,
+                                              )) {
+                                                await _loadUsersForRole(
+                                                  nextRole,
+                                                  forceRefresh: true,
+                                                );
+                                              }
+                                              if (mounted) {
+                                                showActionSnackBar(
+                                                  context,
+                                                  kind: ActionFeedbackKind
+                                                      .success,
+                                                  message:
+                                                      'Updated ${u.displayName} role to ${nextRole.label}.',
+                                                );
+                                              }
+                                            }
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              );
+            },
           ),
         ],
             ],
