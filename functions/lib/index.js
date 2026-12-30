@@ -64,8 +64,14 @@ function resolveAllowedOrigin(origin) {
         const parsed = new URL(origin);
         const projectId = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "";
         const host = parsed.hostname.toLowerCase();
+        const isDefaultHttpsPort = !parsed.port || parsed.port === "443";
         if ((parsed.protocol === "http:" || parsed.protocol === "https:") &&
             (host === "localhost" || host === "127.0.0.1")) {
+            return origin;
+        }
+        if (parsed.protocol === "https:" &&
+            isDefaultHttpsPort &&
+            host === "portal.prelanschools.com") {
             return origin;
         }
         if (parsed.protocol === "https:" &&
@@ -76,13 +82,18 @@ function resolveAllowedOrigin(origin) {
         const extraOrigins = whatsappAllowedOrigins
             .value()
             .split(",")
-            .map((s) => s.trim())
+            .map((s) => s.trim().replace(/\/+$/, ""))
             .filter(Boolean);
-        if (extraOrigins.includes(origin)) {
+        if (extraOrigins.includes(parsed.origin) || extraOrigins.includes(origin)) {
             return origin;
         }
+        console.warn("CORS origin rejected", {
+            origin,
+            configuredExtraOriginsCount: extraOrigins.length,
+        });
     }
     catch {
+        console.warn("CORS origin invalid URL", { origin });
         return null;
     }
     return null;
@@ -138,15 +149,94 @@ async function resolveDiaryContext(entry) {
         },
     };
 }
-function sanitizeMetaError(rawBody, httpStatus) {
+function maskIdentifier(value) {
+    const cleaned = value.trim();
+    if (!cleaned)
+        return "(empty)";
+    if (cleaned.length <= 6)
+        return `len=${cleaned.length}`;
+    return `len=${cleaned.length} ${cleaned.slice(0, 4)}...${cleaned.slice(-3)}`;
+}
+function sanitizeMetaError(rawBody, httpStatus, context) {
+    const phoneIdHint = context ? maskIdentifier(context.phoneNumberId) : null;
+    const safeContext = context
+        ? {
+            entryId: context.entryId,
+            graphVersion: context.graphVersion,
+            phoneNumberIdHint: phoneIdHint,
+            templateName: context.templateName,
+            languageCode: context.languageCode,
+        }
+        : null;
+    let errType = "";
+    let errCode = null;
+    let errSubcode = null;
+    let errMessage = "";
+    let errDetails = "";
+    let fbtraceId = "";
+    let isTransient = null;
     if (rawBody && typeof rawBody === "object") {
         const err = rawBody.error;
-        if (err && typeof err.message === "string" && err.message.trim()) {
-            const code = typeof err.code === "number" ? ` (code ${err.code})` : "";
-            return `${err.message.trim().slice(0, 220)}${code}`;
+        if (err && typeof err === "object") {
+            if (typeof err.type === "string")
+                errType = err.type.trim();
+            if (typeof err.code === "number" || typeof err.code === "string") {
+                errCode = err.code;
+            }
+            if (typeof err.error_subcode === "number" ||
+                typeof err.error_subcode === "string") {
+                errSubcode = err.error_subcode;
+            }
+            if (typeof err.message === "string")
+                errMessage = err.message.trim();
+            if (err.error_data &&
+                typeof err.error_data === "object" &&
+                typeof err.error_data.details === "string") {
+                errDetails = err.error_data.details.trim();
+            }
+            else if (typeof err.error_user_msg === "string") {
+                errDetails = err.error_user_msg.trim();
+            }
+            if (typeof err.fbtrace_id === "string")
+                fbtraceId = err.fbtrace_id.trim();
+            if (typeof err.is_transient === "boolean")
+                isTransient = err.is_transient;
         }
     }
-    return `WhatsApp API returned HTTP ${httpStatus}.`;
+    console.error("Meta WhatsApp API error", {
+        httpStatus,
+        type: errType || null,
+        code: errCode,
+        subcode: errSubcode,
+        message: errMessage || null,
+        details: errDetails || null,
+        fbtraceId: fbtraceId || null,
+        isTransient,
+        context: safeContext,
+        rawError: rawBody && typeof rawBody === "object"
+            ? rawBody.error ?? rawBody
+            : typeof rawBody === "string"
+                ? rawBody.slice(0, 300)
+                : null,
+    });
+    const parts = [`HTTP ${httpStatus}`];
+    if (errCode !== null) {
+        parts.push(errSubcode !== null ? `code ${errCode}/${errSubcode}` : `code ${errCode}`);
+    }
+    if (errType)
+        parts.push(errType);
+    if (errMessage)
+        parts.push(errMessage.slice(0, 180));
+    if (errDetails && errDetails !== errMessage) {
+        parts.push(`details: ${errDetails.slice(0, 120)}`);
+    }
+    if (fbtraceId)
+        parts.push(`trace: ${fbtraceId}`);
+    if (context) {
+        parts.push(`tpl: ${context.templateName}/${context.languageCode} (${context.graphVersion}, phoneId ${phoneIdHint})`);
+    }
+    const combined = parts.join(" | ");
+    return combined.length > 420 ? `${combined.slice(0, 417)}...` : combined;
 }
 async function sendDiaryEntryWhatsApp(entryId, entry, options) {
     const logRef = db.collection("diary_whatsapp_logs").doc(entryId);
@@ -243,7 +333,13 @@ async function sendDiaryEntryWhatsApp(entryId, entry, options) {
         });
         const responseJson = await response.json().catch(() => null);
         if (!response.ok) {
-            const errMsg = sanitizeMetaError(responseJson, response.status);
+            const errMsg = sanitizeMetaError(responseJson, response.status, {
+                entryId,
+                graphVersion,
+                phoneNumberId,
+                templateName,
+                languageCode,
+            });
             await logRef.set({
                 status: "failed",
                 maskedPhone,
