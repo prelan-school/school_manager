@@ -1087,8 +1087,8 @@ service cloud.firestore {
         && data.absentDays is int && data.absentDays >= 0 && data.absentDays <= 400
         && data.lateDays is int && data.lateDays >= 0 && data.lateDays <= 400
         && data.totalDays is int && data.totalDays >= 0 && data.totalDays <= 400
-        && data.overallAverageScore is num && data.overallAverageScore >= 0 && data.overallAverageScore <= 100
-        && data.proficientRate is num && data.proficientRate >= 0 && data.proficientRate <= 100
+        && data.overallAverageScore is number && data.overallAverageScore >= 0 && data.overallAverageScore <= 100
+        && data.proficientRate is number && data.proficientRate >= 0 && data.proficientRate <= 100
         && (!('closingDate' in data) || data.closingDate == null || (data.closingDate is string && data.closingDate.size() <= 32))
         && (!('openingDate' in data) || data.openingDate == null || (data.openingDate is string && data.openingDate.size() <= 32))
         && (!('teacherComment' in data) || data.teacherComment == null || (data.teacherComment is string && data.teacherComment.size() <= 1000))
@@ -1222,7 +1222,7 @@ service cloud.firestore {
         && data.term in ['Term 1', 'Term 2', 'Term 3']
         && data.gradeLevel is string && data.gradeLevel.size() >= 1 && data.gradeLevel.size() <= 64
         && data.lines is list && data.lines.size() <= 20
-        && data.totalAmount is num && data.totalAmount >= 0 && data.totalAmount <= 10000000
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000
         && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500))
         && (!('updatedBy' in data) || data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() <= 160))
         && data.updatedAt is timestamp;
@@ -1285,9 +1285,9 @@ service cloud.firestore {
         && data.gradeLevel is string && data.gradeLevel.size() <= 64
         && data.guardianPhone is string && data.guardianPhone.size() <= 40
         && data.lines is list && data.lines.size() <= 25
-        && data.totalDue is num && data.totalDue >= 0 && data.totalDue <= 10000000
-        && data.amountPaid is num && data.amountPaid >= 0 && data.amountPaid <= 10000000
-        && data.balance is num && data.balance >= -10000000 && data.balance <= 10000000
+        && data.totalDue is number && data.totalDue >= 0 && data.totalDue <= 10000000
+        && data.amountPaid is number && data.amountPaid >= 0 && data.amountPaid <= 10000000
+        && data.balance is number && data.balance >= -10000000 && data.balance <= 10000000
         && data.status in ['unpaid', 'partial', 'paid']
         && (!('dueDate' in data) || data.dueDate == null || (data.dueDate is string && data.dueDate.size() <= 32))
         && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500))
@@ -1348,7 +1348,7 @@ service cloud.firestore {
         && data.admissionNo is string && data.admissionNo.size() <= 64
         && isValidYearId(data.academicYear)
         && data.term in ['Term 1', 'Term 2', 'Term 3']
-        && data.amount is num && data.amount > 0 && data.amount <= 10000000
+        && data.amount is number && data.amount > 0 && data.amount <= 10000000
         && data.method in ['mpesa', 'bank', 'cash']
         && data.referenceCode is string && data.referenceCode.size() >= 1 && data.referenceCode.size() <= 64
         && (!('payerPhone' in data) || data.payerPhone == null || (data.payerPhone is string && data.payerPhone.size() <= 40))
