@@ -49,7 +49,7 @@ const whatsappTemplateName = (0, params_1.defineString)("WHATSAPP_TEMPLATE_NAME"
     default: "school_diary_update",
 });
 const whatsappTemplateLang = (0, params_1.defineString)("WHATSAPP_TEMPLATE_LANG", {
-    default: "en_US",
+    default: "en",
 });
 const whatsappGraphVersion = (0, params_1.defineString)("WHATSAPP_GRAPH_VERSION", {
     default: "v27.0",
@@ -315,7 +315,7 @@ async function sendDiaryEntryWhatsApp(entryId, entry, options) {
         }
         const graphVersion = whatsappGraphVersion.value().trim() || "v27.0";
         const templateName = whatsappTemplateName.value().trim() || "school_diary_update";
-        const languageCode = whatsappTemplateLang.value().trim() || "en_US";
+        const languageCode = whatsappTemplateLang.value().trim() || "en";
         const payload = (0, whatsapp_helpers_1.buildDiaryTemplatePayload)({
             to: normalizedPhone,
             templateName,

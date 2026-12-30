@@ -27,7 +27,7 @@ const whatsappTemplateName = defineString("WHATSAPP_TEMPLATE_NAME", {
   default: "school_diary_update",
 });
 const whatsappTemplateLang = defineString("WHATSAPP_TEMPLATE_LANG", {
-  default: "en_US",
+  default: "en",
 });
 const whatsappGraphVersion = defineString("WHATSAPP_GRAPH_VERSION", {
   default: "v27.0",
@@ -376,7 +376,7 @@ async function sendDiaryEntryWhatsApp(
 
     const graphVersion = whatsappGraphVersion.value().trim() || "v27.0";
     const templateName = whatsappTemplateName.value().trim() || "school_diary_update";
-    const languageCode = whatsappTemplateLang.value().trim() || "en_US";
+    const languageCode = whatsappTemplateLang.value().trim() || "en";
 
     const payload = buildDiaryTemplatePayload({
       to: normalizedPhone,
