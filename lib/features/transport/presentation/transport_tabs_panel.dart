@@ -381,7 +381,17 @@ class _TransportTabsPanelState extends ConsumerState<TransportTabsPanel> {
                             });
                             return;
                           }
-                          final learner = ecs.findAnyLearnerById(learnerId);
+                          final learner = existing == null
+                              ? ecs.activeLearners
+                                  .where((l) => l.id == learnerId)
+                                  .firstOrNull
+                              : ecs.findAnyLearnerById(learnerId);
+                          if (existing == null && learner == null) {
+                            setModalState(() {
+                              errMsg = 'Select an active learner.';
+                            });
+                            return;
+                          }
                           setModalState(() {
                             saving = true;
                             errMsg = null;

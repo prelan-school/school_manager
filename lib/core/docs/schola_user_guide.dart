@@ -97,7 +97,7 @@ const List<GuideSection> scholaUserGuideSections = [
         bullets: [
           'Sidebar Toggle & Breadcrumb: Collapse or expand the left menu from the top-left button. The active module name expands cleanly across the available width.',
           'Quick Jump (Ctrl + K / Cmd + K): Search and jump to instant Actions (Take Attendance Register, Open Weekly Timetable, Enroll / Manage Learners, Manage Teachers, Manage Classrooms, School Years & Rollover), sections, learners, or classrooms.',
-          'Quick Actions (Admins & Teachers): One unified menu in the top bar for Take Register, Log Absence, and (for admins) enrolling a learner.',
+          'Quick Actions (Admins & Teachers): One unified menu in the top bar for Take Register, Log Absence, 3+ Day Absences (with WhatsApp parent inquiry), and (for admins) enrolling a learner.',
           'Academic Year Switcher: Switch between Planned, Active, and Archived years at the top right to review year-specific timetables, schemes, lesson plans, and assessments.',
           'Settings Menu (Gear Icon): Houses User Guide (Web & PDF), Data Templates (admins and teachers), Light / Dark appearance toggle, Update Password, and Sign Out.',
         ],
@@ -278,7 +278,7 @@ const List<GuideSection> scholaUserGuideSections = [
           'Summary Strip: Attendance status, active lessons, upcoming events, and mastery highlights at a glance.',
           'What Needs Attention Today: Direct links for unmarked registers, pending parent diary sign-offs, or upcoming lessons.',
           'Priority School Insights (Admins): Flags pacing gaps, class trends, and operational priorities across the school.',
-          'Fast Actions: Use the Quick Actions button in the top bar (Take Register, Log Absence, Enroll Learner) from any page instead of returning to Home.',
+          'Fast Actions: Use the Quick Actions button in the top bar (Take Register, Log Absence, 3+ Day Absences, Add Learner) from any page instead of returning to Home.',
         ],
       ),
       GuideSubsection(

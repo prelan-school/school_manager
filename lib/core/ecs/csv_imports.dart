@@ -2081,6 +2081,152 @@ String buildSchemeEntryTemplateCsv(
   return formatSpreadsheet(rows);
 }
 
+class SchemeExportBundle {
+  const SchemeExportBundle({
+    required this.csv,
+    required this.strandCount,
+    required this.substrandCount,
+    required this.skippedEmptyStrandsCount,
+  });
+
+  final String csv;
+  final int strandCount;
+  final int substrandCount;
+  final int skippedEmptyStrandsCount;
+}
+
+/// Exports existing Scheme of Work strands and substrands into the exact
+/// 23-column CSV schema accepted by [planSchemeImport], so staff can edit in
+/// Excel/Google Sheets and re-upload to replace existing rows or adapt them
+/// for a new grade, term, or learning area.
+SchemeExportBundle buildSchemeExportCsv(
+  SchoolEcsState state, {
+  required List<SchemeStrandEntity> strands,
+  required List<SchemeSubstrandEntity> substrands,
+  String? gradeLevel,
+  String? subjectId,
+}) {
+  final gradeFilter = (gradeLevel != null &&
+          gradeLevel.trim().isNotEmpty &&
+          gradeLevel.trim() != 'ALL')
+      ? normalizeGradeLevel(gradeLevel)
+      : null;
+  final subjectFilter = (subjectId != null &&
+          subjectId.trim().isNotEmpty &&
+          subjectId.trim() != 'ALL')
+      ? subjectId.trim()
+      : null;
+
+  final subjectById = {for (final s in state.subjects) s.id: s};
+  final matchingStrands = strands.where((st) {
+    if (gradeFilter != null &&
+        !st.appliesToGrade(gradeFilter, classrooms: state.classrooms)) {
+      return false;
+    }
+    if (subjectFilter != null && st.subjectId != subjectFilter) {
+      return false;
+    }
+    return true;
+  }).toList();
+
+  matchingStrands.sort((a, b) {
+    final gA = a.resolvedGradeLevel(state.classrooms);
+    final gB = b.resolvedGradeLevel(state.classrooms);
+    final gCmp = gA.compareTo(gB);
+    if (gCmp != 0) return gCmp;
+    final sA = subjectById[a.subjectId]?.code ?? a.subjectId;
+    final sB = subjectById[b.subjectId]?.code ?? b.subjectId;
+    final sCmp = sA.compareTo(sB);
+    if (sCmp != 0) return sCmp;
+    final tCmp = a.term.compareTo(b.term);
+    if (tCmp != 0) return tCmp;
+    return a.code.compareTo(b.code);
+  });
+
+  final rows = <List<String>>[
+    const [
+      'grade',
+      'subject_code',
+      'term',
+      'week',
+      'strand_code',
+      'strand_title',
+      'substrand_code',
+      'substrand_title',
+      'learning_outcome',
+      'target_lessons',
+      'indicators',
+      'key_inquiry_questions',
+      'learning_experiences',
+      'learning_resources',
+      'assessment_methods',
+      'suggested_evidence',
+      'core_competencies',
+      'core_values',
+      'pci_focus',
+      'rubric_ee',
+      'rubric_me',
+      'rubric_ae',
+      'rubric_be',
+    ],
+  ];
+
+  var exportedStrands = 0;
+  var exportedSubstrands = 0;
+  var skippedEmptyStrands = 0;
+
+  for (final strand in matchingStrands) {
+    final subs = substrands.where((sub) => sub.strandId == strand.id).toList()
+      ..sort((a, b) => a.code.compareTo(b.code));
+    if (subs.isEmpty) {
+      skippedEmptyStrands++;
+      continue;
+    }
+    exportedStrands++;
+    final resolvedGrade = strand.resolvedGradeLevel(state.classrooms);
+    final subjectCode =
+        subjectById[strand.subjectId]?.code ?? strand.subjectId;
+    for (final sub in subs) {
+      exportedSubstrands++;
+      final rowGrade = resolvedGrade.isNotEmpty
+          ? resolvedGrade
+          : normalizeGradeLevel(sub.gradeLevel ?? '');
+      rows.add([
+        rowGrade,
+        subjectCode,
+        strand.term,
+        sub.weekLabel,
+        strand.code,
+        strand.title,
+        sub.code,
+        sub.title,
+        sub.learningOutcome,
+        '${sub.targetLessons}',
+        sub.indicators.join('; '),
+        sub.keyInquiryQuestions.join('; '),
+        sub.learningExperiences,
+        sub.learningResources.join(', '),
+        sub.assessmentMethods.join(', '),
+        sub.suggestedEvidence,
+        sub.coreCompetencies.join('; '),
+        sub.coreValues.join('; '),
+        sub.pciFocus.join('; '),
+        sub.rubricFor('EE') ?? '',
+        sub.rubricFor('ME') ?? '',
+        sub.rubricFor('AE') ?? '',
+        sub.rubricFor('BE') ?? '',
+      ]);
+    }
+  }
+
+  return SchemeExportBundle(
+    csv: formatSpreadsheet(rows),
+    strandCount: exportedStrands,
+    substrandCount: exportedSubstrands,
+    skippedEmptyStrandsCount: skippedEmptyStrands,
+  );
+}
+
 /// Generates a pre-linked Lesson Plan Excel CSV template containing real substrands
 /// from Schemes of Work. Instructional columns stay blank so auto-inheritance fills them on import.
 String buildLessonPlanEntryTemplateCsv(

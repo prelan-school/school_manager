@@ -181,9 +181,16 @@ Map<String, dynamic> buildAdminInsightSnapshot(
   String classroomName(String id) =>
       state.classrooms.where((c) => c.id == id).firstOrNull?.name ?? id;
 
-  final diaryList = state.activeYearDiaryEntries;
-  final assessmentList = state.activeYearAssessments;
-  final attendanceList = state.activeYearAttendanceRecords;
+  final activeLearnerIds = {for (final l in state.activeLearners) l.id};
+  final diaryList = state.activeYearDiaryEntries
+      .where((d) => activeLearnerIds.contains(d.learnerId))
+      .toList();
+  final assessmentList = state.activeYearAssessments
+      .where((a) => activeLearnerIds.contains(a.learnerId))
+      .toList();
+  final attendanceList = state.activeYearAttendanceRecords
+      .where((r) => activeLearnerIds.contains(r.learnerId))
+      .toList();
   final lessonList = state.activeYearLessonPlans;
   final strandList = state.strands;
   final substrandList = state.substrands;
@@ -467,10 +474,17 @@ AdminBriefingReport buildDeterministicAdminBriefing(
   final todayStr = _isoDate(current);
   final activeYear = state.activeAcademicYear;
 
-  final diaryList = state.activeYearDiaryEntries;
+  final activeLearnerIds = {for (final l in state.activeLearners) l.id};
+  final diaryList = state.activeYearDiaryEntries
+      .where((d) => activeLearnerIds.contains(d.learnerId))
+      .toList();
   final lessonList = state.activeYearLessonPlans;
-  final attendanceList = state.activeYearAttendanceRecords;
-  final assessmentList = state.activeYearAssessments;
+  final attendanceList = state.activeYearAttendanceRecords
+      .where((r) => activeLearnerIds.contains(r.learnerId))
+      .toList();
+  final assessmentList = state.activeYearAssessments
+      .where((a) => activeLearnerIds.contains(a.learnerId))
+      .toList();
   final eventList = state.activeYearSchoolEvents;
   final substrands = SyllabusCoverageSystem.computeSubstrandCoverage(state);
 

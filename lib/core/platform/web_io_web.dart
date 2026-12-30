@@ -74,3 +74,22 @@ void writeLocal(String key, String value) {
     // storage unavailable
   }
 }
+
+/// Safely opens an external HTTPS URL (such as a pre-filled `https://wa.me/`
+/// WhatsApp link) in a new tab with `noopener noreferrer`.
+bool openExternalUrl(String url) {
+  final trimmed = url.trim();
+  if (!trimmed.startsWith('https://')) return false;
+  try {
+    final anchor = web.document.createElement('a') as web.HTMLAnchorElement
+      ..href = trimmed
+      ..target = '_blank'
+      ..rel = 'noopener noreferrer';
+    web.document.body?.append(anchor);
+    anchor.click();
+    anchor.remove();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}

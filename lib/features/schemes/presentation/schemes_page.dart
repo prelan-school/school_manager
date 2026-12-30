@@ -5,6 +5,7 @@ import '../../../core/ecs/csv_imports.dart';
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../core/ecs/school_entity.dart';
 import '../../../core/ecs/teacher_scope.dart';
+import '../../../core/platform/web_io.dart';
 import '../../../core/widgets/action_feedback.dart';
 import '../../../core/widgets/csv_import_dialog.dart';
 import '../../../core/widgets/data_entry_templates_dialog.dart';
@@ -78,6 +79,75 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
     }
   }
 
+
+  String _exportSlug(String raw) {
+    final cleaned = raw
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    return cleaned.isEmpty ? 'all' : cleaned;
+  }
+
+  void _exportSchemes({
+    required SchoolEcsState ecs,
+    required List<SchemeStrandEntity> visibleStrands,
+    required List<SchemeSubstrandEntity> visibleSubstrands,
+    required String gradeFilter,
+    required String subjectFilter,
+  }) {
+    final selectionLoaded = !ecs.isLiveSynced ||
+        (_hasLoadedSelection &&
+            _loadedGradeLevel == _selectedGradeLevel &&
+            _loadedSubjectId == _selectedSubjectId);
+    if (!selectionLoaded) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.info,
+        message: 'Click Load Schemes first before exporting.',
+      );
+      return;
+    }
+
+    final bundle = buildSchemeExportCsv(
+      ecs,
+      strands: visibleStrands,
+      substrands: visibleSubstrands,
+      gradeLevel: gradeFilter,
+      subjectId: subjectFilter,
+    );
+    if (bundle.substrandCount == 0) {
+      showActionSnackBar(
+        context,
+        kind: ActionFeedbackKind.info,
+        message: bundle.skippedEmptyStrandsCount > 0
+            ? 'No substrands found to export (${bundle.skippedEmptyStrandsCount} empty strand(s) skipped).'
+            : 'No schemes match the current filter to export.',
+      );
+      return;
+    }
+
+    final gradePart = gradeFilter == 'ALL' ? 'all' : _exportSlug(gradeFilter);
+    final subjectCode = subjectFilter == 'ALL'
+        ? ''
+        : (ecs.subjects.where((s) => s.id == subjectFilter).firstOrNull?.code ??
+            subjectFilter);
+    final filename = subjectCode.isNotEmpty
+        ? 'schemes-export-$gradePart-${_exportSlug(subjectCode)}.csv'
+        : 'schemes-export-$gradePart.csv';
+
+    downloadTextFile(filename, bundle.csv);
+
+    final skippedNote = bundle.skippedEmptyStrandsCount > 0
+        ? ' (${bundle.skippedEmptyStrandsCount} empty strand(s) skipped)'
+        : '';
+    showActionSnackBar(
+      context,
+      kind: ActionFeedbackKind.success,
+      message:
+          'Exported ${bundle.substrandCount} substrand(s) across ${bundle.strandCount} strand(s) to $filename$skippedNote.',
+    );
+  }
 
   SchoolEcsState _scopedSchemeEcs(SchoolEcsState rawEcs, TeacherScope scope) {
     if (!scope.isTeacher) return rawEcs;
@@ -478,6 +548,19 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 label: const Text('Templates'),
               ),
               OutlinedButton.icon(
+                onPressed: _pageDataLoading
+                    ? null
+                    : () => _exportSchemes(
+                          ecs: ecs,
+                          visibleStrands: visibleStrands,
+                          visibleSubstrands: visibleSubstrands,
+                          gradeFilter: effectiveGradeFilter,
+                          subjectFilter: effectiveSubjectId,
+                        ),
+                icon: const Icon(Icons.file_download_outlined, size: 16),
+                label: const Text('Export CSV'),
+              ),
+              OutlinedButton.icon(
                 onPressed: () => _openSchemeImportDialog(teacherId, scope),
                 icon: const Icon(Icons.upload_file_outlined, size: 16),
                 label: const Text('Import Excel / CSV'),
@@ -703,8 +786,29 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                 subtitle: subtitleText,
                 badgeText: '${gradeStrands.length} Strands',
                 initiallyExpanded: effectiveGradeFilter != 'ALL' || index == 0,
-                trailing: canEdit
-                    ? OutlinedButton.icon(
+                trailing: Wrap(
+                  spacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (gradeStrands.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Export $gradeLabel CSV',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.file_download_outlined,
+                          size: 18,
+                          color: p.textSecondary,
+                        ),
+                        onPressed: () => _exportSchemes(
+                          ecs: ecs,
+                          visibleStrands: visibleStrands,
+                          visibleSubstrands: visibleSubstrands,
+                          gradeFilter: gradeLabel,
+                          subjectFilter: effectiveSubjectId,
+                        ),
+                      ),
+                    if (canEdit)
+                      OutlinedButton.icon(
                         onPressed: () => showSchemeStrandDialog(
                           context,
                           ref,
@@ -716,8 +820,9 @@ class _SchemesPageState extends ConsumerState<SchemesPage> {
                         ),
                         icon: const Icon(Icons.add, size: 15),
                         label: const Text('Add Strand'),
-                      )
-                    : null,
+                      ),
+                  ],
+                ),
                 child: gradeStrands.isEmpty
                     ? ScholaEmptyState(
                         icon: Icons.library_books_outlined,

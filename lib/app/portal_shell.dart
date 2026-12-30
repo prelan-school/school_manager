@@ -16,6 +16,8 @@ import '../core/widgets/deferred_route_view.dart';
 import '../core/widgets/user_guide_dialog.dart' deferred as user_guide_dialog;
 import '../features/auth/data/firebase_auth_repository.dart';
 import '../features/auth/domain/auth_user.dart';
+import '../features/class_register/presentation/widgets/absence_streaks_dialog.dart'
+    deferred as absence_streaks_dialog;
 import '../features/home/presentation/widgets/home_dashboard_dialogs.dart'
     deferred as home_dialogs;
 import 'app_theme.dart';
@@ -334,6 +336,20 @@ class _PortalShellState extends ConsumerState<PortalShell> {
           ),
         );
         break;
+      case 'absence_streaks':
+        runDeferredAction(
+          context,
+          moduleKey: 'absence_streaks_dialog',
+          loadLibrary: absence_streaks_dialog.loadLibrary,
+          loadingMessage: 'Checking 3+ day absences...',
+          action: (ctx) => absence_streaks_dialog.showAbsenceStreaksDialog(
+            ctx,
+            ref,
+            role: role,
+            user: user,
+          ),
+        );
+        break;
       case 'enroll_learner':
         ref.read(schoolSetupRequestedTabProvider.notifier).state = 4;
         PortalNavigator.go(context, '/setup');
@@ -590,6 +606,16 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                               ],
                             ),
                           ),
+                          const PopupMenuItem(
+                            value: 'absence_streaks',
+                            child: Row(
+                              children: [
+                                Icon(Icons.event_busy_outlined, size: 17),
+                                SizedBox(width: 8),
+                                Text('3+ Day Absences'),
+                              ],
+                            ),
+                          ),
                           if (role == PortalRole.admin)
                             const PopupMenuItem(
                               value: 'enroll_learner',
@@ -745,6 +771,36 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                   ),
                                   Text(
                                     'Log Absence',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem<PortalMenuItem>(
+                              value: PortalMenuItem(
+                                '3+ Day Absences',
+                                () => _handleQuickAction(
+                                  context,
+                                  'absence_streaks',
+                                  role: role,
+                                  user: user,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.max,
+                                spacing: 8,
+                                children: [
+                                  Icon(
+                                    Icons.event_busy_outlined,
+                                    size: 16,
+                                    color: p.warning,
+                                  ),
+                                  Text(
+                                    '3+ Day Absences',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,

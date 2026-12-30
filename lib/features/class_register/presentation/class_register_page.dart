@@ -13,6 +13,7 @@ import '../../../core/widgets/lottie_loading_widgets.dart';
 import '../../auth/data/firebase_auth_repository.dart';
 import '../../learners/domain/learner.dart';
 import '../domain/attendance_record.dart';
+import 'widgets/absence_streaks_dialog.dart';
 
 class ClassRegisterPage extends ConsumerStatefulWidget {
   const ClassRegisterPage({super.key});
@@ -162,6 +163,25 @@ class _ClassRegisterPageState extends ConsumerState<ClassRegisterPage>
               : 'Roll call for $activeDate (${ecs.activeAcademicYear}). Tap a learner name to open their longitudinal profile.',
           actions: [
             if (role != PortalRole.parent) ...[
+              OutlinedButton.icon(
+                onPressed: isBusy
+                    ? null
+                    : () => showAbsenceStreaksDialog(
+                          context,
+                          ref,
+                          role: role,
+                          user: user,
+                          initialClassroomId: effectiveClassroomId.isEmpty
+                              ? null
+                              : effectiveClassroomId,
+                        ),
+                icon: Icon(
+                  Icons.event_busy_outlined,
+                  size: 15,
+                  color: p.warning,
+                ),
+                label: const Text('Absence Streaks (3+)'),
+              ),
               OutlinedButton.icon(
                 onPressed: isBusy
                     ? null
