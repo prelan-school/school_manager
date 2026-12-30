@@ -1,3 +1,5 @@
+import 'package:schola_ecs/features/assessment_books/domain/assessment_entry.dart';
+
 import '../../../core/ecs/ecs_providers.dart';
 import '../../../features/class_register/domain/attendance_record.dart';
 import '../domain/cbe_assessment_book_system.dart';
@@ -11,12 +13,12 @@ String _esc(String raw) => raw
     .replaceAll("'", '&#39;');
 
 String _masteryBadgeClass(MasteryLevel? m) => switch (m) {
-      MasteryLevel.exceeding => 'ee',
-      MasteryLevel.meeting => 'me',
-      MasteryLevel.approaching => 'ae',
-      MasteryLevel.developing => 'be',
-      null => 'pending',
-    };
+  MasteryLevel.exceeding => 'ee',
+  MasteryLevel.meeting => 'me',
+  MasteryLevel.approaching => 'ae',
+  MasteryLevel.developing => 'be',
+  null => 'pending',
+};
 
 String _buildSingleReportSectionHtml({
   required SchoolEcsState ecs,
@@ -55,11 +57,15 @@ String _buildSingleReportSectionHtml({
       </tr>''');
   }
 
-  final attendancePct = record.totalDays > 0 ? '${record.attendanceRate}%' : 'N/A';
-  final closingText =
-      (record.closingDate?.trim().isNotEmpty ?? false) ? record.closingDate!.trim() : 'TBD';
-  final openingText =
-      (record.openingDate?.trim().isNotEmpty ?? false) ? record.openingDate!.trim() : 'TBD';
+  final attendancePct = record.totalDays > 0
+      ? '${record.attendanceRate}%'
+      : 'N/A';
+  final closingText = (record.closingDate?.trim().isNotEmpty ?? false)
+      ? record.closingDate!.trim()
+      : 'TBD';
+  final openingText = (record.openingDate?.trim().isNotEmpty ?? false)
+      ? record.openingDate!.trim()
+      : 'TBD';
   final teacherNote = (record.teacherComment?.trim().isNotEmpty ?? false)
       ? record.teacherComment!.trim()
       : 'No class teacher remarks recorded yet.';
