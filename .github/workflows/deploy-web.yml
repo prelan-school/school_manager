@@ -1,0 +1,44 @@
+name: Build and Deploy Flutter Web to cPanel
+
+on:
+  push:
+    branches:
+      - main # Change to your default branch if different
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Get dependencies and build web
+        run: |
+          flutter pub get
+          flutter build web --release
+
+      - name: Deploy build/web to cPanel via FTPS
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          local-dir: ./build/web/
+          server-dir: ./
+          protocol: ftps
+          exclude: |
+            **/.git*
+            **/.htaccess
+            **/.user.ini
+            **/php.ini
+            **/cgi-bin/**
+            **/.well-known/**
+            **/schola-user-guide.pdf
+            **/user-guide.html
