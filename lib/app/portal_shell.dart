@@ -50,36 +50,11 @@ class _PortalShellState extends ConsumerState<PortalShell> {
   final Set<String> _expandedParents = {};
 
   bool isFullScreen = false;
-  bool _pwaCanPrompt = false;
-  bool _pwaIsInstalled = false;
-  VoidCallback? _unsubscribePwa;
-
-  @override
-  void initState() {
-    super.initState();
-    _syncPwaState();
-    _unsubscribePwa = subscribePwaChanges(() {
-      if (!mounted) return;
-      setState(_syncPwaState);
-    });
-  }
-
-  @override
-  void dispose() {
-    _unsubscribePwa?.call();
-    super.dispose();
-  }
-
-  void _syncPwaState() {
-    _pwaIsInstalled = pwaIsInstalled();
-    _pwaCanPrompt = pwaCanPrompt();
-  }
 
   Future<void> _triggerPwaInstall(BuildContext context) async {
     if (pwaCanPrompt()) {
       final accepted = await pwaPromptInstall();
       if (!mounted) return;
-      setState(_syncPwaState);
       if (accepted && context.mounted) {
         showActionSnackBar(
           context,
@@ -738,46 +713,6 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                                 ),
                               ],
                             ],
-                          ),
-                        ),
-                      ),
-                    if (!_pwaIsInstalled && _pwaCanPrompt)
-                      Tooltip(
-                        message: 'Install app on this device',
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => _triggerPwaInstall(context),
-                          child: Container(
-                            height: 38,
-                            padding: EdgeInsets.symmetric(
-                              horizontal: isSm ? 12 : 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: p.surfaceSubtle,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: p.border),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                AppIcon(
-                                  AppIcons.download,
-                                  size: 16,
-                                  color: p.primary,
-                                ),
-                                if (isSm) ...[
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'Install App',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: p.textPrimary,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
                           ),
                         ),
                       ),
