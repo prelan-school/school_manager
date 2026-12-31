@@ -18,3 +18,13 @@ void writeLocal(String key, String value) {
 }
 
 bool openExternalUrl(String url) => false;
+
+bool pwaCanPrompt() => false;
+
+bool pwaIsInstalled() => false;
+
+bool pwaIsIOS() => false;
+
+Future<bool> pwaPromptInstall() async => false;
+
+void Function() subscribePwaChanges(void Function() onChanged) => () {};

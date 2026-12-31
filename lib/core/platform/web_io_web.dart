@@ -93,3 +93,61 @@ bool openExternalUrl(String url) {
     return false;
   }
 }
+
+@JS('__scholaPwaCanPrompt')
+external JSBoolean _scholaPwaCanPrompt();
+
+@JS('__scholaPwaIsInstalled')
+external JSBoolean _scholaPwaIsInstalled();
+
+@JS('__scholaPwaIsIOS')
+external JSBoolean _scholaPwaIsIOS();
+
+@JS('__scholaPwaPromptInstall')
+external JSPromise<JSBoolean> _scholaPwaPromptInstall();
+
+bool pwaCanPrompt() {
+  try {
+    return _scholaPwaCanPrompt().toDart;
+  } catch (_) {
+    return false;
+  }
+}
+
+bool pwaIsInstalled() {
+  try {
+    return _scholaPwaIsInstalled().toDart;
+  } catch (_) {
+    return false;
+  }
+}
+
+bool pwaIsIOS() {
+  try {
+    return _scholaPwaIsIOS().toDart;
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<bool> pwaPromptInstall() async {
+  try {
+    return (await _scholaPwaPromptInstall().toDart).toDart;
+  } catch (_) {
+    return false;
+  }
+}
+
+void Function() subscribePwaChanges(void Function() onChanged) {
+  try {
+    final web.EventListener listener = (web.Event _) {
+      onChanged();
+    }.toJS;
+    web.window.addEventListener('schola-pwa-changed', listener);
+    return () {
+      web.window.removeEventListener('schola-pwa-changed', listener);
+    };
+  } catch (_) {
+    return () {};
+  }
+}

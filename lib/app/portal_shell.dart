@@ -9,6 +9,7 @@ import '../core/ecs/ecs_providers.dart';
 import '../core/i18n/i18n.dart';
 import '../core/ecs/school_entity.dart';
 import '../core/ecs/teacher_scope.dart';
+import '../core/platform/web_io.dart';
 import '../core/ui/app_icons.dart';
 import '../core/widgets/action_feedback.dart';
 import '../core/widgets/data_entry_templates_dialog.dart'
@@ -49,6 +50,76 @@ class _PortalShellState extends ConsumerState<PortalShell> {
   final Set<String> _expandedParents = {};
 
   bool isFullScreen = false;
+  bool _pwaCanPrompt = false;
+  bool _pwaIsInstalled = false;
+  VoidCallback? _unsubscribePwa;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncPwaState();
+    _unsubscribePwa = subscribePwaChanges(() {
+      if (!mounted) return;
+      setState(_syncPwaState);
+    });
+  }
+
+  @override
+  void dispose() {
+    _unsubscribePwa?.call();
+    super.dispose();
+  }
+
+  void _syncPwaState() {
+    _pwaIsInstalled = pwaIsInstalled();
+    _pwaCanPrompt = pwaCanPrompt();
+  }
+
+  Future<void> _triggerPwaInstall(BuildContext context) async {
+    if (pwaCanPrompt()) {
+      final accepted = await pwaPromptInstall();
+      if (!mounted) return;
+      setState(_syncPwaState);
+      if (accepted && context.mounted) {
+        showActionSnackBar(
+          context,
+          kind: ActionFeedbackKind.success,
+          message: 'App installed. Open it from your home screen or desktop.',
+        );
+      }
+      return;
+    }
+    if (pwaIsIOS() && context.mounted) {
+      final p = context.schola;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          title: Row(
+            children: [
+              AppIcon(AppIcons.download, size: 19, color: p.primary),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Install on iPhone or iPad',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            '1. Tap the Share button in Safari.\n2. Scroll down and tap Add to Home Screen.\n3. Tap Add to confirm.',
+            style: TextStyle(fontSize: 13.5, height: 1.5, color: p.textSecondary),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogCtx),
+              child: const Text('Got It'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
 
   bool _isSelected(PortalNavItem item) {
     return item.path == '/'
@@ -670,6 +741,46 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           ),
                         ),
                       ),
+                    if (!_pwaIsInstalled && _pwaCanPrompt)
+                      Tooltip(
+                        message: 'Install app on this device',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => _triggerPwaInstall(context),
+                          child: Container(
+                            height: 38,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isSm ? 12 : 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.surfaceSubtle,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AppIcon(
+                                  AppIcons.download,
+                                  size: 16,
+                                  color: p.primary,
+                                ),
+                                if (isSm) ...[
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Install App',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                   PopupMenuButton<PortalMenuItem>(
                     tooltip: isCompactBar
@@ -883,6 +994,34 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                             ],
                           ),
                         ),
+                    if (!pwaIsInstalled() && (pwaCanPrompt() || pwaIsIOS())) ...[
+                      const PopupMenuDivider(),
+                      PopupMenuItem<PortalMenuItem>(
+                        value: PortalMenuItem(
+                          'Install App',
+                          () => _triggerPwaInstall(context),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.max,
+                          spacing: 8,
+                          children: [
+                            AppIcon(
+                              AppIcons.download,
+                              size: 16,
+                              color: p.primary,
+                            ),
+                            Text(
+                              'Install App',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     if (role == PortalRole.admin ||
                         role == PortalRole.teacher) ...[
                       PopupMenuDivider(),

@@ -16,7 +16,10 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="School Portal">
+  <meta name="apple-mobile-web-app-title" content="School App">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.json">
   <title>Loading...</title>
 </head>
@@ -29,6 +32,72 @@
     ) {
       self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
     }
+
+    (function () {
+      var deferredPrompt = null;
+      var installed =
+        (window.matchMedia &&
+          window.matchMedia('(display-mode: standalone)').matches) ||
+        window.navigator.standalone === true;
+      var isIOSDevice = /iphone|ipad|ipod/i.test(
+        window.navigator.userAgent || ''
+      );
+
+      function notifyChange() {
+        try {
+          window.dispatchEvent(new Event('schola-pwa-changed'));
+        } catch (_) {}
+      }
+
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        deferredPrompt = e;
+        notifyChange();
+      });
+
+      window.addEventListener('appinstalled', function () {
+        installed = true;
+        deferredPrompt = null;
+        notifyChange();
+      });
+
+      window.__scholaPwaCanPrompt = function () {
+        return !installed && deferredPrompt !== null;
+      };
+
+      window.__scholaPwaIsInstalled = function () {
+        return installed;
+      };
+
+      window.__scholaPwaIsIOS = function () {
+        return isIOSDevice && !installed;
+      };
+
+      window.__scholaPwaPromptInstall = function () {
+        if (!deferredPrompt || installed) {
+          return Promise.resolve(false);
+        }
+        var p = deferredPrompt;
+        return p
+          .prompt()
+          .then(function () {
+            return p.userChoice;
+          })
+          .then(function (choice) {
+            deferredPrompt = null;
+            if (choice && choice.outcome === 'accepted') {
+              installed = true;
+              notifyChange();
+              return true;
+            }
+            notifyChange();
+            return false;
+          })
+          .catch(function () {
+            return false;
+          });
+      };
+    })();
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
