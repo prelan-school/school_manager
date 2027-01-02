@@ -65,6 +65,7 @@ class LearnerImportPlan {
     this.conflicts = const [],
     this.newCount = 0,
     this.updatedCount = 0,
+    this.unchangedCount = 0,
     this.skippedConflictsCount = 0,
   });
 
@@ -74,6 +75,7 @@ class LearnerImportPlan {
   final List<ImportConflictItem> conflicts;
   final int newCount;
   final int updatedCount;
+  final int unchangedCount;
   final int skippedConflictsCount;
 }
 
@@ -1691,8 +1693,152 @@ LessonPlanImportPlan planLessonPlanImport(
   );
 }
 
+String _cleanSpreadsheetCell(String raw) =>
+    raw.replaceAll(RegExp(r'[\u00A0\s]+'), ' ').trim();
+
+/// Normalizes unambiguous ISO-order dates (`YYYY-MM-DD`, `YYYY/MM/DD`, `YYYY-M-D`)
+/// to canonical `YYYY-MM-DD`. Returns null when invalid or ambiguous (e.g. DD/MM).
+String? _normalizeSpreadsheetIsoDate(String raw) {
+  final clean = _cleanSpreadsheetCell(raw);
+  if (clean.isEmpty) return '';
+  final match = RegExp(r'^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$').firstMatch(clean);
+  if (match == null) return null;
+  final y = match.group(1)!;
+  final m = match.group(2)!.padLeft(2, '0');
+  final d = match.group(3)!.padLeft(2, '0');
+  final iso = '$y-$m-$d';
+  return isRealIsoDate(iso) ? iso : null;
+}
+
+bool _looksLikeScientificPhone(String raw) =>
+    RegExp(r'^\d+(?:\.\d+)?[eE][+-]?\d+$').hasMatch(raw.trim());
+
+const Map<String, List<String>> _learnerImportAliases = {
+  'admissionNo': [
+    'admissionno',
+    'admissionnumber',
+    'admno',
+    'admnumber',
+    'admissionnum',
+    'admnum',
+    'admissionid',
+    'admid',
+    'admission',
+    'adm',
+  ],
+  'name': [
+    'name',
+    'fullname',
+    'learnername',
+    'learnerfullname',
+    'studentname',
+    'studentfullname',
+    'pupilname',
+    'learner',
+    'student',
+    'pupil',
+  ],
+  'classroom': [
+    'classroom',
+    'classname',
+    'classstream',
+    'class',
+    'gradelevel',
+    'grade',
+    'stream',
+    'homeroom',
+    'classgrade',
+    'gradeclass',
+  ],
+  'parentName': [
+    'parentname',
+    'guardianname',
+    'parentguardian',
+    'parentorguardian',
+    'guardianparent',
+    'parentfullname',
+    'guardianfullname',
+    'guardian',
+    'parent',
+    'caregiver',
+  ],
+  'parentEmail': [
+    'parentemail',
+    'guardianemail',
+    'parentemailaddress',
+    'guardianemailaddress',
+    'parentsemail',
+    'guardiansemail',
+    'emailaddress',
+    'email',
+  ],
+  'guardianPhone': [
+    'guardianphone',
+    'parentphone',
+    'guardianphoneno',
+    'guardianphonenumber',
+    'parentphoneno',
+    'parentphonenumber',
+    'guardiantel',
+    'parenttel',
+    'guardiantelno',
+    'parenttelno',
+    'guardiansphone',
+    'parentsphone',
+    'guardianstel',
+    'parentstel',
+    'guardianmobile',
+    'parentmobile',
+    'guardiancontact',
+    'parentcontact',
+    'telephone',
+    'telno',
+    'telnumber',
+    'tel',
+    'phonenumber',
+    'phoneno',
+    'phone',
+    'mobilenumber',
+    'mobileno',
+    'mobile',
+    'cellphone',
+    'cell',
+    'whatsappnumber',
+    'whatsappno',
+    'whatsapp',
+    'contactnumber',
+    'contactno',
+    'contact',
+  ],
+  'registeredAt': [
+    'registeredat',
+    'registereddate',
+    'registrationdate',
+    'admissiondate',
+    'dateofadmission',
+    'dateadmitted',
+    'enrolledat',
+    'enrollmentdate',
+    'enrolmentdate',
+    'dateofenrollment',
+    'dateenrolled',
+    'registered',
+    'date',
+  ],
+  'status': [
+    'enrollmentstatus',
+    'enrolmentstatus',
+    'learnerstatus',
+    'status',
+    'state',
+  ],
+};
+
 /// Validates and plans a Learner roster spreadsheet import (CSV / Excel TSV / paste).
-/// Supports an optional `classroom` column; when omitted or blank, falls back to [fallbackClassroomId].
+/// Supports flexible headers (including `Tel`, `Phone`, `Parent/Guardian`, `Registered`)
+/// so both proofread Excel sheets and exported roster CSVs round-trip cleanly.
+/// On updates, non-empty incoming cells replace existing values while blank or omitted
+/// optional columns preserve existing learner values (including classroom assignment).
 LearnerImportPlan planLearnerImport(
   SchoolEcsState state,
   String rawText, {
@@ -1700,22 +1846,12 @@ LearnerImportPlan planLearnerImport(
   ImportConflictMode conflictMode = ImportConflictMode.skip,
   DateTime? now,
 }) {
-  final parsed = toRecords(parseCsv(rawText), const {
-    'admissionNo': [
-      'admissionno',
-      'admission',
-      'adm',
-      'admno',
-      'admissionnumber',
-    ],
-    'name': ['name', 'fullname', 'learner', 'learnername', 'student'],
-    'classroom': ['classroom', 'class', 'grade', 'classname'],
-    'parentName': ['parentname', 'guardian', 'guardianname', 'parent'],
-    'parentEmail': ['parentemail', 'guardianemail', 'email'],
-    'guardianPhone': ['guardianphone', 'phone', 'parentphone', 'mobile'],
-    'registeredAt': ['registeredat', 'date', 'enrolledat', 'admissiondate'],
-    'status': ['status', 'enrollmentstatus'],
-  });
+  final rawRows = parseCsv(rawText);
+  final parsed = toRecords(rawRows, _learnerImportAliases);
+  final unrecognizedHeaders = findUnrecognizedHeaders(
+    rawRows,
+    _learnerImportAliases,
+  );
 
   const required = ['admissionNo', 'name'];
   final missing = parsed.missing.where(required.contains).toList();
@@ -1771,13 +1907,20 @@ LearnerImportPlan planLearnerImport(
   final conflicts = <ImportConflictItem>[];
   var newCount = 0;
   var updatedCount = 0;
+  var unchangedCount = 0;
   var skippedConflicts = 0;
+
+  if (unrecognizedHeaders.isNotEmpty) {
+    warnings.add(
+      'Unrecognized column(s) ignored: ${unrecognizedHeaders.map((h) => '"$h"').join(', ')}. Check Column Reference to make sure data is not missed.',
+    );
+  }
 
   for (var i = 0; i < parsed.records.length; i++) {
     final rec = parsed.records[i];
     final line = parsed.rowNumbers[i];
     final adm = normalizeAdmissionNo(rec['admissionNo'] ?? '');
-    final name = (rec['name'] ?? '').trim();
+    final name = _cleanSpreadsheetCell(rec['name'] ?? '');
     if (adm.isEmpty || name.isEmpty) {
       errors.add('Row $line: admission_no and name are required.');
       continue;
@@ -1825,7 +1968,6 @@ LearnerImportPlan planLearnerImport(
           message: msg,
         ),
       );
-      seenAdmRow[admKey] = line;
       continue;
     }
 
@@ -1845,19 +1987,25 @@ LearnerImportPlan planLearnerImport(
           message: msg,
         ),
       );
-      seenAdmRow[admKey] = line;
       continue;
     }
 
-    final rawClass = (rec['classroom'] ?? '').trim();
+    final existing = existingByAdm[admKey];
+    final rawClass = _cleanSpreadsheetCell(rec['classroom'] ?? '');
     ClassroomEntity? resolvedClass;
     if (rawClass.isEmpty) {
-      resolvedClass = fallbackClass;
-      if (resolvedClass == null) {
-        errors.add(
-          'Row $line: classroom is required because no default classroom exists.',
-        );
-        continue;
+      if (existing != null) {
+        resolvedClass = state.classrooms
+            .where((c) => c.id == existing.classroomId)
+            .firstOrNull;
+      } else {
+        resolvedClass = fallbackClass;
+        if (resolvedClass == null) {
+          errors.add(
+            'Row $line: classroom is required because no default classroom exists.',
+          );
+          continue;
+        }
       }
     } else {
       final res = _resolveClassroom(state, rawClass);
@@ -1868,24 +2016,84 @@ LearnerImportPlan planLearnerImport(
       resolvedClass = res.classroom;
     }
 
-    final rawDate = (rec['registeredAt'] ?? '').trim();
-    if (rawDate.isNotEmpty && !isRealIsoDate(rawDate)) {
-      errors.add('Row $line: registered_at "$rawDate" must be YYYY-MM-DD.');
+    final rawDate = _cleanSpreadsheetCell(rec['registeredAt'] ?? '');
+    final normalizedDate = _normalizeSpreadsheetIsoDate(rawDate);
+    if (normalizedDate == null) {
+      errors.add(
+        'Row $line: registered_at "$rawDate" must be YYYY-MM-DD (or YYYY/MM/DD).',
+      );
       continue;
     }
 
-    final existing = existingByAdm[admKey];
+    final rawParent = _cleanSpreadsheetCell(rec['parentName'] ?? '');
+    final rawEmail = _cleanSpreadsheetCell(rec['parentEmail'] ?? '');
+    final rawPhone = _cleanSpreadsheetCell(rec['guardianPhone'] ?? '');
+    final rawStatus = _cleanSpreadsheetCell(rec['status'] ?? '');
+
+    if (rawPhone.isNotEmpty && _looksLikeScientificPhone(rawPhone)) {
+      warnings.add(
+        'Row $line: phone "$rawPhone" looks rounded into scientific notation by Excel. Format the phone column as Text before saving CSV.',
+      );
+    }
+
+    final nextClassroomId = resolvedClass?.id ?? existing!.classroomId;
+    final nextClassroomLabel =
+        resolvedClass?.name ?? classNameById[nextClassroomId] ?? nextClassroomId;
+    final nextParentName = rawParent.isNotEmpty
+        ? rawParent
+        : (existing?.parentName ?? 'Guardian');
+    final nextParentEmail = rawEmail.isNotEmpty
+        ? rawEmail
+        : (existing?.parentEmail ?? 'parent@school.org');
+    final nextPhone = rawPhone.isNotEmpty
+        ? rawPhone
+        : (existing?.guardianPhone ?? '+254 700 000000');
+    final nextRegisteredAt = normalizedDate.isNotEmpty
+        ? normalizedDate
+        : (existing?.registeredAt ?? defaultDate);
+    final nextStatus = rawStatus.isNotEmpty
+        ? rawStatus
+        : (existing?.enrollmentStatus ?? 'Active');
+
+    if (existing != null &&
+        !existing.isExited &&
+        LearnerEntity.isTerminalStatus(nextStatus) &&
+        conflictMode == ImportConflictMode.update) {
+      warnings.add(
+        'Row $line: "$name" status is set to "$nextStatus". Use Graduate/Transfer in the portal if you want to move them to the exited learners archive.',
+      );
+    }
+
     if (existing != null) {
       final existingClass =
           classNameById[existing.classroomId] ?? existing.classroomId;
+      final changes = <String>[
+        if (adm != existing.admissionNo)
+          'Adm: ${existing.admissionNo} -> $adm',
+        if (name != existing.name) 'Name: ${existing.name} -> $name',
+        if (nextClassroomId != existing.classroomId)
+          'Class: $existingClass -> $nextClassroomLabel',
+        if (nextParentName != existing.parentName)
+          'Parent: ${existing.parentName} -> $nextParentName',
+        if (nextParentEmail != existing.parentEmail)
+          'Email: ${existing.parentEmail} -> $nextParentEmail',
+        if (nextPhone != existing.guardianPhone)
+          'Tel: ${existing.guardianPhone} -> $nextPhone',
+        if (nextRegisteredAt != existing.registeredAt)
+          'Registered: ${existing.registeredAt} -> $nextRegisteredAt',
+        if (nextStatus != existing.enrollmentStatus)
+          'Status: ${existing.enrollmentStatus} -> $nextStatus',
+      ];
       conflicts.add(
         ImportConflictItem(
           rowNumber: line,
           kind: ImportConflictKind.existingActive,
           identifier: adm,
-          incomingLabel: '$name (${resolvedClass!.name})',
+          incomingLabel: changes.isEmpty
+              ? 'No changes (already matches existing record)'
+              : changes.join(' | '),
           existingLabel:
-              '${existing.name} (${existing.admissionNo} · $existingClass)',
+              '${existing.name} (${existing.admissionNo} · $existingClass · Tel: ${existing.guardianPhone.isEmpty ? '-' : existing.guardianPhone})',
           message:
               'Row $line: admission_no "$adm" already belongs to ${existing.name}.',
         ),
@@ -1894,38 +2102,27 @@ LearnerImportPlan planLearnerImport(
         skippedConflicts++;
         continue;
       }
-      updatedCount++;
+      if (changes.isEmpty) {
+        unchangedCount++;
+      } else {
+        updatedCount++;
+      }
     } else {
       newCount++;
     }
-
-    final rawParent = (rec['parentName'] ?? '').trim();
-    final rawEmail = (rec['parentEmail'] ?? '').trim();
-    final rawPhone = (rec['guardianPhone'] ?? '').trim();
-    final rawStatus = (rec['status'] ?? '').trim();
 
     learners.add(
       LearnerEntity(
         id: existing?.id ?? 'lrn_${stamp}_$i',
         name: name,
         admissionNo: adm,
-        classroomId: resolvedClass!.id,
+        classroomId: nextClassroomId,
         locationId: existing?.locationId,
-        parentName: rawParent.isNotEmpty
-            ? rawParent
-            : (existing?.parentName ?? 'Guardian'),
-        parentEmail: rawEmail.isNotEmpty
-            ? rawEmail
-            : (existing?.parentEmail ?? 'parent@school.org'),
-        guardianPhone: rawPhone.isNotEmpty
-            ? rawPhone
-            : (existing?.guardianPhone ?? '+254 700 000000'),
-        registeredAt: rawDate.isNotEmpty
-            ? rawDate
-            : (existing?.registeredAt ?? defaultDate),
-        enrollmentStatus: rawStatus.isNotEmpty
-            ? rawStatus
-            : (existing?.enrollmentStatus ?? 'Active'),
+        parentName: nextParentName,
+        parentEmail: nextParentEmail,
+        guardianPhone: nextPhone,
+        registeredAt: nextRegisteredAt,
+        enrollmentStatus: nextStatus,
         internalHealthNote: existing?.internalHealthNote ?? '',
         customFields: existing?.customFields ?? const {},
       ),
@@ -1939,6 +2136,7 @@ LearnerImportPlan planLearnerImport(
     conflicts: conflicts,
     newCount: newCount,
     updatedCount: updatedCount,
+    unchangedCount: unchangedCount,
     skippedConflictsCount: skippedConflicts,
   );
 }
@@ -2448,6 +2646,48 @@ String buildLearnerEntryTemplateCsv(
       isoDate,
       'Active',
     ],
+  ]);
+}
+
+/// Exports the school's current active learners in the exact canonical CSV
+/// format accepted by [planLearnerImport], making it easy to proofread names,
+/// guardian emails, and phone numbers in Excel and re-upload to replace them.
+String buildLearnerRosterExportCsv(SchoolEcsState state) {
+  final active = state.activeLearners;
+  if (active.isEmpty) {
+    return buildLearnerEntryTemplateCsv(state);
+  }
+  final classNameById = {for (final c in state.classrooms) c.id: c.name};
+  final sorted = [...active]
+    ..sort((a, b) {
+      final clsCmp = (classNameById[a.classroomId] ?? a.classroomId).compareTo(
+        classNameById[b.classroomId] ?? b.classroomId,
+      );
+      if (clsCmp != 0) return clsCmp;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+  return formatSpreadsheet([
+    const [
+      'admission_no',
+      'name',
+      'classroom',
+      'parent_name',
+      'parent_email',
+      'guardian_phone',
+      'registered_at',
+      'status',
+    ],
+    for (final l in sorted)
+      [
+        l.admissionNo,
+        l.name,
+        classNameById[l.classroomId] ?? '',
+        l.parentName,
+        l.parentEmail,
+        l.guardianPhone,
+        l.registeredAt,
+        l.enrollmentStatus,
+      ],
   ]);
 }
 

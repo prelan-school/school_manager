@@ -8,9 +8,10 @@ import '../utils/csv_parse.dart';
 import 'action_feedback.dart';
 
 class CsvImportOutcome {
-  const CsvImportOutcome(this.imported, this.errors);
+  const CsvImportOutcome(this.imported, this.errors, {this.summaryMessage});
   final int imported;
   final List<String> errors;
+  final String? summaryMessage;
 }
 
 class SpreadsheetMetric {
@@ -283,6 +284,8 @@ Future<void> showSpreadsheetImportDialog({
   SchoolEcsState? referenceState,
   String? referenceFocusTemplateId,
   bool supportsConflictResolution = false,
+  String? conflictSkipHint,
+  String? conflictUpdateHint,
   SpreadsheetPreviewSummary Function(String rawText)? onPreview,
   Future<CsvImportOutcome> Function(String rawText)? onImport,
   SpreadsheetPreviewSummary Function(
@@ -686,39 +689,73 @@ Future<void> showSpreadsheetImportDialog({
                           if (supportsConflictResolution &&
                               preview.conflicts.any((c) => c.isOverwritable)) ...[
                             const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'Existing Record Handling',
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: conflictMode == ImportConflictMode.update
+                                    ? p.primarySoftBg
+                                    : p.warningSoftBg,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: conflictMode == ImportConflictMode.update
+                                      ? p.primarySoftBorder
+                                      : p.warningBorder,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 10,
+                                    runSpacing: 8,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    alignment: WrapAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        'Existing Record Handling',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
+                                      SegmentedButton<ImportConflictMode>(
+                                        showSelectedIcon: false,
+                                        segments: const [
+                                          ButtonSegment(
+                                            value: ImportConflictMode.skip,
+                                            label: Text('Skip Conflicts'),
+                                          ),
+                                          ButtonSegment(
+                                            value: ImportConflictMode.update,
+                                            label: Text('Update Existing'),
+                                          ),
+                                        ],
+                                        selected: {conflictMode},
+                                        onSelectionChanged: busy
+                                            ? null
+                                            : (sel) => setModalState(() {
+                                                  conflictMode = sel.first;
+                                                  outcome = null;
+                                                }),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    conflictMode == ImportConflictMode.update
+                                        ? (conflictUpdateHint ??
+                                              'Matching existing records will be updated with the values provided in your spreadsheet.')
+                                        : (conflictSkipHint ??
+                                              'Matching existing records will stay unchanged. Switch to "Update Existing" above to replace their details.'),
                                     style: TextStyle(
                                       fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.textPrimary,
+                                      color: p.textSecondary,
                                     ),
                                   ),
-                                ),
-                                SegmentedButton<ImportConflictMode>(
-                                  showSelectedIcon: false,
-                                  segments: const [
-                                    ButtonSegment(
-                                      value: ImportConflictMode.skip,
-                                      label: Text('Skip Conflicts'),
-                                    ),
-                                    ButtonSegment(
-                                      value: ImportConflictMode.update,
-                                      label: Text('Update Existing'),
-                                    ),
-                                  ],
-                                  selected: {conflictMode},
-                                  onSelectionChanged: busy
-                                      ? null
-                                      : (sel) => setModalState(() {
-                                            conflictMode = sel.first;
-                                            outcome = null;
-                                          }),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ],
                           if (preview.conflicts.isNotEmpty) ...[
@@ -776,8 +813,12 @@ Future<void> showSpreadsheetImportDialog({
                                               ),
                                             ),
                                             Text(
-                                              'Incoming: ${c.incomingLabel} | Existing: ${c.existingLabel}',
-                                              maxLines: 2,
+                                              c.kind ==
+                                                      ImportConflictKind
+                                                          .existingActive
+                                                  ? 'Incoming: ${c.incomingLabel}\nExisting: ${c.existingLabel}'
+                                                  : 'Incoming: ${c.incomingLabel} | Existing: ${c.existingLabel}',
+                                              maxLines: 3,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
                                                 fontSize: 11,
@@ -893,7 +934,8 @@ Future<void> showSpreadsheetImportDialog({
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Saved ${outcome!.imported} $noun${outcome!.imported == 1 ? '' : 's'} cleanly.',
+                            outcome!.summaryMessage ??
+                                'Saved ${outcome!.imported} $noun${outcome!.imported == 1 ? '' : 's'} cleanly.',
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 12.5,
@@ -905,12 +947,35 @@ Future<void> showSpreadsheetImportDialog({
                           if (outcome!.errors.isNotEmpty) ...[
                             const SizedBox(height: 4),
                             Text(
-                              '${outcome!.errors.length} row(s) skipped due to validation errors.',
+                              '${outcome!.errors.length} row(s) skipped or blocked:',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 color: p.warning,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
+                            for (final err in outcome!.errors.take(5))
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  '- $err',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            if (outcome!.errors.length > 5)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  '...and ${outcome!.errors.length - 5} more.',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                              ),
                           ],
                         ],
                       ),

@@ -110,13 +110,24 @@ class CsvRecords {
 }
 
 /// Maps rows to records keyed by canonical field names using alias lists.
+/// Aliases are checked in priority order so exact canonical column names
+/// always win over looser fallback headers when both appear in a sheet.
 CsvRecords toRecords(List<List<String>> rows, Map<String, List<String>> aliases) {
   if (rows.isEmpty) return CsvRecords(const [], aliases.keys.toList(), const []);
   final header = rows.first.map(normalizeHeader).toList();
   final columnFor = <String, int>{};
+  final usedIndices = <int>{};
   aliases.forEach((field, names) {
-    final idx = header.indexWhere(names.contains);
-    if (idx >= 0) columnFor[field] = idx;
+    for (final alias in names) {
+      for (var i = 0; i < header.length; i++) {
+        if (!usedIndices.contains(i) && header[i] == alias) {
+          columnFor[field] = i;
+          usedIndices.add(i);
+          break;
+        }
+      }
+      if (columnFor.containsKey(field)) break;
+    }
   });
   final missing = aliases.keys.where((f) => !columnFor.containsKey(f)).toList();
   final records = <Map<String, String>>[];
@@ -130,6 +141,28 @@ CsvRecords toRecords(List<List<String>> rows, Map<String, List<String>> aliases)
     numbers.add(i + 1);
   }
   return CsvRecords(records, missing, numbers);
+}
+
+/// Returns original header labels that did not match any known alias,
+/// so spreadsheet importers can warn users instead of silently dropping data.
+List<String> findUnrecognizedHeaders(
+  List<List<String>> rows,
+  Map<String, List<String>> aliases,
+) {
+  if (rows.isEmpty) return const [];
+  final known = <String>{
+    for (final list in aliases.values) ...list,
+  };
+  final unknown = <String>[];
+  for (final raw in rows.first) {
+    final trimmed = raw.replaceAll(RegExp(r'[\u00A0\s]+'), ' ').trim();
+    if (trimmed.isEmpty) continue;
+    final norm = normalizeHeader(trimmed);
+    if (norm.isNotEmpty && !known.contains(norm)) {
+      unknown.add(trimmed);
+    }
+  }
+  return unknown;
 }
 
 bool isRealIsoDate(String value) {

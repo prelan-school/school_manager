@@ -48,10 +48,14 @@ Query<Map<String, dynamic>> _historyQuery(
 class LearnerBatchSaveResult {
   const LearnerBatchSaveResult({
     required this.savedCount,
+    this.createdCount = 0,
+    this.updatedCount = 0,
     this.blockedConflicts = const [],
   });
 
   final int savedCount;
+  final int createdCount;
+  final int updatedCount;
   final List<String> blockedConflicts;
 }
 
@@ -7007,13 +7011,21 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       return LearnerBatchSaveResult(savedCount: 0, blockedConflicts: blocked);
     }
 
+    final existingIds = state.learners.map((l) => l.id).toSet();
+    final created = toWrite.where((l) => !existingIds.contains(l.id)).toList();
+    final updatedCount = toWrite.length - created.length;
+
     await _writeFirestore((db) async {
       const chunkSize = 180;
       for (var i = 0; i < toWrite.length; i += chunkSize) {
         final chunk = toWrite.skip(i).take(chunkSize);
         final batch = db.batch();
         for (final learner in chunk) {
-          batch.set(db.collection('learners').doc(learner.id), learner.toMap());
+          batch.set(
+            db.collection('learners').doc(learner.id),
+            learner.toMap(),
+            SetOptions(merge: true),
+          );
         }
         await batch.commit();
       }
@@ -7021,8 +7033,6 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
 
     final byId = {for (final l in toWrite) l.id: l};
     final updatedExisting = state.learners.map((l) => byId[l.id] ?? l).toList();
-    final existingIds = state.learners.map((l) => l.id).toSet();
-    final created = toWrite.where((l) => !existingIds.contains(l.id)).toList();
     state = state.copyWith(learners: [...created, ...updatedExisting]);
     if (!state.isScopeLoaded('learners:ALL')) {
       unawaited(refreshActiveLearnersCount(forceRefresh: true));
@@ -7031,14 +7041,17 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       action: 'imported',
       entityType: 'learner',
       entityId: toWrite.first.classroomId,
-      targetLabel: '${toWrite.length} learners imported',
+      targetLabel:
+          '${toWrite.length} learner${toWrite.length == 1 ? '' : 's'} saved via import',
       detail:
-          'Batch imported ${toWrite.length} learners into ${toWrite.first.classroomId}'
+          'Batch saved ${toWrite.length} learner(s) (${created.length} new, $updatedCount updated)'
           '${blocked.isNotEmpty ? ' (${blocked.length} duplicate(s) blocked)' : ''}',
       classroomId: toWrite.first.classroomId,
     );
     return LearnerBatchSaveResult(
       savedCount: toWrite.length,
+      createdCount: created.length,
+      updatedCount: updatedCount,
       blockedConflicts: blocked,
     );
   }

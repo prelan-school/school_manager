@@ -815,29 +815,40 @@ Future<void> showSetupLearnerCsvImportDialog(
   );
   if (!context.mounted) return;
   final refreshedEcs = ref.read(schoolEcsProvider);
-  final prefilled = buildLearnerEntryTemplateCsv(refreshedEcs);
+  final hasActiveLearners = refreshedEcs.activeLearners.isNotEmpty;
+  final prefilled = hasActiveLearners
+      ? buildLearnerRosterExportCsv(refreshedEcs)
+      : buildLearnerEntryTemplateCsv(refreshedEcs);
   await showSpreadsheetImportDialog(
     context: context,
     title: 'Import Learners Roster (Excel / CSV / Paste)',
     subtitle:
-        'Upload a CSV/TSV file or paste rows from Microsoft Excel / Google Sheets. Duplicate admission numbers and archived records are highlighted before saving.',
+        'Upload a CSV/TSV file or paste rows from Microsoft Excel / Google Sheets. Duplicate admission numbers and archived records are highlighted before saving. To fix existing learner names, emails, or tel/phone numbers, choose "Update Existing".',
     requiredColumns: const ['admission_no', 'name'],
     optionalColumns: const [
       'classroom',
-      'parent_name',
+      'parent_name (Parent/Guardian)',
       'parent_email',
-      'guardian_phone',
-      'registered_at',
+      'guardian_phone (Tel / Phone / Mobile)',
+      'registered_at (Registered)',
       'status',
     ],
+    normalizationNote:
+        'Tip: Existing learners match by admission number (ignoring spaces, dashes, and letter case). Blank or omitted optional columns keep the learner\'s existing saved value, while non-empty cells replace it. Format phone columns as Text in Excel so leading zeros are preserved.',
     noun: 'learner',
     templateCsv: learnerCsvTemplate,
     templateFileName: 'learners-roster-template.csv',
     prefilledTemplateCsv: prefilled != learnerCsvTemplate ? prefilled : null,
-    prefilledTemplateFileName: 'learners-school-template.csv',
-    referenceState: ecs,
+    prefilledTemplateFileName: hasActiveLearners
+        ? 'current-learners-roster.csv'
+        : 'learners-school-template.csv',
+    referenceState: refreshedEcs,
     referenceFocusTemplateId: 'learners',
     supportsConflictResolution: true,
+    conflictSkipHint:
+        'Existing learners matched by admission number will be left unchanged. Switch to "Update Existing" above to replace their name, parent/guardian, email, tel/phone, class, date, or status.',
+    conflictUpdateHint:
+        'Existing learners matched by admission number will have their details replaced with every non-empty value from your spreadsheet. Omitted or blank optional columns keep their current saved values.',
     onPreviewWithMode: (rawText, mode) {
       final latestEcs = ref.read(schoolEcsProvider);
       final plan = planLearnerImport(
@@ -846,10 +857,15 @@ Future<void> showSetupLearnerCsvImportDialog(
         fallbackClassroomId: latestEcs.classrooms.firstOrNull?.id,
         conflictMode: mode,
       );
+      final previewWarnings = [
+        ...plan.warnings,
+        if (mode == ImportConflictMode.skip && plan.skippedConflictsCount > 0)
+          '${plan.skippedConflictsCount} existing learner(s) are currently skipped. Switch "Existing Record Handling" above to "Update Existing" to replace their details.',
+      ];
       return SpreadsheetPreviewSummary(
         validCount: plan.learners.length,
         errors: plan.errors,
-        warnings: plan.warnings,
+        warnings: previewWarnings,
         conflicts: plan.conflicts,
         metrics: [
           SpreadsheetMetric(
@@ -858,20 +874,26 @@ Future<void> showSetupLearnerCsvImportDialog(
             tone: SpreadsheetMetricTone.success,
           ),
           SpreadsheetMetric(
-            label: 'Updated Learners',
+            label: 'Will Update',
             value: '${plan.updatedCount}',
             tone: SpreadsheetMetricTone.primary,
           ),
+          if (plan.unchangedCount > 0)
+            SpreadsheetMetric(
+              label: 'Unchanged',
+              value: '${plan.unchangedCount}',
+              tone: SpreadsheetMetricTone.neutral,
+            ),
           if (plan.skippedConflictsCount > 0)
             SpreadsheetMetric(
-              label: 'Skipped Conflicts',
+              label: 'Skipped Existing',
               value: '${plan.skippedConflictsCount}',
               tone: SpreadsheetMetricTone.warning,
             ),
         ],
         sampleLines: [
           for (final l in plan.learners.take(4))
-            '${l.admissionNo} · ${l.name} (${l.enrollmentStatus})',
+            '${l.admissionNo} · ${l.name} · ${l.parentName} · Tel: ${l.guardianPhone.isEmpty ? '-' : l.guardianPhone}',
         ],
       );
     },
@@ -885,10 +907,24 @@ Future<void> showSetupLearnerCsvImportDialog(
         conflictMode: mode,
       );
       if (plan.learners.isEmpty) {
-        return CsvImportOutcome(0, plan.errors);
+        final msg = plan.skippedConflictsCount > 0
+            ? 'No learners saved: ${plan.skippedConflictsCount} existing learner(s) skipped. Switch to "Update Existing" to replace their details.'
+            : 'No valid learner rows to save.';
+        return CsvImportOutcome(0, plan.errors, summaryMessage: msg);
       }
       final result = await notifier.upsertLearnersGuarded(plan.learners);
       final allErrors = [...plan.errors, ...result.blockedConflicts];
+      final parts = <String>[
+        if (result.createdCount > 0) '${result.createdCount} added',
+        if (result.updatedCount > 0) '${result.updatedCount} updated',
+        if (plan.skippedConflictsCount > 0)
+          '${plan.skippedConflictsCount} existing skipped',
+        if (result.blockedConflicts.isNotEmpty)
+          '${result.blockedConflicts.length} duplicate(s) blocked',
+      ];
+      final summary = parts.isEmpty
+          ? 'Saved ${result.savedCount} learner(s).'
+          : 'Saved ${result.savedCount} learner(s) (${parts.join(', ')}).';
       if (context.mounted) {
         final blockedCount = result.blockedConflicts.length;
         showActionSnackBar(
@@ -896,14 +932,14 @@ Future<void> showSetupLearnerCsvImportDialog(
           kind: blockedCount > 0 || result.savedCount == 0
               ? ActionFeedbackKind.warning
               : ActionFeedbackKind.success,
-          message: blockedCount > 0
-              ? 'Imported ${result.savedCount} learners ($blockedCount duplicate(s) blocked).'
-              : (plan.skippedConflictsCount > 0
-                    ? 'Imported ${result.savedCount} learners (${plan.skippedConflictsCount} conflict(s) skipped).'
-                    : 'Imported ${result.savedCount} learners via spreadsheet.'),
+          message: summary,
         );
       }
-      return CsvImportOutcome(result.savedCount, allErrors);
+      return CsvImportOutcome(
+        result.savedCount,
+        allErrors,
+        summaryMessage: summary,
+      );
     },
   );
 }
