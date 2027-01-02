@@ -15,6 +15,18 @@ String canonicalCompactKey(String raw) {
       .replaceAll(RegExp(r'[^a-z0-9]+'), '');
 }
 
+/// Normalizes a user- or spreadsheet-supplied admission number by converting
+/// non-breaking spaces and repeated whitespace into single spaces and trimming.
+String normalizeAdmissionNo(String raw) {
+  return raw.replaceAll(RegExp(r'[\u00A0\s]+'), ' ').trim();
+}
+
+/// Normalizes a human-readable catchment/region name by collapsing
+/// non-breaking spaces and repeated whitespace into single spaces and trimming.
+String normalizeLocationName(String raw) {
+  return raw.replaceAll(RegExp(r'[\u00A0\s]+'), ' ').trim();
+}
+
 /// Canonicalizes a human-readable label (locations, streams, titles) by
 /// collapsing separators and whitespace into single underscores.
 String canonicalLabelKey(String raw) {
@@ -323,16 +335,17 @@ abstract final class UniquenessRegistry {
     LocationEntity location, {
     bool archived = false,
   }) {
-    final key = canonicalLabelKey(location.name);
+    final key = canonicalCompactKey(location.name);
     if (key.isEmpty) return null;
+    final cleanName = normalizeLocationName(location.name);
     return UniqueKeyLockSpec(
       keyId: _capKeyId('location_name__$key'),
       entityType: 'location',
       entityId: location.id,
       scopeKey: 'global',
       normalizedValue: key,
-      displayValue: location.name.trim(),
-      ownerLabel: '${location.name.trim()} (${location.zone.trim()})',
+      displayValue: cleanName,
+      ownerLabel: '$cleanName (${location.zone.trim()})',
       archived: archived,
     );
   }
@@ -805,12 +818,12 @@ abstract final class UniquenessRegistry {
     String name, {
     String? ignoreLocationId,
   }) {
-    final key = canonicalLabelKey(name);
+    final key = canonicalCompactKey(name);
     if (key.isEmpty) return null;
 
     for (final loc in state.locations) {
       if (loc.id == ignoreLocationId) continue;
-      if (canonicalLabelKey(loc.name) == key) {
+      if (canonicalCompactKey(loc.name) == key) {
         return UniqueConflict(
           keyId: _capKeyId('location_name__$key'),
           entityType: 'location',
@@ -818,14 +831,14 @@ abstract final class UniquenessRegistry {
           ownerLabel: '${loc.name} (${loc.zone})',
           displayValue: loc.name,
           message:
-              'Catchment location "${loc.name}" already exists in ${loc.zone}.',
+              'Catchment area / region "${loc.name}" already exists in ${loc.zone}. Use a unique name.',
         );
       }
     }
     for (final arch in state.archivedLocations) {
       if (arch.id == ignoreLocationId) continue;
       final loc = arch.entity;
-      if (canonicalLabelKey(loc.name) == key) {
+      if (canonicalCompactKey(loc.name) == key) {
         return UniqueConflict(
           keyId: _capKeyId('location_name__$key'),
           entityType: 'location',
@@ -835,7 +848,7 @@ abstract final class UniquenessRegistry {
           isArchived: true,
           archivedAt: arch.archivedAt,
           message:
-              'Location "${loc.name}" is in the archive (archived ${_shortDate(arch.archivedAt)}). Restore it instead.',
+              'Catchment area / region "${loc.name}" is in the archive (archived ${_shortDate(arch.archivedAt)}). Restore it instead.',
         );
       }
     }

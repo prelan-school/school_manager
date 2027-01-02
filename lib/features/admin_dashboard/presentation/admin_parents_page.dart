@@ -68,6 +68,10 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
   }
 
   Future<void> _openLocationDialog({LocationEntity? existing}) async {
+    await ref
+        .read(schoolEcsProvider.notifier)
+        .ensureLocationUniquenessLoaded(forceRefresh: true);
+    if (!mounted) return;
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final zoneCtrl = TextEditingController(text: existing?.zone ?? '');
     final notesCtrl = TextEditingController(text: existing?.notes ?? '');
@@ -82,7 +86,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
           final dp = ctx.schola;
           final liveConflict = UniquenessRegistry.checkLocation(
             ref.read(schoolEcsProvider),
-            nameCtrl.text,
+            normalizeLocationName(nameCtrl.text),
             ignoreLocationId: existing?.id,
           );
           final activeConflict = serverConflict ?? liveConflict;
@@ -195,9 +199,17 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                 onPressed: isSubmitting || liveConflict != null
                     ? null
                     : () async {
-                        if (nameCtrl.text.trim().isEmpty) {
+                        final cleanName = normalizeLocationName(nameCtrl.text);
+                        if (cleanName.isEmpty) {
                           setModalState(
                             () => error = 'Zone / location name is required.',
+                          );
+                          return;
+                        }
+                        if (canonicalCompactKey(cleanName).isEmpty) {
+                          setModalState(
+                            () => error =
+                                'Zone / location name must contain letters or numbers.',
                           );
                           return;
                         }
@@ -213,7 +225,7 @@ class _AdminParentsPageState extends ConsumerState<AdminParentsPage>
                                 id:
                                     existing?.id ??
                                     'loc_${DateTime.now().millisecondsSinceEpoch}',
-                                name: nameCtrl.text,
+                                name: cleanName,
                                 zone: zoneCtrl.text,
                                 notes: notesCtrl.text,
                               ),

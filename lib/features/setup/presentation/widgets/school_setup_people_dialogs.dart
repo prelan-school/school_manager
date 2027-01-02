@@ -7,6 +7,7 @@ import '../../../../core/ecs/ecs_providers.dart';
 import '../../../../core/ecs/school_entity.dart';
 import '../../../../core/ecs/uniqueness_engine.dart';
 import '../../../../core/widgets/action_feedback.dart';
+import '../../../../core/widgets/blocking_lottie_overlay.dart';
 import '../../../../core/widgets/collision_confirm_dialogs.dart';
 import '../../../../core/widgets/csv_import_dialog.dart';
 import '../../../../core/widgets/unique_conflict_banner.dart';
@@ -526,7 +527,7 @@ void showLearnerFormDialog(
       builder: (_, ref, __) => StatefulBuilder(
         builder: (modalCtx, setModalState) {
         final dp = modalCtx.schola;
-        final typedAdm = admCtrl.text.trim();
+        final typedAdm = normalizeAdmissionNo(admCtrl.text);
         final liveConflict = typedAdm.isEmpty
             ? null
             : UniquenessRegistry.checkLearnerAdm(
@@ -717,7 +718,7 @@ void showLearnerFormDialog(
                   ? null
                   : () async {
                       final name = nameCtrl.text.trim();
-                      final rawAdm = admCtrl.text.trim();
+                      final rawAdm = normalizeAdmissionNo(admCtrl.text);
                       final parent = parentCtrl.text.trim();
                       if (name.isEmpty || parent.isEmpty) {
                         setModalState(() {
@@ -808,7 +809,13 @@ Future<void> showSetupLearnerCsvImportDialog(
     );
     return;
   }
-  final prefilled = buildLearnerEntryTemplateCsv(ecs);
+  await UiBlockingController.instance.run(
+    () => notifier.ensureAdmissionNoSourcesLoaded(forceRefresh: true),
+    message: 'Checking existing admission numbers...',
+  );
+  if (!context.mounted) return;
+  final refreshedEcs = ref.read(schoolEcsProvider);
+  final prefilled = buildLearnerEntryTemplateCsv(refreshedEcs);
   await showSpreadsheetImportDialog(
     context: context,
     title: 'Import Learners Roster (Excel / CSV / Paste)',
@@ -869,6 +876,7 @@ Future<void> showSetupLearnerCsvImportDialog(
       );
     },
     onImportWithMode: (rawText, mode) async {
+      await notifier.ensureAdmissionNoSourcesLoaded(forceRefresh: true);
       final latestEcs = ref.read(schoolEcsProvider);
       final plan = planLearnerImport(
         latestEcs,
@@ -879,17 +887,23 @@ Future<void> showSetupLearnerCsvImportDialog(
       if (plan.learners.isEmpty) {
         return CsvImportOutcome(0, plan.errors);
       }
-      final saved = await notifier.upsertLearners(plan.learners);
+      final result = await notifier.upsertLearnersGuarded(plan.learners);
+      final allErrors = [...plan.errors, ...result.blockedConflicts];
       if (context.mounted) {
+        final blockedCount = result.blockedConflicts.length;
         showActionSnackBar(
           context,
-          kind: ActionFeedbackKind.success,
-          message: plan.skippedConflictsCount > 0
-              ? 'Imported $saved learners (${plan.skippedConflictsCount} conflict(s) skipped).'
-              : 'Imported $saved learners via spreadsheet.',
+          kind: blockedCount > 0 || result.savedCount == 0
+              ? ActionFeedbackKind.warning
+              : ActionFeedbackKind.success,
+          message: blockedCount > 0
+              ? 'Imported ${result.savedCount} learners ($blockedCount duplicate(s) blocked).'
+              : (plan.skippedConflictsCount > 0
+                    ? 'Imported ${result.savedCount} learners (${plan.skippedConflictsCount} conflict(s) skipped).'
+                    : 'Imported ${result.savedCount} learners via spreadsheet.'),
         );
       }
-      return CsvImportOutcome(saved, plan.errors);
+      return CsvImportOutcome(result.savedCount, allErrors);
     },
   );
 }

@@ -45,6 +45,16 @@ Query<Map<String, dynamic>> _historyQuery(
   return _applyHistoryCutoff(db.collection(collection));
 }
 
+class LearnerBatchSaveResult {
+  const LearnerBatchSaveResult({
+    required this.savedCount,
+    this.blockedConflicts = const [],
+  });
+
+  final int savedCount;
+  final List<String> blockedConflicts;
+}
+
 class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   SchoolEcsNotifier({
     required this.useFirestore,
@@ -2976,6 +2986,58 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
           archivedLocations: loc,
         );
       },
+    );
+  }
+
+  /// Loads every source of learner admission numbers (active, exited, and
+  /// archived) strictly for uniqueness verification during learner creation,
+  /// editing, restoring, or spreadsheet import. Never call from dashboards.
+  Future<void> ensureAdmissionNoSourcesLoaded({
+    bool forceRefresh = false,
+  }) async {
+    if (!useFirestore || _db == null) return;
+    if (_currentUser?.role == PortalRole.parent) return;
+    await Future.wait([
+      ensureLearnersLoaded(forceRefresh: forceRefresh),
+      ensureExitedLearnersLoaded(forceRefresh: forceRefresh),
+      if (_currentUser?.role == PortalRole.admin)
+        ensureArchivesLoaded(forceRefresh: forceRefresh),
+    ]);
+  }
+
+  /// Refreshes active and archived catchment areas / regions for strict
+  /// name uniqueness checks without touching exited learner collections.
+  Future<void> ensureLocationUniquenessLoaded({
+    bool forceRefresh = false,
+  }) async {
+    if (!useFirestore || _db == null) return;
+    if (_currentUser?.role == PortalRole.parent) return;
+    final db = _db;
+    final isAdmin = _currentUser?.role == PortalRole.admin;
+    final activeSnap = await db.collection('locations').get();
+    final archivedSnap = isAdmin
+        ? await db.collection('archived_locations').get()
+        : null;
+    if (!mounted) return;
+    final activeLocations = activeSnap.docs
+        .map((d) => LocationEntity.fromMap(d.id, d.data()))
+        .toList();
+    final archivedLocations = archivedSnap == null
+        ? state.archivedLocations
+        : (archivedSnap.docs
+              .map(
+                (d) => ArchivedRecord.fromArchiveMap<LocationEntity>(
+                  d.id,
+                  d.data(),
+                  defaultSourceCollection: 'locations',
+                  entityFromMap: LocationEntity.fromMap,
+                ),
+              )
+              .toList()
+            ..sort((a, b) => b.archivedAt.compareTo(a.archivedAt)));
+    state = state.copyWith(
+      locations: activeLocations,
+      archivedLocations: archivedLocations,
     );
   }
 
@@ -6211,13 +6273,17 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   }
 
   Future<String?> upsertLocation(LocationEntity location) async {
-    final name = location.name.trim();
+    final name = normalizeLocationName(location.name);
     final zone = location.zone.trim().isEmpty
         ? 'General Catchment'
         : location.zone.trim();
     if (name.isEmpty) {
       return 'Location name is required.';
     }
+    if (canonicalCompactKey(name).isEmpty) {
+      return 'Catchment area / region name must contain letters or numbers.';
+    }
+    await ensureLocationUniquenessLoaded(forceRefresh: true);
     final localConflict = UniquenessRegistry.checkLocation(
       state,
       name,
@@ -6327,6 +6393,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   }
 
   Future<UniqueConflict?> restoreLocation(String locationId) async {
+    await ensureLocationUniquenessLoaded(forceRefresh: true);
     final record = state.archivedLocations
         .where((a) => a.id == locationId)
         .firstOrNull;
@@ -6397,9 +6464,15 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     if (baseLearner == null) return null;
 
     final cleanAdm = (admissionNo != null && admissionNo.trim().isNotEmpty)
-        ? admissionNo.trim()
-        : baseLearner.admissionNo;
+        ? normalizeAdmissionNo(admissionNo)
+        : normalizeAdmissionNo(baseLearner.admissionNo);
     if (cleanAdm.isNotEmpty) {
+      final admChanged =
+          canonicalCompactKey(cleanAdm) !=
+          canonicalCompactKey(baseLearner.admissionNo);
+      if (admChanged) {
+        await ensureAdmissionNoSourcesLoaded(forceRefresh: true);
+      }
       final localConflict = UniquenessRegistry.checkLearnerAdm(
         state,
         cleanAdm,
@@ -6836,9 +6909,11 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   }
 
   Future<UniqueConflict?> upsertLearner(LearnerEntity learner) async {
-    final effectiveLearner = learner.admissionNo.trim().isEmpty
+    await ensureAdmissionNoSourcesLoaded(forceRefresh: true);
+    final rawAdm = normalizeAdmissionNo(learner.admissionNo);
+    final effectiveLearner = rawAdm.isEmpty
         ? learner.copyWith(admissionNo: generateNextAdmissionNo())
-        : learner.copyWith(admissionNo: learner.admissionNo.trim());
+        : learner.copyWith(admissionNo: rawAdm);
     final localConflict = UniquenessRegistry.checkLearnerAdm(
       state,
       effectiveLearner.admissionNo,
@@ -6884,15 +6959,58 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     return null;
   }
 
-  Future<int> upsertLearners(List<LearnerEntity> learners) async {
+  /// Batch-saves learners only after refreshing all active, exited, and
+  /// archived admission numbers from Firestore and blocking any intra-batch
+  /// or cross-cohort duplicate admission numbers.
+  Future<LearnerBatchSaveResult> upsertLearnersGuarded(
+    List<LearnerEntity> learners,
+  ) async {
     if (learners.isEmpty) {
-      return 0;
+      return const LearnerBatchSaveResult(savedCount: 0);
+    }
+
+    await ensureAdmissionNoSourcesLoaded(forceRefresh: true);
+
+    final seenAdmKeys = <String, String>{};
+    final toWrite = <LearnerEntity>[];
+    final blocked = <String>[];
+
+    for (final raw in learners) {
+      final cleanAdm = normalizeAdmissionNo(raw.admissionNo);
+      final admKey = canonicalCompactKey(cleanAdm);
+      if (cleanAdm.isEmpty || admKey.isEmpty) {
+        blocked.add(
+          'Blocked "${raw.name}": admission number "${raw.admissionNo}" is missing or invalid.',
+        );
+        continue;
+      }
+      if (seenAdmKeys.containsKey(admKey)) {
+        blocked.add(
+          'Blocked "${raw.name}": duplicate admission number "$cleanAdm" in import batch (conflicts with "${seenAdmKeys[admKey]}").',
+        );
+        continue;
+      }
+      final existingConflict = UniquenessRegistry.checkLearnerAdm(
+        state,
+        cleanAdm,
+        ignoreLearnerId: raw.id,
+      );
+      if (existingConflict != null) {
+        blocked.add('Blocked "${raw.name}": ${existingConflict.message}');
+        continue;
+      }
+      seenAdmKeys[admKey] = raw.name;
+      toWrite.add(raw.copyWith(admissionNo: cleanAdm));
+    }
+
+    if (toWrite.isEmpty) {
+      return LearnerBatchSaveResult(savedCount: 0, blockedConflicts: blocked);
     }
 
     await _writeFirestore((db) async {
       const chunkSize = 180;
-      for (var i = 0; i < learners.length; i += chunkSize) {
-        final chunk = learners.skip(i).take(chunkSize);
+      for (var i = 0; i < toWrite.length; i += chunkSize) {
+        final chunk = toWrite.skip(i).take(chunkSize);
         final batch = db.batch();
         for (final learner in chunk) {
           batch.set(db.collection('learners').doc(learner.id), learner.toMap());
@@ -6901,10 +7019,10 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
       }
     });
 
-    final byId = {for (final l in learners) l.id: l};
+    final byId = {for (final l in toWrite) l.id: l};
     final updatedExisting = state.learners.map((l) => byId[l.id] ?? l).toList();
     final existingIds = state.learners.map((l) => l.id).toSet();
-    final created = learners.where((l) => !existingIds.contains(l.id)).toList();
+    final created = toWrite.where((l) => !existingIds.contains(l.id)).toList();
     state = state.copyWith(learners: [...created, ...updatedExisting]);
     if (!state.isScopeLoaded('learners:ALL')) {
       unawaited(refreshActiveLearnersCount(forceRefresh: true));
@@ -6912,13 +7030,25 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     await _recordAudit(
       action: 'imported',
       entityType: 'learner',
-      entityId: learners.first.classroomId,
-      targetLabel: '${learners.length} learners imported',
+      entityId: toWrite.first.classroomId,
+      targetLabel: '${toWrite.length} learners imported',
       detail:
-          'Batch imported ${learners.length} learners into ${learners.first.classroomId}',
-      classroomId: learners.first.classroomId,
+          'Batch imported ${toWrite.length} learners into ${toWrite.first.classroomId}'
+          '${blocked.isNotEmpty ? ' (${blocked.length} duplicate(s) blocked)' : ''}',
+      classroomId: toWrite.first.classroomId,
     );
-    return learners.length;
+    return LearnerBatchSaveResult(
+      savedCount: toWrite.length,
+      blockedConflicts: blocked,
+    );
+  }
+
+  Future<int> upsertLearners(List<LearnerEntity> learners) async {
+    final result = await upsertLearnersGuarded(learners);
+    if (result.blockedConflicts.isNotEmpty) {
+      throw StateError(result.blockedConflicts.first);
+    }
+    return result.savedCount;
   }
 
   Future<void> archiveLearner(
@@ -6975,6 +7105,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
   }
 
   Future<UniqueConflict?> restoreLearner(String learnerId) async {
+    await ensureAdmissionNoSourcesLoaded(forceRefresh: true);
     final record = state.archivedLearners
         .where((a) => a.id == learnerId)
         .firstOrNull;
@@ -7190,6 +7321,7 @@ class SchoolEcsNotifier extends StateNotifier<SchoolEcsState> {
     String? targetClassroomId,
     String enrollmentStatus = 'Active',
   }) async {
+    await ensureAdmissionNoSourcesLoaded(forceRefresh: true);
     final record = state.findExitedLearnerById(learnerId);
     if (record == null) {
       return null;

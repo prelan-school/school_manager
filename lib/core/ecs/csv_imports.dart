@@ -1776,7 +1776,7 @@ LearnerImportPlan planLearnerImport(
   for (var i = 0; i < parsed.records.length; i++) {
     final rec = parsed.records[i];
     final line = parsed.rowNumbers[i];
-    final adm = (rec['admissionNo'] ?? '').trim();
+    final adm = normalizeAdmissionNo(rec['admissionNo'] ?? '');
     final name = (rec['name'] ?? '').trim();
     if (adm.isEmpty || name.isEmpty) {
       errors.add('Row $line: admission_no and name are required.');
@@ -1804,6 +1804,7 @@ LearnerImportPlan planLearnerImport(
       );
       continue;
     }
+    seenAdmRow[admKey] = line;
 
     final exited = exitedByAdm[admKey];
     if (exited != null) {
@@ -1873,7 +1874,6 @@ LearnerImportPlan planLearnerImport(
       continue;
     }
 
-    seenAdmRow[admKey] = line;
     final existing = existingByAdm[admKey];
     if (existing != null) {
       final existingClass =
