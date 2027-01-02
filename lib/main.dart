@@ -142,15 +142,19 @@ Future<void> main() async {
               : AndroidProvider.playIntegrity,
         );
         AdminAiService.setAppCheckActivated(true);
-        // Trigger initial token fetch so localhost debug token UUID logs in DevTools immediately.
-        unawaited(
-          FirebaseAppCheck.instance
-              .getToken(false)
-              .then<String?>(
-                (v) => v,
-                onError: (Object error, StackTrace stackTrace) => null,
-              ),
-        );
+        // Only trigger eager token fetch on localhost so the debug token UUID
+        // logs in DevTools immediately without burning production attestation
+        // calls (or caching a 24h initial-throttle) on every page load.
+        if (isLocalWeb) {
+          unawaited(
+            FirebaseAppCheck.instance
+                .getToken(false)
+                .then<String?>(
+                  (v) => v,
+                  onError: (Object error, StackTrace stackTrace) => null,
+                ),
+          );
+        }
       } catch (_) {
         // Keep app startup resilient if App Check cannot activate in restricted browsers.
       }

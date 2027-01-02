@@ -200,9 +200,9 @@ class ScholaAiAssistantService {
   );
 
   static String _friendlyError(Object err) {
-    final msg = err.toString().replaceFirst('Bad state: ', '').trim();
-    if (msg.contains('App Check') || msg.contains('401')) {
-      return 'Firebase App Check verification failed. Using local draft template instead.';
+    final msg = AdminAiService.friendlyAiError(err);
+    if (msg.startsWith('Firebase App Check')) {
+      return '$msg Using local draft template instead.';
     }
     if (msg.isEmpty) {
       return 'Live AI is unavailable right now. Using local draft template instead.';

@@ -3,6 +3,7 @@ import 'package:firebase_ai/firebase_ai.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter_riverpod/legacy.dart';
 import '../ecs/admin_ai_insights.dart';
 import '../ecs/ecs_seed_data.dart';
@@ -31,6 +32,42 @@ class AdminAiService {
   }
 
   static bool get isAppCheckActivated => _appCheckActivated;
+
+  static bool get _isLocalHost =>
+      kIsWeb &&
+      (kDebugMode ||
+          Uri.base.host == 'localhost' ||
+          Uri.base.host == '127.0.0.1');
+
+  /// Returns an accurate, host-aware message for App Check and Firebase AI
+  /// errors without misleading production users with localhost debug-token
+  /// instructions.
+  static String friendlyAiError(Object err) {
+    final msg = err.toString().replaceFirst('Bad state: ', '').trim();
+    final lower = msg.toLowerCase();
+    final isAppCheckFailure =
+        lower.contains('app check') ||
+        lower.contains('appcheck') ||
+        lower.contains('app-check') ||
+        lower.contains('attestation') ||
+        lower.contains('initial-throttle') ||
+        lower.contains('throttl') ||
+        lower.contains('401') ||
+        lower.contains('403');
+    if (isAppCheckFailure) {
+      if (_isLocalHost) {
+        return 'Firebase App Check verification failed on localhost. Open Chrome DevTools Console, copy the printed "App Check debug token" UUID, and add it under Firebase Console -> App Check -> Apps -> Web -> Manage debug tokens.';
+      }
+      final host = kIsWeb && Uri.base.host.isNotEmpty
+          ? Uri.base.host
+          : 'this domain';
+      if (lower.contains('throttl')) {
+        return 'Firebase App Check is temporarily throttled on $host after an earlier attestation failure (up to 24h in this browser). After confirming the reCAPTCHA Enterprise key in Firebase Console -> App Check, clear site data for $host or retry in a fresh window.';
+      }
+      return 'Firebase App Check attestation failed on $host. Verify in Firebase Console -> App Check -> Web app that reCAPTCHA Enterprise uses the matching site key, $host is allowed, and the reCAPTCHA Enterprise API is enabled in the same project.';
+    }
+    return msg;
+  }
 
   static GenerativeModel createStructuredModel({
     required String systemInstruction,
@@ -190,11 +227,9 @@ class AdminAiService {
     try {
       response = await model.generateContent([Content.text(prompt)]);
     } catch (err) {
-      final msg = err.toString();
-      if (msg.contains('App Check') || msg.contains('401')) {
-        throw StateError(
-          'Firebase App Check verification failed. If running on localhost, open Chrome DevTools Console, copy the printed "App Check debug token" UUID, and add it under Firebase Console -> App Check -> Apps -> Web -> Manage debug tokens.',
-        );
+      final friendly = friendlyAiError(err);
+      if (friendly.startsWith('Firebase App Check')) {
+        throw StateError(friendly);
       }
       rethrow;
     }
