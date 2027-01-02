@@ -13,6 +13,8 @@ self.addEventListener('fetch', function (event) {
   var req = event.request;
   if (req.method !== 'GET') return;
   if (!req.url.startsWith(self.location.origin)) return;
-  // Let browser handle navigation and asset requests normally over the network.
-  return;
+  if (req.mode === 'navigate') {
+    event.respondWith(fetch(req));
+    return;
+  }
 });

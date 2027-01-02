@@ -97,6 +97,7 @@ Future<void> showCsvImportDialog({
                             ? null
                             : () async {
                                 final text = await pickTextFile();
+                                if (!dialogCtx.mounted) return;
                                 if (text != null) {
                                   setModalState(() => controller.text = text);
                                 }
@@ -346,15 +347,41 @@ Future<void> showSpreadsheetImportDialog({
           }
         }
 
-        return AlertDialog(
-          title: Text(title),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
-            child: SingleChildScrollView(
+        final maxDialogHeight = MediaQuery.sizeOf(ctx).height * 0.9;
+        return Dialog(
+          backgroundColor: p.surface,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 24,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 720,
+              maxHeight: maxDialogHeight,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Text(
+                    title,
+                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                          color: p.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
                   Text(
                     subtitle,
                     style: TextStyle(fontSize: 12.5, color: p.textSecondary),
@@ -370,6 +397,7 @@ Future<void> showSpreadsheetImportDialog({
                             ? null
                             : () async {
                                 final text = await pickTextFile();
+                                if (!dialogCtx.mounted) return;
                                 if (text != null) {
                                   setModalState(() {
                                     controller.text = text;
@@ -590,8 +618,11 @@ Future<void> showSpreadsheetImportDialog({
                     ),
                   ],
                   const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         'Spreadsheet Data (Paste directly from Excel / Google Sheets or upload file)',
@@ -648,8 +679,11 @@ Future<void> showSpreadsheetImportDialog({
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
                                 'Dry-Run Validation Preview',
@@ -720,25 +754,32 @@ Future<void> showSpreadsheetImportDialog({
                                           color: p.textPrimary,
                                         ),
                                       ),
-                                      SegmentedButton<ImportConflictMode>(
-                                        showSelectedIcon: false,
-                                        segments: const [
-                                          ButtonSegment(
-                                            value: ImportConflictMode.skip,
-                                            label: Text('Skip Conflicts'),
+                                      IgnorePointer(
+                                        ignoring: busy,
+                                        child: Opacity(
+                                          opacity: busy ? 0.55 : 1,
+                                          child: ScholaSegmentedSwitch<
+                                              ImportConflictMode>(
+                                            compact: true,
+                                            selected: conflictMode,
+                                            onChanged: (next) =>
+                                                setModalState(() {
+                                              conflictMode = next;
+                                              outcome = null;
+                                            }),
+                                            options: const [
+                                              ScholaSegmentOption(
+                                                value: ImportConflictMode.skip,
+                                                label: 'Skip Conflicts',
+                                              ),
+                                              ScholaSegmentOption(
+                                                value:
+                                                    ImportConflictMode.update,
+                                                label: 'Update Existing',
+                                              ),
+                                            ],
                                           ),
-                                          ButtonSegment(
-                                            value: ImportConflictMode.update,
-                                            label: Text('Update Existing'),
-                                          ),
-                                        ],
-                                        selected: {conflictMode},
-                                        onSelectionChanged: busy
-                                            ? null
-                                            : (sel) => setModalState(() {
-                                                  conflictMode = sel.first;
-                                                  outcome = null;
-                                                }),
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -981,48 +1022,64 @@ Future<void> showSpreadsheetImportDialog({
                       ),
                     ),
                   ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      TextButton(
+                        onPressed:
+                            busy ? null : () => Navigator.of(dialogCtx).pop(),
+                        child: const Text('Close'),
+                      ),
+                      FilledButton.icon(
+                        onPressed:
+                            busy || preview == null || preview.validCount == 0
+                                ? null
+                                : () async {
+                                    setModalState(() => busy = true);
+                                    CsvImportOutcome result;
+                                    try {
+                                      result = onImportWithMode != null
+                                          ? await onImportWithMode(
+                                              controller.text,
+                                              conflictMode,
+                                            )
+                                          : await onImport!(controller.text);
+                                    } catch (e) {
+                                      result = CsvImportOutcome(
+                                        0,
+                                        ['Import failed: $e'],
+                                      );
+                                    }
+                                    if (dialogCtx.mounted) {
+                                      setModalState(() {
+                                        busy = false;
+                                        outcome = result;
+                                      });
+                                    }
+                                  },
+                        icon: const Icon(Icons.check_circle_outline, size: 16),
+                        label: Text(
+                          busy
+                              ? 'Saving Batch...'
+                              : (preview == null || preview.validCount == 0
+                                  ? 'Import $noun'
+                                  : 'Confirm Import (${preview.validCount})'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: busy ? null : () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Close'),
-            ),
-            FilledButton.icon(
-              onPressed: busy || preview == null || preview.validCount == 0
-                  ? null
-                  : () async {
-                      setModalState(() => busy = true);
-                      CsvImportOutcome result;
-                      try {
-                        result = onImportWithMode != null
-                            ? await onImportWithMode(
-                                controller.text,
-                                conflictMode,
-                              )
-                            : await onImport!(controller.text);
-                      } catch (e) {
-                        result = CsvImportOutcome(0, ['Import failed: $e']);
-                      }
-                      if (dialogCtx.mounted) {
-                        setModalState(() {
-                          busy = false;
-                          outcome = result;
-                        });
-                      }
-                    },
-              icon: const Icon(Icons.check_circle_outline, size: 16),
-              label: Text(
-                busy
-                    ? 'Saving Batch...'
-                    : (preview == null || preview.validCount == 0
-                        ? 'Import $noun'
-                        : 'Confirm Import (${preview.validCount})'),
-              ),
-            ),
-          ],
         );
       },
     ),
